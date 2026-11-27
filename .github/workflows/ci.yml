@@ -142,7 +142,7 @@ jobs:
         run: octave --no-gui --eval "make_jdi('../../build/libjdi.a')"
       - name: jdi against jsonlab's .m readers and writers
         run: >
-          octave --no-gui --eval "pkg load zmat; addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
+          octave --no-gui --eval "try, pkg load zmat; end; addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
           test_jdi('loadbj'); test_jdi('loadjson'); test_jdi('savebj'); test_jdi('savejson'); test_jdi('mmap')"
 
   matlab:

@@ -1621,15 +1621,27 @@ Pieces inflate_pieces(const std::uint8_t* p, std::size_t n, std::size_t limit, s
 
     // candidate starts: just after the first 00 00 FF FF in each share
     const std::size_t ns = std::max<std::size_t>(2, std::min(n / std::min<std::size_t>(share, std::max<std::size_t>(n / 64, 256)), threads * 4));
-    // each share's first mark, found on threads (memmem is vectorized), then kept in order
+    // each share's first mark, found on threads (memchr is vectorized), then kept in order
     std::vector<std::size_t> found(ns, SIZE_MAX);
     on_threads(ns - 1, [&](std::size_t j1) {
         const std::size_t j = j1 + 1, from = j * (n / ns), to = std::min(n, (j + 1) * (n / ns));
-        static const std::uint8_t mark[4] = {0, 0, 0xFF, 0xFF};
-        const void* hit = to - from >= 4 ? memmem(p + from, to - from, mark, 4) : nullptr;
+        // (memmem is not in MSVC's C library)
+        const std::uint8_t* q = p + from;
+        const std::uint8_t* const end = p + to;
 
-        if (hit) {
-            found[j] = static_cast<std::size_t>(static_cast<const std::uint8_t*>(hit) - p) + 4;
+        while (end - q >= 4) {
+            q = static_cast<const std::uint8_t*>(std::memchr(q, 0, static_cast<std::size_t>(end - q) - 3));
+
+            if (!q) {
+                break;
+            }
+
+            if (q[1] == 0 && q[2] == 0xFF && q[3] == 0xFF) {
+                found[j] = static_cast<std::size_t>(q - p) + 4;
+                break;
+            }
+
+            ++q;
         }
     });
     std::vector<std::size_t> starts{0};
