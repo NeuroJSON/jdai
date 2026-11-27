@@ -1,0 +1,2 @@
+# reference files are compared byte for byte: no line-ending conversion on checkout (Windows)
+tests/reference/** -text
