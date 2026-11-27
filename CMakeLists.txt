@@ -68,7 +68,14 @@ if(NOT MSVC)
 endif()
 
 add_library(jdi_static STATIC $<TARGET_OBJECTS:jdi_objs> $<TARGET_OBJECTS:jdi_thirdparty>)
-set_target_properties(jdi_static PROPERTIES OUTPUT_NAME jdi)
+if(MSVC)
+    # MSVC names a static library and a DLL's import library both jdi.lib, in the same folder: the
+    # shared build's import library would replace the static one, and what links jdi_static
+    # would then need jdi.dll at run time
+    set_target_properties(jdi_static PROPERTIES OUTPUT_NAME jdi_static)
+else()
+    set_target_properties(jdi_static PROPERTIES OUTPUT_NAME jdi)
+endif()
 target_include_directories(jdi_static PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 target_link_libraries(jdi_static PUBLIC Threads::Threads)
