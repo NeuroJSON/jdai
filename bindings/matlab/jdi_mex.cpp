@@ -296,7 +296,9 @@ public:
         simplifycell_ = o.num("SimplifyCell", 1) != 0;
         simplifycellarray_ = o.num("SimplifyCellArray", json ? (simplifycell_ ? 1 : 0) : 0) != 0;
         fastarray_ = static_cast<int>(o.num("FastArrayParser", 1));
-        utf8_ = json && !octave();       // MATLAB's fileread decodes UTF-8; Octave keeps the bytes
+        // MATLAB: text decoded from UTF-8 (loadjson: fileread does it; loadbj.m: each string that is
+        // valid UTF-8, else its bytes as they are); Octave keeps the bytes
+        utf8_ = !octave();
     }
 
     /** @brief Annotated nodes decoded ahead (in parallel): the node, its value */
@@ -324,7 +326,7 @@ public:
                     return json_string(v.str(), numeric_origin);
                 }
 
-                return byte_chars(v.str().data(), v.str().size(), false);
+                return v.is_string() ? text(v.str()) : byte_chars(v.str().data(), v.str().size(), false);
 
             case Value::ND:
                 numeric_origin = v.nd().dtype != DType::Bool && v.nd().dtype != DType::Char && v.nd().dtype != DType::Byte;
@@ -363,7 +365,7 @@ private:
         return s == "_NaN_" ? mxGetNaN() : s == "_Inf_" ? mxGetInf() : -mxGetInf();
     }
 
-    /** @brief Text as loadjson leaves it: code points in MATLAB (UTF-8 decoded), bytes in Octave */
+    /** @brief Text as loadjson/loadbj leave it: code points in MATLAB (UTF-8 decoded), bytes in Octave */
     mxArray* text(const std::string& s) {
         if (!utf8_) {
             return byte_chars(s.data(), s.size(), false);
@@ -377,7 +379,17 @@ private:
             std::uint32_t cp = c;
             int extra = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : -1;
 
-            if (extra < 0 || k + static_cast<std::size_t>(extra) >= s.size() + (extra ? 0 : 1)) {
+            bool bad = extra < 0 || k + static_cast<std::size_t>(extra) >= s.size() + (extra ? 0 : 1);
+
+            for (int b = 1; !bad && b <= extra; ++b) {
+                bad = (static_cast<unsigned char>(s[k + static_cast<std::size_t>(b)]) & 0xC0) != 0x80;
+            }
+
+            if (bad && !json_) {
+                return byte_chars(s.data(), s.size(), false);   // as loadbj.m: not UTF-8, the bytes
+            }
+
+            if (bad) {
                 extra = 0;                  // not UTF-8: the byte as it is
             } else if (extra) {
                 cp = c & (0x3F >> extra);
@@ -1791,7 +1803,7 @@ private:
             const Value& x = col.items()[e];
 
             if (x.is_string()) {
-                return byte_chars(x.str().data(), x.str().size(), true);   // '' is 0 x 0 there
+                return x.str().empty() ? byte_chars(nullptr, 0, true) : text(x.str());   // '' is 0 x 0 there
             }
 
             if (x.is_null()) {
