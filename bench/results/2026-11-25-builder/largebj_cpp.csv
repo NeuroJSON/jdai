@@ -1,0 +1,6 @@
+# jdi 0.1.0, 8 threads, best of 5
+case,format,save_s,load_s,bytes
+largebj,json,0.0795,0.0858,26102146
+largebj,bjd,0.0673,0.0736,25174440
+largebj,ubjson,0.0657,0.0706,25475422
+largebj,msgpack,0.0606,0.0674,23781901

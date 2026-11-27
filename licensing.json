@@ -1,0 +1,57 @@
+{
+ "project_license": "BSD-3-Clause OR GPL-3.0-or-later",
+ "project_copyright_holders": [
+  "Qianqian Fang"
+ ],
+ "origin": "ported from the holder's mimagen (mima-cleanroom/work/mimagen/src), relicensed by the holder; mimagen itself is unchanged",
+ "third_party": [
+  {
+   "name": "LZ4",
+   "paths": [
+    "third_party/lz4/*"
+   ],
+   "license": "BSD-2-Clause",
+   "version": "1.10.0",
+   "source_url": "https://github.com/lz4/lz4",
+   "license_file": "third_party/lz4/LICENSE",
+   "authors": "Yann Collet",
+   "usage": "lz4 and lz4hc codecs (raw LZ4 blocks, as zmat writes them); unmodified"
+  },
+  {
+   "name": "LZMA SDK",
+   "paths": [
+    "third_party/lzma-sdk/*"
+   ],
+   "license": "LicenseRef-public-domain",
+   "version": "26.00",
+   "source_url": "https://www.7-zip.org/sdk.html",
+   "license_file": "third_party/lzma-sdk/README.mima.md",
+   "authors": "Igor Pavlov",
+   "usage": "lzma, lzip and xz codecs; unmodified; the .lzma/.lzip container code is jdi's own"
+  },
+  {
+   "name": "Ryu",
+   "paths": [
+    "third_party/ryu/*"
+   ],
+   "license": "Apache-2.0 OR BSL-1.0",
+   "version": "master at commit 4c0618b0e44f7ef027ebae05d2cc7812048f7c8f (2026-02-09)",
+   "source_url": "https://github.com/ulfjack/ryu",
+   "license_file": "third_party/ryu/LICENSE-Apache2",
+   "authors": "Ulf Adams",
+   "usage": "shortest decimal digits of doubles and singles in the JSON writer; unmodified (d2s, f2s only)"
+  },
+  {
+   "name": "fast_float",
+   "paths": [
+    "third_party/fast_float/*"
+   ],
+   "license": "Apache-2.0 OR MIT OR BSL-1.0",
+   "version": "6.1.6 (commit 00c8c7b0d5c722d2212568d915a39ea73b08b973)",
+   "source_url": "https://github.com/fastfloat/fast_float",
+   "license_file": "third_party/fast_float/LICENSE-MIT",
+   "authors": "Daniel Lemire and contributors",
+   "usage": "exact, locale-independent number conversion in the JSON reader; header-only, unmodified"
+  }
+ ]
+}

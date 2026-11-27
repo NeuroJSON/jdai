@@ -1,0 +1,167 @@
+// Copyright (c) 2026 Qianqian Fang. All rights reserved.
+// Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
+
+/**
+ * \file    jdi/codec.hpp
+ * @brief   DEFLATE, zlib and gzip streams (RFC 1950, 1951, 1952), written for jdi
+ *
+ * A table-driven inflater and an LZ77 + Huffman deflater with zlib-style
+ * levels, plus the block-parallel "zlibmt" layout of the holder's zmat and
+ * pyjdata: the input is cut into blocks deflated independently on several
+ * threads, each ending in a full flush, so the concatenation is one standard
+ * zlib or gzip stream. Checksums: CRC-32 (slicing by 8) and Adler-32.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
+
+namespace jdi {
+
+/** @brief Threads jdi's parallel work uses (compression, decompression, transposes, large copies
+ *  and record filling): set_threads(n) for n > 0, else 8 (or the machine's hardware threads
+ *  when fewer). Per-call options that name a thread count override it. Thread-safe. */
+int threads();
+/** @brief Set the thread count for later calls (0: back to the default; 1: no extra threads) */
+void set_threads(int n);
+
+namespace codec {
+
+using Bytes = std::vector<std::uint8_t>;
+
+/** \brief A malformed or truncated compressed stream */
+struct BadData : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+std::uint32_t crc32(const std::uint8_t* p, std::size_t n, std::uint32_t crc = 0);
+std::uint32_t adler32(const std::uint8_t* p, std::size_t n, std::uint32_t adler = 1);
+
+/** @brief Raw DEFLATE data; `limit` caps the output size (0: no cap) */
+Bytes inflate_raw(const std::uint8_t* p, std::size_t n, std::size_t* consumed = nullptr, std::size_t limit = 0);
+
+/** @brief Raw DEFLATE at level 0 (stored) to 9; `final` ends the stream, else a full flush ends it */
+void deflate_raw(const std::uint8_t* p, std::size_t n, int level, bool final, Bytes& out, int min_match = 3);
+
+struct ParallelOptions {
+    int level = 6;
+    /// Filtered data (PNG scanlines, deltas): matches shorter than 6 bytes are coded as literals,
+    /// which suits small differences better (the zlib manual's Z_FILTERED strategy)
+    bool filtered = false;
+    int nthread = 0;                        ///< 0: the machine's cores (at most 8)
+    std::size_t blocksize = 0;              ///< 0: payload/16, from 1 MiB to 4 MiB
+};
+
+/**
+ * @brief Compressed inputs at least this large are inflated in parallel where full-flush
+ * block boundaries can be proven (default 4 MiB; smaller values are for tests); returns the
+ * previous value
+ */
+std::size_t set_parallel_inflate_min(std::size_t bytes);
+
+/** @brief A zlib stream (RFC 1950), deflated in parallel blocks */
+Bytes zlib_compress(const std::uint8_t* p, std::size_t n, const ParallelOptions& o = {});
+Bytes zlib_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+
+/** @brief Inflate a zlib stream into dst (size bytes, uninitialized is fine): true when it decodes to
+ *  exactly that size; damaged data, or more than size bytes, throw BadData. Proven full-flush
+ *  segments decode on threads (from 4 MB of input or 2 MB of output), are copied into place and
+ *  checksummed on threads. */
+bool zlib_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t size);
+/** @brief The same for a byte-shuffled payload (elements of `shuffle` bytes): the bytes are put
+ *  back in element order as they are copied into dst (no separate buffer or pass) */
+bool zlib_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t size, std::size_t shuffle);
+
+/** @brief Byte shuffle of count elements of es bytes: byte b of element i goes to b * count + i
+ *  (on threads); unshuffle_bytes reverses it. src and dst must not overlap. */
+void shuffle_bytes(const std::uint8_t* src, std::uint8_t* dst, std::size_t count, std::size_t es);
+void unshuffle_bytes(const std::uint8_t* src, std::uint8_t* dst, std::size_t count, std::size_t es);
+
+/** @brief run elements of es bytes from their byte planes: byte b of element u comes from
+ *  planes[b][u] (a vectorized transpose for the common sizes; the building block of unshuffle_bytes) */
+void unshuffle_planes(const std::uint8_t* const* planes, std::uint8_t* dst, std::size_t run, std::size_t es);
+
+/** @brief The zlibmt block size for a payload: payload/16 clamped to [256 KiB, 4 MiB] */
+std::size_t zlibmt_block_bytes(std::size_t payload);
+
+/** @brief The Adler-32 of X then Y from the sums of X and Y (len2 = the length of Y) */
+std::uint32_t adler32_combine(std::uint32_t a1, std::uint32_t a2, std::size_t len2);
+
+/** @brief Adler-32 (initial value 1) over 4 MiB pieces on threads, combined (nthread 0: all cores) */
+std::uint32_t adler32_parallel(const std::uint8_t* p, std::size_t n, int nthread);
+
+/** @brief A gzip stream (RFC 1952), deflated in parallel blocks; decompression reads every member */
+Bytes gzip_compress(const std::uint8_t* p, std::size_t n, const ParallelOptions& o = {});
+Bytes gzip_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+
+// ----------------------------------------------------------------------
+// The bundled codecs (lzcodecs.cpp): LZ4 blocks, .lzma, .lzip, .xz
+// ----------------------------------------------------------------------
+
+/** @brief A raw LZ4 block; hc_level > 0 uses the high-compression coder */
+Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level = 0);
+
+/** @brief A raw LZ4 block; `expected` is the decompressed size when known (0: found by growing) */
+Bytes lz4_decompress(const std::uint8_t* p, std::size_t n, std::size_t expected = 0, std::size_t limit = 0);
+
+Bytes lzma_compress(const std::uint8_t* p, std::size_t n, int level = 5);
+Bytes lzma_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+Bytes lzip_compress(const std::uint8_t* p, std::size_t n, int level = 5);
+Bytes lzip_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+Bytes xz_compress(const std::uint8_t* p, std::size_t n, int level = 5, int nthread = 1);
+Bytes xz_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+
+/** @brief Zstandard frames (RFC 8878); level 1-19, no dictionaries. Inputs above twice the
+ *  level's window (at least 2 MiB) are cut into frames of n/16 bytes (from the window, at least
+ *  1 MiB, to 4 MiB) compressed on threads; they also decode on threads. */
+Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level = 3);
+/** @brief Decode one or more zstd frames (skippable frames are skipped) */
+Bytes zstd_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+/** @brief Decode zstd frames into dst (size bytes): true when they decode to exactly that size, false
+ *  when to fewer bytes; data that are damaged or decode to more bytes throw BadData. Large
+ *  multi-frame data decode on threads straight into dst. */
+bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t size);
+/** @brief The same for a byte-shuffled payload (elements of `shuffle` bytes): frames decoded on
+ *  threads put their bytes back in element order as they copy them into dst */
+bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t size, std::size_t shuffle);
+
+// ----------------------------------------------------------------------
+// base64 and the zmat method table (zmat.cpp)
+// ----------------------------------------------------------------------
+
+/** @brief base64 (RFC 4648); mode 1: one line, 2: a newline after every 72 characters, 3: and a final newline */
+Bytes base64_encode(const std::uint8_t* p, std::size_t n, int mode = 1);
+/** @brief The most characters base64_encode_into writes for n bytes in a mode */
+std::size_t base64_encode_bound(std::size_t n, int mode = 1);
+/** @brief base64 into dst (base64_encode_bound(n, mode) characters of room); returns the count written */
+std::size_t base64_encode_into(const std::uint8_t* p, std::size_t n, char* dst, int mode = 1);
+/** @brief base64 decoding; characters outside the alphabet are skipped, the rest must come in fours */
+Bytes base64_decode(const std::uint8_t* p, std::size_t n);
+/** @brief base64_decode into out (resized; its capacity is reused) */
+void base64_decode_into(const std::uint8_t* p, std::size_t n, Bytes& out);
+
+/** @brief Settings shared by compress()/decompress() */
+struct CodecOptions {
+    int nthread = 0;                        ///< zlib/gzip/xz threads (0: all cores, at most 8)
+    std::size_t blocksize = 0;              ///< zlibmt block size (0: payload/16, from 1 MiB to 4 MiB)
+    std::size_t expected = 0;               ///< decompressed size when known (needed for lz4 speed)
+};
+
+/** @brief Whether a zmat method name is supported: zlib, gzip, base64, lz4, lz4hc, lzma, lzip, xz, zstd */
+bool has_method(const char* method);
+
+/**
+ * @brief Compress by zmat method name; level 0 means the method's default (zlib/gzip 6, lz4hc 8,
+ * lzma/lzip/xz 5, zstd 3; for base64 the line mode, default 1). Unknown or unsupported methods
+ * (blosc2*) throw std::invalid_argument; empty input gives empty output.
+ */
+Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int level = 0, const CodecOptions& o = CodecOptions());
+
+/** @brief Decompress by zmat method name; damaged data throw BadData */
+Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const CodecOptions& o = CodecOptions());
+
+} // namespace codec
+} // namespace jdi

@@ -1,0 +1,738 @@
+# Copyright (c) 2026 Qianqian Fang. All rights reserved.
+# Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
+
+"""Tests of the jdi Python module: round trips through every format, numpy element types and
+memory orders, zero-copy loading, files and file objects, errors, and the jsonlab-written corpus.
+
+    PYTHONPATH=build-py/bindings/python python3 -m pytest tests/python
+"""
+
+import copy
+import decimal
+import io
+import math
+import os
+import pathlib
+
+import numpy as np
+import pytest
+
+import jdi
+
+HERE = pathlib.Path(__file__).resolve().parent
+CORPUS = HERE.parent / "reference" / "led-bjdata" / "bjdata"
+FORMATS = ["bjdata", "json", "ubjson", "msgpack"]
+
+
+def same(a, b, path="obj"):
+    """Equality of value and type: numpy arrays by dtype, shape and contents (NaN equal to NaN)"""
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        assert isinstance(a, np.ndarray) and isinstance(b, np.ndarray), f"{path}: {type(a)} vs {type(b)}"
+        assert a.dtype == b.dtype, f"{path}: dtype {a.dtype} vs {b.dtype}"
+        assert a.shape == b.shape, f"{path}: shape {a.shape} vs {b.shape}"
+        equal_nan = a.dtype.kind in "fc"
+        assert np.array_equal(a, b, equal_nan=equal_nan), f"{path}: values differ"
+        return
+    if isinstance(a, dict):
+        assert isinstance(b, dict) and list(a) == list(b), f"{path}: keys {list(a)} vs {list(b) if isinstance(b, dict) else b}"
+        for k in a:
+            same(a[k], b[k], f"{path}[{k!r}]")
+        return
+    if isinstance(a, (list, tuple)):
+        assert isinstance(b, list) and len(a) == len(b), f"{path}: {a!r} vs {b!r}"
+        for k, (x, y) in enumerate(zip(a, b)):
+            same(x, y, f"{path}[{k}]")
+        return
+    if isinstance(a, float) and math.isnan(a):
+        assert isinstance(b, float) and math.isnan(b), f"{path}: {a!r} vs {b!r}"
+        return
+    assert type(a) is type(b) and a == b, f"{path}: {a!r} ({type(a).__name__}) vs {b!r} ({type(b).__name__})"
+
+
+# ----------------------------------------------------------------------
+# plain values: every format keeps them as they are
+# ----------------------------------------------------------------------
+
+PLAIN = {
+    "none": None,
+    "bools": [True, False],
+    "ints": [0, 1, -1, 127, 128, 255, 256, -128, -129, 65535, 65536, 2**31 - 1, -(2**31), 2**31, 2**53 + 1, -(2**63)],
+    "floats": [0.5, -1.25, 1e300, math.pi, 1e-310, -0.0],
+    "text": ["", "hello", "héllo wörld", "中文", "a\"b\\c\n\t\u0001", "\U0001F600"],
+    "nested": {"a": [1, [2, [3, {"b": None}]]], "c": {}, "d": []},
+    "keys": {"": 1, "with space": 2, "é": 3},
+}
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_plain_round_trip(fmt):
+    back = jdi.loads(jdi.dumps(PLAIN, format=fmt), format=fmt)
+    same(PLAIN, back)
+
+
+@pytest.mark.parametrize("fmt", ["bjdata", "json", "ubjson"])
+def test_big_numbers(fmt):
+    v = [2**64 - 1, 2**64, -(2**63) - 1, 10**40, -(10**40)]
+    same(v, jdi.loads(jdi.dumps(v, format=fmt), format=fmt))
+
+
+def test_decimal_and_bignum_text():
+    v = decimal.Decimal("3.14159265358979323846264338327950288")
+    back = jdi.loads(jdi.dumps([v]))
+    assert back == [v] and isinstance(back[0], decimal.Decimal)
+
+
+def test_json_text_reads_like_the_json_module():
+    import json
+
+    text = '{"a": [1, 2.5, -3, 1e2, 12345678901234567890123], "b": true, "c": null, "d": "x\\u00e9"}'
+    same(json.loads(text), jdi.loads(text))
+
+
+def test_surrogate_escapes_keep_invalid_utf8():
+    raw = b'"a\xffb"'
+    s = jdi.loads(raw, format="json")
+    assert s == "a\udcffb"
+    assert jdi.dumps(s, format="json").encode("utf-8", "surrogateescape") == raw
+
+
+def test_tuples_are_lists_and_keys_like_json():
+    assert jdi.loads(jdi.dumps((1, 2))) == [1, 2]
+    assert jdi.loads(jdi.dumps({1: "a", 2.5: "b", False: "c", None: "d"})) == {"1": "a", "2.5": "b", "false": "c", "null": "d"}
+
+
+# ----------------------------------------------------------------------
+# numpy arrays
+# ----------------------------------------------------------------------
+
+DTYPES = ["int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float16", "float32", "float64",
+          "bool", "complex64", "complex128"]
+
+
+def sample(dtype, shape):
+    n = int(np.prod(shape))
+    if dtype == "bool":
+        return (np.arange(n) % 3 == 0).reshape(shape)
+    a = (np.arange(n) * 7 % 23).astype(dtype).reshape(shape)
+    if np.dtype(dtype).kind == "c":
+        a = a + 1j * a[::-1].reshape(shape)
+    return a.astype(dtype)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("shape", [(5,), (2, 3), (2, 3, 4), (1, 1, 2, 1), (0,), (3, 0)])
+def test_array_round_trip(fmt, dtype, shape):
+    a = sample(dtype, shape)
+    back = jdi.loads(jdi.dumps({"a": a}, format=fmt), format=fmt)["a"]
+    same(a, back)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("compression", ["zlib", "gzip", "zstd", "lz4", "lz4hc", "lzma", "lzip"])
+def test_compressed_round_trip(fmt, compression):
+    v = {"d": np.random.default_rng(1).standard_normal((40, 30)), "i": np.arange(1000, dtype=np.int32).reshape(10, 100),
+         "c": (np.arange(500) + 2j).reshape(5, 100)}
+    text = jdi.dumps(v, format=fmt, compression=compression, compress_min=0)
+    same(v, jdi.loads(text, format=fmt))
+
+
+def test_shuffle_and_chunks():
+    a = np.random.default_rng(2).standard_normal((64, 64))
+    for kw in ({"shuffle": 1}, {"shuffle": 8}, {"chunks": [1000]}, {"shuffle": 8, "chunks": [16]}):
+        for fmt in FORMATS:
+            same(a, jdi.loads(jdi.dumps(a, format=fmt, compression="zstd", compress_min=0, **kw), format=fmt))
+    for fmt in FORMATS:                                     # N-D tiles (JData chunk extension)
+        same(a, jdi.loads(jdi.dumps(a, format=fmt, compression="zstd", compress_min=0, chunks=[16, 64]), format=fmt))
+    with pytest.raises(jdi.JdiError):
+        jdi.dumps(a, compression="zstd", chunks=[16, 64, 2, 2])  # more dimensions than the array
+
+
+def test_orders_and_layouts():
+    a = np.arange(24.0).reshape(2, 3, 4)
+    f = np.asfortranarray(a)
+    for x in (f, a[:, ::2, :], a.T, a[::-1]):
+        same(np.ascontiguousarray(x), np.ascontiguousarray(jdi.loads(jdi.dumps(x))))
+    back = jdi.loads(jdi.dumps(f))
+    assert back.flags["F_CONTIGUOUS"] and not back.flags["C_CONTIGUOUS"]   # the column-major bytes, kept
+    assert jdi.loads(jdi.dumps(f), order="C").flags["C_CONTIGUOUS"]
+    assert jdi.loads(jdi.dumps(a), order="F").flags["F_CONTIGUOUS"]
+    same(a, jdi.loads(jdi.dumps(f), order="C"))
+
+
+def test_byte_order():
+    a = np.arange(6, dtype=">i4").reshape(2, 3)
+    back = jdi.loads(jdi.dumps(a))
+    assert back.dtype == np.dtype("int32") and np.array_equal(back, a)
+
+
+def test_zero_copy_load():
+    a = np.arange(10**6, dtype=np.float64)
+    back = jdi.loads(jdi.dumps(a))
+    assert back.flags["WRITEABLE"] and back.base is not None   # a view of jdi's buffer
+    back[0] = 5                                               # and it can be written
+    assert back[0] == 5
+
+
+def test_numpy_scalars_and_0d():
+    v = [np.int16(-3), np.uint64(2**64 - 1), np.float32(1.5), np.bool_(True), np.array(2.5), np.complex128(1 + 2j)]
+    back = jdi.loads(jdi.dumps(v))
+    assert back[:5] == [-3, 2**64 - 1, 1.5, True, 2.5]
+    same(np.array([1 + 2j]), back[5])
+
+
+def test_string_and_object_arrays_are_lists():
+    assert jdi.loads(jdi.dumps(np.array(["ab", "c"]))) == ["ab", "c"]
+    assert jdi.loads(jdi.dumps(np.array([1, "x", None], dtype=object))) == [1, "x", None]
+
+
+def test_bytes_and_extensions():
+    v = {"b": b"\x00\x01\xff", "e": jdi.Extension(7, b"payload"), "ba": bytearray(b"xy")}
+    back = jdi.loads(jdi.dumps(v))
+    assert back["b"] == b"\x00\x01\xff" and back["ba"] == b"xy"
+    assert back["e"] == jdi.Extension(7, b"payload") and back["e"].type == 7
+    # JSON has no bytes: they come back as a uint8 array
+    same(np.frombuffer(b"\x00\x01\xff", np.uint8), jdi.loads(jdi.dumps({"b": b"\x00\x01\xff"}, format="json"))["b"])
+
+
+def test_nonfinite():
+    a = np.array([np.nan, np.inf, -np.inf, 1.0])
+    for fmt in FORMATS:
+        same(a, jdi.loads(jdi.dumps(a, format=fmt), format=fmt))
+    assert jdi.dumps([float("nan")], format="json", encode=False, nonfinite="null") == "[null]"
+    assert jdi.loads(jdi.dumps([float("inf")], format="json")) == [float("inf")]
+
+
+# ----------------------------------------------------------------------
+# encode / decode, options
+# ----------------------------------------------------------------------
+
+def test_encode_decode():
+    v = {"a": np.arange(6, dtype=np.int16).reshape(2, 3), "c": np.array([1 + 2j, 3j]), "n": [1, 2]}
+    e = jdi.encode(v, annotate=True)
+    assert e["a"]["_ArrayType_"] == "int16" and list(e["a"]["_ArraySize_"]) == [2, 3]
+    assert e["c"]["_ArrayIsComplex_"] is True
+    same(v, jdi.decode(e))
+    z = jdi.encode(v, compression="zlib", compress_min=0, base64=True)
+    assert isinstance(z["a"]["_ArrayZipData_"], str)
+    same(v, jdi.decode(z))
+
+
+def test_decode_jsonlab_style_annotations():
+    ann = {"_ArrayType_": "double", "_ArraySize_": [2, 3], "_ArrayData_": [1, 2, 3, 4, 5, 6]}
+    same(np.arange(1.0, 7.0).reshape(2, 3), jdi.decode(ann))
+    col = dict(ann, _ArrayOrder_="c")
+    same(np.arange(1.0, 7.0).reshape(3, 2).T, np.ascontiguousarray(jdi.decode(col)))
+
+
+def test_json_options():
+    v = {"a": [1, 2], "b": {"c": 0.1}}
+    assert jdi.dumps(v, format="json") == '{"a":[1,2],"b":{"c":0.1}}'
+    pretty = jdi.dumps(v, format="json", indent=2)
+    assert "\n  " in pretty and jdi.loads(pretty) == v
+    assert jdi.dumps([1 / 3], format="json", float_digits=4) == "[0.3333]"
+
+
+def test_soa():
+    recs = [{"id": 1, "v": 1.5}, {"id": 2, "v": 2.5}, {"id": 3, "v": 3.5}]
+    for soa in ("col", "row"):
+        b = jdi.dumps(recs, soa=soa)
+        assert b.startswith(b"[$") or b.startswith(b"{$")
+        assert jdi.loads(b) == recs
+    cols = jdi.loads(jdi.dumps(recs), soa="columns")
+    same(np.array([1.5, 2.5, 3.5]), cols["v"])
+    assert jdi.dumps(recs, soa=None).startswith(b"[{")
+
+
+def test_ubjson_is_big_endian():
+    assert jdi.dumps(1000, format="ubjson") == b"I\x03\xe8"
+    assert jdi.dumps(1000, format="bjdata") == b"I\xe8\x03"
+    assert jdi.dumps(40000, format="bjdata") == b"u\x40\x9c"
+    assert jdi.dumps(np.uint16(1000), format="bjdata") == b"u\xe8\x03"     # numpy keeps its type
+
+
+def test_nd_arrays_are_native_in_bjdata():
+    a = np.arange(24, dtype=np.uint8).reshape(2, 3, 4)
+    assert jdi.dumps(a) == b"[$U#[$U#U\x03\x02\x03\x04" + a.tobytes()              # row-major dims
+    f = np.asfortranarray(a)
+    assert jdi.dumps(f) == b"[$U#[[$U#U\x03\x02\x03\x04]" + f.tobytes(order="F")  # column-major
+    same(a, np.ascontiguousarray(jdi.loads(jdi.dumps(f))))
+
+
+# ----------------------------------------------------------------------
+# files
+# ----------------------------------------------------------------------
+
+def test_files_by_name_and_format(tmp_path):
+    v = {"a": np.arange(12.0).reshape(3, 4), "s": "x"}
+    for name, magic in (("x.bjd", b"{"), ("x.json", b"{"), ("x.jnii", b"{\""), ("x.ubj", b"{"), ("x.msgpack", b"\x82")):
+        p = tmp_path / name
+        jdi.save(v, p)
+        assert p.read_bytes().startswith(magic)
+        same(v, jdi.load(p))
+        same(v, jdi.load(str(p)))
+
+
+def test_file_objects(tmp_path):
+    v = {"a": np.arange(5, dtype=np.uint16), "t": "é"}
+    buf = io.BytesIO()
+    jdi.save(v, buf)
+    same(v, jdi.load(io.BytesIO(buf.getvalue())))
+    p = tmp_path / "t.json"
+    with open(p, "w", encoding="utf-8") as f:
+        jdi.save(v, f)
+    with open(p, encoding="utf-8") as f:
+        same(v, jdi.load(f))
+
+
+# ----------------------------------------------------------------------
+# errors
+# ----------------------------------------------------------------------
+
+def test_errors():
+    with pytest.raises(jdi.JdiError):
+        jdi.loads(b"[$U#U\x05\x01\x02")          # truncated
+    with pytest.raises(ValueError):              # JdiError is a ValueError
+        jdi.loads('{"a": }')
+    with pytest.raises(TypeError):
+        jdi.dumps({"f": object()})
+    with pytest.raises(TypeError):
+        jdi.dumps({(1, 2): 3})
+    loop = []
+    loop.append(loop)
+    with pytest.raises(ValueError):
+        jdi.dumps(loop)
+    with pytest.raises(ValueError):
+        jdi.dumps(1, format="yaml")
+    with pytest.raises(ValueError):
+        jdi.dumps(np.arange(400), compression="nope")
+    with pytest.raises(FileNotFoundError if False else Exception):
+        jdi.load("/nonexistent/file.bjd")
+
+
+def test_threads():
+    n = jdi.threads()
+    jdi.set_threads(2)
+    assert jdi.threads() == 2
+    a = np.random.default_rng(3).standard_normal(10**6)
+    same(a, jdi.loads(jdi.dumps(a, compression="zlib")))
+    jdi.set_threads(n)
+
+
+# ----------------------------------------------------------------------
+# the corpus: mima's .bjd files and led's reading of them (.json, from bjd2json); each .bjd reads
+# as its .json twin does, except where led's reader is known to differ
+# ----------------------------------------------------------------------
+
+LED_DIFFERS = {
+    "soa_nd": "led flattens an N-D structure-of-arrays into one list of records",
+    "soa_nested": "led reads a nested record's columns interleaved (the spec is ambiguous; see the jdi notes)",
+}
+CASES = sorted(p.stem for p in CORPUS.glob("*.json")) if CORPUS.is_dir() else []
+
+
+@pytest.mark.skipif(not CASES, reason="reference corpus not found")
+@pytest.mark.parametrize("name", CASES)
+def test_corpus_bjd_matches_json(name):
+    if name in LED_DIFFERS:
+        pytest.skip(LED_DIFFERS[name])
+    b = jdi.load(CORPUS / (name + ".bjd"))
+    j = jdi.load(CORPUS / (name + ".json"))
+    assert loose(b, j), f"{name}: {b!r} vs {j!r}"
+    # and survive a round trip through every format
+    for fmt in FORMATS:
+        same(b, jdi.loads(jdi.dumps(b, format=fmt), format=fmt))
+
+
+def loose(a, b):
+    """Equal in value: numbers whatever their type, arrays against nested lists"""
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        x, y = np.asarray(a), np.asarray(b)
+        if x.dtype == object or y.dtype == object:
+            return False
+        return x.shape == y.shape and np.allclose(x.astype(complex), y.astype(complex), equal_nan=True, rtol=1e-6)
+    if isinstance(a, dict):
+        return isinstance(b, dict) and list(a) == list(b) and all(loose(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        return isinstance(b, list) and len(a) == len(b) and all(loose(x, y) for x, y in zip(a, b))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
+        return a == b or (a != a and b != b) or math.isclose(a, b, rel_tol=1e-6)
+    return a == b
+
+
+# ----------------------------------------------------------------------
+# JSON-Mmap: tables in .pmat/.jmat files, reading members through them, updates in place
+# ----------------------------------------------------------------------
+
+MMAP_DOC = {"name": "scan", "image": np.arange(4096.0).reshape(64, 64), "n": 7, "a.b": [1, 2, 3]}
+
+
+@pytest.mark.parametrize("ext", ["pmat", "jmat"])
+def test_mmap_table_by_default(tmp_path, ext):
+    p = tmp_path / ("x." + ext)
+    jdi.save(MMAP_DOC, p)
+    t = jdi.mmap(p)
+    names = [r[0] for r in t]
+    assert names[:3] == ["MmapVersion", "ReferenceFileBytes", "$"]
+    assert {"$.name", "$.image", "$.n", "$['a.b']"} <= set(names)
+    assert dict(t)["ReferenceFileBytes"] == p.stat().st_size
+    same(MMAP_DOC, jdi.load(p))                       # the document, not [table, document]
+    q = tmp_path / ("y." + ("bjd" if ext == "pmat" else "json"))
+    jdi.save(MMAP_DOC, q)
+    assert jdi.mmap(q) is None                        # other names: no table unless asked
+    jdi.save(MMAP_DOC, q, mmap=True)
+    assert jdi.mmap(q) is not None
+    jdi.save(MMAP_DOC, p, mmap=False)
+    assert jdi.mmap(p) is None
+
+
+@pytest.mark.parametrize("ext", ["pmat", "jmat"])
+def test_mmap_keys(tmp_path, ext):
+    p = tmp_path / ("x." + ext)
+    jdi.save(MMAP_DOC, p)
+    assert jdi.load(p, keys="n") == 7
+    got = jdi.load(p, keys=["name", "a.b"])
+    assert got == {"name": "scan", "a.b": [1, 2, 3]}
+    same(MMAP_DOC["image"], jdi.load(p, keys="image"))
+    assert jdi.load(p, keys="$['a.b'][1]") == 2       # a path (from a full parse: not in the table)
+    with pytest.raises(KeyError):
+        jdi.load(p, keys="missing")
+    plain = tmp_path / "plain.json"                   # without a table: the same answers
+    jdi.save(MMAP_DOC, plain)
+    assert jdi.load(plain, keys=["n", "name"]) == {"n": 7, "name": "scan"}
+
+
+@pytest.mark.parametrize("ext", ["pmat", "jmat"])
+def test_mmap_update(tmp_path, ext):
+    p = tmp_path / ("x." + ext)
+    jdi.save(MMAP_DOC, p)
+    size = p.stat().st_size
+    jdi.update(p, "name", "ok")                       # fits: in place
+    assert p.stat().st_size == size and jdi.load(p, keys="name") == "ok"
+    big = np.ones((100, 100))
+    jdi.update(p, "n", big)                           # too large: appended, referred to
+    assert p.stat().st_size > size
+    same(big, jdi.load(p, keys="n"))
+    back = jdi.load(p)
+    same(big, back["n"])
+    assert back["name"] == "ok" and back["a.b"] == [1, 2, 3]
+    assert dict(jdi.mmap(p))["ReferenceFileBytes"] == p.stat().st_size
+    jdi.update(p, "name", "x" * 1000)                 # a longer string: moved after the document
+    assert jdi.load(p, keys="name") == "x" * 1000
+    jdi.update(p, "added", [1, 2])                    # not in the table: the file is written again
+    back = jdi.load(p)
+    assert back["added"] == [1, 2] and back["name"] == "x" * 1000
+    same(big, back["n"])
+    assert jdi.load(p, keys="added") == [1, 2] and dict(jdi.mmap(p))["ReferenceFileBytes"] == p.stat().st_size
+    q = tmp_path / "plain.bjd"
+    jdi.save(MMAP_DOC, q)
+    with pytest.raises(jdi.JdiError):
+        jdi.update(q, "n", 1)
+
+
+def test_mmap_scan_and_bytes(tmp_path):
+    p = tmp_path / "doc.json"
+    p.write_text('{"a": [1, {"b": 2}], "c": "x"}')
+    t = jdi.mmap(p, scan=True)
+    assert ["$.a[1].b", [17, 1, 1]] in t
+    b = jdi.dumps({"a": 1, "b": "two"}, mmap=True)
+    assert b.startswith(b"[[") and jdi.loads(b) == {"a": 1, "b": "two"}
+    assert jdi.loads(b, keys="b") == "two"
+    s = jdi.dumps({"a": 1}, format="json", mmap=True)
+    assert s.startswith("[\n") and jdi.loads(s) == {"a": 1}
+
+
+# ----------------------------------------------------------------------
+# enumerations (JData _EnumKey_ / _EnumValue_) for lists of repeated strings
+# ----------------------------------------------------------------------
+
+def test_enum_round_trip(tmp_path):
+    words = ["alpha", "beta", "gamma", None]
+    col = [words[(k * 7) % 4] for k in range(10**5)]
+    for fmt in FORMATS:
+        same(col, jdi.loads(jdi.dumps(col, format=fmt), format=fmt))
+    e = jdi.encode(col)
+    assert e["_EnumKey_"] == ["alpha", "gamma", "beta"] and e["_EnumValue_"].dtype == np.uint8
+    assert jdi.encode(col, enum=False) == col
+    plain, coded = jdi.dumps(col, enum=False), jdi.dumps(col)
+    assert len(coded) * 5 < len(plain)
+    back = jdi.loads(coded)
+    assert back[0] is back[4]                       # the same few str objects
+
+
+def test_enum_columns_through_the_table(tmp_path):
+    tb = {"x": np.arange(1000.0), "cat": ["c%d" % (k % 7) for k in range(1000)], "free": ["u%d" % k for k in range(1000)]}
+    p = tmp_path / "t.pmat"
+    jdi.save(tb, p, compression="zstd")
+    assert jdi.load(p, keys="cat") == tb["cat"]
+    same(tb, jdi.load(p))
+    assert jdi.load(p, decode=False)["cat"]["_EnumKey_"][:2] == ["c0", "c1"]
+    assert isinstance(jdi.load(p, decode=False)["free"], list)      # all distinct: stays a list
+
+
+def test_builder_strings_not_mixed_up():
+    # escaped strings share a scratch buffer, decoded enumerations free their keys: no string may
+    # come back as another one that once had the same address
+    doc = {"a": ['x\\"%d' % k for k in range(50)], "b": ['y\\n%d' % (k % 3) for k in range(40)]}
+    for c in "cdefgh":
+        doc[c] = ["%s%d" % (c, k % 4) for k in range(64)]
+    for fmt in ("json", "bjdata"):
+        same(doc, jdi.loads(jdi.dumps(doc, format=fmt), format=fmt))
+
+
+def test_builder_placeholders():
+    # annotations held back and decoded together: each lands back in its own place
+    rng = np.random.default_rng(3)
+    a = [rng.random((2, 50)) for _ in range(6)]
+    doc = {"first": a[0], "list": [1, a[1], "x", [a[2], a[3]], {"in": a[4]}], "mid": "m", "last": a[5]}
+    for z in ["zlib", "lz4", None]:
+        b = jdi.dumps(doc, format="bjdata", compression=z, compress_min=0)
+        got = jdi.loads(b, format="bjdata")
+        assert list(got) == ["first", "list", "mid", "last"]
+        assert np.array_equal(got["first"], a[0]) and np.array_equal(got["last"], a[5])
+        lst = got["list"]
+        assert lst[0] == 1 and lst[2] == "x" and got["mid"] == "m"
+        assert np.array_equal(lst[1], a[1]) and np.array_equal(lst[3][0], a[2])
+        assert np.array_equal(lst[3][1], a[3]) and np.array_equal(lst[4]["in"], a[4])
+        two = jdi.loads(b + b, format="bjdata")   # two roots: each its own batch
+        assert len(two) == 2 and np.array_equal(two[1]["list"][3][1], a[3])
+
+
+@pytest.mark.parametrize("ext", ["pmat", "jmat"])
+def test_mmap_root_list_paths(tmp_path, ext):
+    # a root list: each item located ($[k]), not its members as members of the root
+    doc = [{"id": k, "name": "item%d" % k, "tags": ["a", "b"], "sub": {"x": k * 2, "s": "text" * 3}} for k in range(50)]
+    p = str(tmp_path / ("doc." + ext))
+    jdi.save(doc, p)
+    paths = [r[0] for r in jdi.mmap(p) if r[0].startswith("$")]
+    assert paths[0] == "$" and paths[1:] == ["$[%d]" % k for k in range(50)]
+    assert jdi.load(p) == doc
+    assert jdi.load(p, keys="$[7]") == doc[7]
+    assert jdi.load(p, keys="$[7].sub.x") == 14        # inside a located item
+    ref = copy.deepcopy(doc)
+    jdi.update(p, "$[3]", {"id": -1})                  # in place (smaller)
+    ref[3] = {"id": -1}
+    assert jdi.load(p) == ref and jdi.load(p, keys="$[3]") == ref[3]
+    jdi.update(p, "$[5].sub.s", "t")                   # in place of the located $[5]
+    ref[5]["sub"]["s"] = "t"
+    assert jdi.load(p) == ref and jdi.load(p, keys="$[5].sub") == ref[5]["sub"]
+    jdi.update(p, "$[6].name", "n" * 1000)             # does not fit: the file again
+    ref[6]["name"] = "n" * 1000
+    got = jdi.load(p)
+    assert got == ref and type(got[9]["id"]) is int    # integers stay integers
+    with pytest.raises(Exception):
+        jdi.update(p, "$[99].id", 1)
+
+
+def test_update_json_rewrite_keeps_integers(tmp_path):
+    p = str(tmp_path / "w.jmat")
+    jdi.save({"a": 1, "b": [1, 2, 3], "c": {"d": 4}}, p)
+    jdi.update(p, "a", "x" * 100)                      # does not fit: moved or rewritten
+    jdi.update(p, "$.c.e", 5)                          # a new member: rewritten
+    got = jdi.load(p)
+    assert got == {"a": "x" * 100, "b": [1, 2, 3], "c": {"d": 4, "e": 5}}
+    assert all(type(x) is int for x in got["b"]) and type(got["c"]["d"]) is int
+
+
+def test_load_view(tmp_path):
+    # view=True: uncompressed arrays are views of the mapped file, never written back to it
+    a = np.arange(60.0).reshape(3, 4, 5)
+    p = str(tmp_path / "v.pmat")
+    jdi.save({"a": a, "z": np.ones(1000), "s": "text"}, p, compression="zlib")
+    v = jdi.load(p, view=True)
+    assert np.array_equal(v["a"], a) and v["s"] == "text" and np.array_equal(v["z"], np.ones(1000))
+    assert not v["a"].flags.owndata
+    one = jdi.load(p, keys="a", view=True)
+    one[0, 0, 0] = -1
+    assert jdi.load(p, keys="a")[0, 0, 0] == 0          # the file is not changed
+    del v, one
+
+
+DIRECT_CASES = [
+    {"a": np.arange(12.).reshape(3, 4), "big": np.linspace(0, 1, 5000), "c": np.ones(5) + 1j, "s": "x", "n": None, "t": True,
+     "ints": [0, 255, 256, 32767, 32768, 65535, 65536, 2**31 - 1, 2**31, 2**32 - 1, 2**32, -1, -128, -129, -32768, -32769,
+              -2**31, -2**31 - 1, 2**63 - 1, 2**64 - 1, 2**70, -2**63],
+     "floats": [0.5, float("inf"), -0.0], "tags": ["a", "b", "a"] * 10, "distinct": ["s%d" % i for i in range(40)],
+     "half": ["s%d" % (i % 20) for i in range(40)], "half1": ["s%d" % (i % 21) for i in range(40)], "tags_none": [None, "a", None, "b"] * 8,
+     "recs": [{"x": 1, "y": "a"}, {"x": 2, "y": "b"}], "recs2": [{"x": 1}, {"y": 2}], "grid": [[{"a": 1}, {"a": 2}], [{"a": 3}, {"a": 4}]],
+     "tup": (1, 2), "by": b"\x00\x01", "dec": decimal.Decimal("1.5"), "u": "é", "e": "", 1: "intkey", "sur": "\udcff", "\udcfe": "k",
+     "np": np.float32(1.5), "arrs": [np.arange(3)] * 3, "pay": {"_ArrayType_": "double", "_ArraySize_": [2], "_ArrayData_": [1.0, 2.0]}},
+    [{"a": 1, "b": [1, 2]}, {"c": "x"}] * 3,
+    [1, "a", np.float32(1.5), (1, 2), np.arange(3), [1], {"a": 1}, None, b"xy"],
+    [{"a": 1, "b": "x"}, {"a": 2, "b": "y"}],
+    3.5,
+    ["s%d" % (i % 3) for i in range(40)],
+    {"k": ["k%d" % (i % 300) for i in range(1000)], "n": [None] + ["a", "b"] * 20, "sur": ["\udcff", "x"] * 10,
+     "deep": {"l": [["a", "b"] * 10, "x"], "m": ["q%d" % (i % 2) for i in range(20)]}},
+    {"cat": ["c%02d" % (i % 20) for i in range(5000)], "x": np.arange(5000.0), "name": ["n%d" % (i % 2000) for i in range(5000)]},
+]
+
+
+@pytest.mark.parametrize("case", range(len(DIRECT_CASES)))
+@pytest.mark.parametrize("kw", [{}, {"mmap": True}, {"compression": "zstd", "compress_min": 0, "mmap": True}, {"soa": None},
+                                {"soa": "row", "mmap": True}, {"enum": False, "mmap": True}, {"compression": "zlib", "compress_min": 100}])
+def test_direct_bjdata_same_bytes(case, kw):
+    # BJData written straight from Python objects is byte for byte what the jdi-tree path writes
+    d = DIRECT_CASES[case]
+    try:
+        jdi._set_direct(True)
+        a = jdi.dumps(d, **kw)
+        jdi._set_direct(False)
+        b = jdi.dumps(d, **kw)
+    finally:
+        jdi._set_direct(True)
+    assert a == b
+
+
+def test_root_list_locates_containers_only(tmp_path):
+    p = str(tmp_path / "l.pmat")
+    jdi.save([1, "a", {"x": 1}, [2, 3], 4.5, np.arange(3)], p)
+    assert [r[0] for r in jdi.mmap(p) if r[0].startswith("$")] == ["$", "$[2]", "$[3]", "$[5]"]
+    assert jdi.load(p, keys="$[2]") == {"x": 1} and jdi.load(p)[1] == "a"
+
+
+def test_update_array_in_place(tmp_path):
+    p = str(tmp_path / "u.pmat")
+    a = np.arange(200000.0).reshape(400, 500)
+    jdi.save({"a": a, "b": a + 1, "s": "x"}, p)
+    size = os.path.getsize(p)
+    jdi.update(p, "a", a * 2)                          # the same size: written where it was
+    assert os.path.getsize(p) == size
+    got = jdi.load(p)
+    assert np.array_equal(got["a"], a * 2) and np.array_equal(got["b"], a + 1) and got["s"] == "x"
+
+
+def test_nd_tiles_and_regions(tmp_path):
+    """JData N-D tiles (chunk extension): round trips, special chunks, the index, and jdi.load_region"""
+    rng = np.random.default_rng(3)
+    arrs = [rng.standard_normal((37, 50, 23)).astype(np.float32),
+            np.asfortranarray(rng.standard_normal((40, 31, 20))),
+            (rng.standard_normal((19, 20, 21)) + 1j * rng.standard_normal((19, 20, 21))).astype(np.complex64),
+            np.pad(rng.standard_normal((10, 10, 10)).astype(np.float32), 15)]
+    regions = [(5,), (slice(None), 7), (slice(None), slice(None), -1), (slice(3, 30), slice(10, 12), slice(0, 20)),
+               (1, 2, 3), (slice(None),), (slice(2, None, 3),), (slice(5, 5),)]
+    f = str(tmp_path / "r.pmat")
+    for a in arrs:
+        for ch in ({"shape": [8, 16, 8], "index": True, "slack": 8, "constants": True}, [16, 16], [500], None):
+            for codec in ("zstd", "lz4", "zlib"):
+                jdi.save({"img": a, "x": "hi"}, f, compression=codec, shuffle=-1, compress_min=0, chunks=ch)
+                same(a, jdi.load(f)["img"])
+                for r in regions:
+                    got = jdi.load_region(f, "img", r)
+                    assert got.shape == a[r].shape and np.array_equal(got, a[r])
+    # chunks="auto": N-D tiles for arrays of 2 MiB or more, one payload below; regions and updates work
+    big = np.repeat(rng.standard_normal((32, 40, 20)).astype(np.float32), 4, axis=0)   # 128x40x20 float32
+    big = np.ascontiguousarray(np.tile(big, (1, 4, 4)))                                # 128x160x80: 6.25 MiB
+    for ch in ("auto", {"shape": "auto", "index": True, "slack": 16}):
+        jdi.save({"img": big, "small": arrs[0]}, f, compression="zstd", shuffle=-1, chunks=ch)
+        raw = jdi.load(f, decode=False)
+        assert list(raw["img"]["_ArrayChunks_"]) == [32, 32, 32] and "_ArrayChunks_" not in raw["small"]
+        same(big, jdi.load(f)["img"])
+        same(arrs[0], jdi.load(f)["small"])
+        assert np.array_equal(jdi.load_region(f, "img", (slice(None), 70)), big[:, 70])
+        jdi.update(f, "img", big + 1, compression="zstd", shuffle=-1, chunks=ch)
+        assert np.array_equal(jdi.load_region(f, "img", (5, slice(None), 3)), big[5, :, 3] + 1)
+    with pytest.raises(ValueError):
+        jdi.dumps(big, compression="zstd", chunks="tiles")
+    # the index points at each chunk, and the constant tiles of the padding are numbers
+    jdi.save({"img": arrs[3]}, f, compression="zstd", compress_min=0, chunks={"shape": [8, 8, 8], "index": True, "constants": True})
+    raw = jdi.load(f, decode=False)["img"]
+    data = open(f, "rb").read()
+    at = data.index(b"U\x0e_ArrayZipData_") + 16
+    assert data[at:at + 1] == b"[" and data[at + int(raw["_ArrayChunkIndex_"][-1])] == ord("]")
+    assert all(data[at + int(o)] in b"[lUiIDd" for o in raw["_ArrayChunkIndex_"][:-1])
+    assert any(not hasattr(z, "dtype") for z in raw["_ArrayZipData_"])
+
+
+def test_update_region_in_place(tmp_path):
+    """jdi.update_region and jdi.update on N-D tiles: chunks rewritten in their slots when they fit
+    (file size and table unchanged), else the member rewritten whole; values always right"""
+    g = np.meshgrid(*[np.linspace(0, 3, n) for n in (40, 50, 30)], indexing="ij")
+    rng = np.random.default_rng(5)
+    for a in ((np.sin(g[0]) * np.cos(g[1]) * 100).astype(np.float32),
+              np.asfortranarray(np.sin(g[0]) * np.cos(g[2])),
+              ((np.sin(g[0]) + 1j * np.cos(g[1])) * 10).astype(np.complex64)):
+        for ch in ({"shape": [16, 16, 16], "index": True, "slack": 16}, {"shape": [16, 16, 16]}):
+            f = str(tmp_path / "u.pmat")
+            ref = a.copy()
+            jdi.save({"img": a, "note": "x"}, f, compression="zstd", shuffle=-1, compress_min=0, chunks=ch)
+            size, table = os.path.getsize(f), jdi.mmap(f)
+            r = (slice(3, 9), 5, slice(None))
+            val = (ref[r] * 1.01 + 1).astype(a.dtype)
+            def locators():
+                return [e for e in jdi.mmap(f) if e[0] != "ReferenceFileBytes"]
+            assert jdi.update_region(f, "img", r, val)
+            ref[r] = val
+            assert locators() == [e for e in table if e[0] != "ReferenceFileBytes"]
+            noise = rng.standard_normal((16, 16, 16)) * 1e3
+            noise = (noise + 1j * noise if np.iscomplexobj(a) else noise).astype(a.dtype)
+            # too big for its slot: moved to a replacement record ({"_DataReplace_": "$k"} in the slot)
+            before = os.path.getsize(f)
+            assert jdi.update_region(f, "img", (slice(0, 16),) * 3, noise)
+            ref[:16, :16, :16] = noise
+            grown = os.path.getsize(f)
+            assert grown < before + noise.nbytes * 17 // 16 + 4096    # one chunk (and its slack), not the member
+            noise2 = (noise * 0.9).astype(a.dtype)                        # the moved chunk again: in its record
+            assert jdi.update_region(f, "img", (slice(0, 16),) * 3, noise2)
+            ref[:16, :16, :16] = noise2
+            assert os.path.getsize(f) == grown
+            jdi.update_region(f, "img", (1, 2, 3), 7)                    # after a move, still tiled
+            ref[1, 2, 3] = 7
+            w = jdi.load(f)
+            same(ref, w["img"])
+            assert w["note"] == "x"
+            assert np.array_equal(jdi.load_region(f, "img", r), ref[r])
+            ref[0, 0, 0] += 1
+            jdi.update(f, "img", ref, compression="zstd", shuffle=-1, compress_min=0, chunks=ch)
+            same(ref, jdi.load(f)["img"])
+    with pytest.raises(ValueError):
+        f = str(tmp_path / "plain.pmat")
+        jdi.save({"img": np.zeros((4, 4, 4))}, f)
+        jdi.update_region(f, "img", (0,), 1)
+
+
+def test_repack(tmp_path):
+    """jdi.repack: moved chunks and members put back, what updates left behind dropped, nothing
+    decoded; jdi.update(..., repack=share) does it when that share of the file is moved data"""
+    rng = np.random.default_rng(2)
+    g = np.meshgrid(*[np.linspace(0, 3, n) for n in (48, 48, 48)], indexing="ij")
+    a = (np.sin(g[0]) * np.cos(g[1]) * 100).astype(np.float32)
+    a[:16, :16, :16] = 0
+    f = str(tmp_path / "v.pmat")
+    jdi.save({"img": a, "note": "x"}, f, compression="zstd", shuffle=-1, compress_min=0,
+             chunks={"shape": [16, 16, 16], "index": True, "constants": True})
+    for i in range(3):
+        b = (slice(16 * i, 16 * i + 16), slice(16, 32), slice(0, 16))
+        a[b] = (rng.standard_normal((16, 16, 16)) * 1e3).astype(np.float32)
+        jdi.update_region(f, "img", b, a[b])
+    assert jdi.moved_fraction(f) > 0
+    before, after = jdi.repack(f)
+    assert after < before and os.path.getsize(f) == after and jdi.moved_fraction(f) == 0
+    assert b"_DataReplace" not in open(f, "rb").read()
+    same(a, jdi.load(f)["img"])
+    assert jdi.load(f)["note"] == "x"
+    raw = jdi.load(f, decode=False)["img"]
+    assert "_ArrayChunkIndex_" in raw and any(not hasattr(z, "dtype") for z in raw["_ArrayZipData_"])
+    a[20:24] *= 1.01
+    size = os.path.getsize(f)
+    assert jdi.update_region(f, "img", (slice(20, 24),), a[20:24]) and os.path.getsize(f) == size   # fresh slack
+    g2 = str(tmp_path / "copy.pmat")
+    jdi.repack(f, out=g2, slack=0)
+    same(a, jdi.load(g2)["img"])
+    # members: representations kept (lists stay lists), moved values put back; JSON too
+    for ext in ("pmat", "jmat"):
+        m = str(tmp_path / ("m." + ext))
+        jdi.save({"a": list(range(20)), "b": "keep", "c": [{"x": 1}, {"x": 2}], "t": np.arange(5, dtype=np.int16)}, m)
+        for k in range(3):
+            jdi.update(m, "a", list(range(40 + 20 * k)))
+        mid = jdi.load(m)
+        jdi.repack(m)
+        out = jdi.load(m)
+        assert {k: type(v) for k, v in out.items()} == {k: type(v) for k, v in mid.items()}
+        assert out["a"] == list(range(80)) and out["c"] == [{"x": 1}, {"x": 2}] and b"_DataReplace" not in open(m, "rb").read()
+    m = str(tmp_path / "auto.pmat")
+    jdi.save({"a": list(range(20)), "b": "keep"}, m)
+    for k in range(6):
+        jdi.update(m, "a", list(range(40 + 30 * k)), repack=0.3)
+        assert jdi.moved_fraction(m) <= 0.3
+    assert jdi.load(m)["a"] == list(range(190))

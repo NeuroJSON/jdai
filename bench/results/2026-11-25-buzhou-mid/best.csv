@@ -1,0 +1,1112 @@
+# jdi 0.1.0 (8 threads); numpy 2.2.6, h5py 3.16.0, hdf5plugin ?, pyarrow 25.0.1, orjson 3.13.0, msgpack 1.2.4, ormsgpack 1.12.2, msgspec 0.22.0, simdjson ?, bjdata 0.6.6; best of 3, files in /dev/shm/jdibench_fangq
+payload,family,engine,operation,seconds,bytes,status
+float_arrays,jdi,jdi_pmat,save,0.094908,268436150,
+float_arrays,jdi,jdi_pmat,load_all,0.141407,268436150,
+float_arrays,jdi,jdi_pmat,load_all+use,0.172601,268436150,
+float_arrays,jdi,jdi_pmat,read_one,0.017672,268436150,
+float_arrays,jdi,jdi_pmat,read_one+use,0.020034,268436150,
+float_arrays,jdi,jdi_pmat,read_small,0.000042,268436150,
+float_arrays,jdi,jdi_pmat,update_one,0.004339,268436150,
+float_arrays,jdi,jdi_pmat,update_small,0.000048,268436150,
+float_arrays,jdi,jdi_pmat_view,save,0.096929,268436150,
+float_arrays,jdi,jdi_pmat_view,load_all,0.000061,268436150,
+float_arrays,jdi,jdi_pmat_view,load_all+use,0.030183,268436150,
+float_arrays,jdi,jdi_pmat_view,read_one,0.000035,268436150,
+float_arrays,jdi,jdi_pmat_view,read_one+use,0.003940,268436150,
+float_arrays,jdi,jdi_pmat_view,read_small,0.000040,268436150,
+float_arrays,jdi,jdi_pmat_view,update_one,0.004715,268436150,
+float_arrays,jdi,jdi_pmat_view,update_small,0.000055,268436150,
+float_arrays,jdi,jdi_pmat_lz4,save,0.490172,269490222,
+float_arrays,jdi,jdi_pmat_lz4,load_all,0.253150,269490222,
+float_arrays,jdi,jdi_pmat_lz4,load_all+use,0.280127,269490222,
+float_arrays,jdi,jdi_pmat_lz4,read_one,0.062426,269490222,
+float_arrays,jdi,jdi_pmat_lz4,read_one+use,0.065178,269490222,
+float_arrays,jdi,jdi_pmat_lz4,read_small,0.000046,269490222,
+float_arrays,jdi,jdi_pmat_lz4,update_one,0.053934,269490222,
+float_arrays,jdi,jdi_pmat_lz4,update_small,0.000058,269490222,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,save,0.551925,203542628,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,load_all,0.197605,203542628,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,load_all+use,0.235261,203542628,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,read_one,0.026163,203542628,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,read_one+use,0.029582,203542628,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,read_small,0.000045,203542628,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,update_one,0.047328,229072763,
+float_arrays,jdi,jdi_pmat_lz4_shuffle,update_small,0.000055,229072763,
+float_arrays,jdi,jdi_pmat_zstd,save,0.567871,254129362,
+float_arrays,jdi,jdi_pmat_zstd,load_all,0.248282,254129362,
+float_arrays,jdi,jdi_pmat_zstd,load_all+use,0.283806,254129362,
+float_arrays,jdi,jdi_pmat_zstd,read_one,0.011140,254129362,
+float_arrays,jdi,jdi_pmat_zstd,read_one+use,0.012213,254129362,
+float_arrays,jdi,jdi_pmat_zstd,read_small,0.000043,254129362,
+float_arrays,jdi,jdi_pmat_zstd,update_one,0.043198,285961518,
+float_arrays,jdi,jdi_pmat_zstd,update_small,0.000057,285961518,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,save,0.778889,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,load_all,0.207484,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,load_all+use,0.213385,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,read_one,0.011427,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,read_one+use,0.012959,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,read_small,0.000044,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,update_one,0.076221,193614613,
+float_arrays,jdi,jdi_pmat_zstd_shuffle,update_small,0.000052,193614613,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,save,0.657374,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,load_all,0.131476,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,load_all+use,0.145294,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,read_one,0.012612,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,read_one+use,0.014111,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,read_small,0.000051,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,update_one,0.070058,195877676,
+float_arrays,jdi,jdi_pmat_zlib_shuffle,update_small,0.000051,195877676,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,save,1.225218,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,load_all,0.391789,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,load_all+use,0.392911,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,read_one,0.038617,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,read_one+use,0.040183,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,read_small,0.000042,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,update_one,0.116535,258152962,
+float_arrays,jdi,jdi_jmat_zstd_shuffle,update_small,0.000053,258152962,
+float_arrays,npz,npz,save,0.262168,268437670,
+float_arrays,npz,npz,load_all,0.210187,268437670,
+float_arrays,npz,npz,load_all+use,0.222568,268437670,
+float_arrays,npz,npz,read_one,0.025558,268437670,
+float_arrays,npz,npz,read_one+use,0.026640,268437670,
+float_arrays,npz,npz,read_small,0.000170,268437670,
+float_arrays,npz,npz,update_one,0.522693,268437670,whole file written again
+float_arrays,npz,npz,update_small,0.537626,268437638,whole file written again
+float_arrays,npz,npz_compressed,save,7.070610,242076675,
+float_arrays,npz,npz_compressed,load_all,0.933912,242076675,
+float_arrays,npz,npz_compressed,load_all+use,0.946016,242076675,
+float_arrays,npz,npz_compressed,read_one,0.116289,242076675,
+float_arrays,npz,npz_compressed,read_one+use,0.119471,242076675,
+float_arrays,npz,npz_compressed,read_small,0.000182,242076675,
+float_arrays,npz,npz_compressed,update_one,7.985450,242074961,whole file written again
+float_arrays,npz,npz_compressed,update_small,7.997921,242074950,whole file written again
+float_arrays,hdf5,hdf5,save,0.100207,268443648,
+float_arrays,hdf5,hdf5,load_all,0.074077,268443648,
+float_arrays,hdf5,hdf5,load_all+use,0.086131,268443648,
+float_arrays,hdf5,hdf5,read_one,0.006264,268443648,
+float_arrays,hdf5,hdf5,read_one+use,0.007551,268443648,
+float_arrays,hdf5,hdf5,read_small,0.000254,268443648,
+float_arrays,hdf5,hdf5,update_one,0.005406,268443648,
+float_arrays,hdf5,hdf5,update_small,0.000260,268455936,
+float_arrays,hdf5,hdf5_gzip,save,5.725311,245325905,
+float_arrays,hdf5,hdf5_gzip,load_all,0.873601,245325905,
+float_arrays,hdf5,hdf5_gzip,load_all+use,0.882455,245325905,
+float_arrays,hdf5,hdf5_gzip,read_one,0.108999,245325905,
+float_arrays,hdf5,hdf5_gzip,read_one+use,0.109985,245325905,
+float_arrays,hdf5,hdf5_gzip,read_small,0.000263,245325905,
+float_arrays,hdf5,hdf5_gzip,update_one,0.734386,245446598,
+float_arrays,hdf5,hdf5_gzip,update_small,0.000263,245458886,
+float_arrays,hdf5,hdf5_lz4,save,0.148061,268719848,
+float_arrays,hdf5,hdf5_lz4,load_all,0.081531,268719848,
+float_arrays,hdf5,hdf5_lz4,load_all+use,0.093910,268719848,
+float_arrays,hdf5,hdf5_lz4,read_one,0.010600,268719848,
+float_arrays,hdf5,hdf5_lz4,read_one+use,0.012011,268719848,
+float_arrays,hdf5,hdf5_lz4,read_small,0.000260,268719848,
+float_arrays,hdf5,hdf5_lz4,update_one,0.012666,268719848,
+float_arrays,hdf5,hdf5_lz4,update_small,0.000262,268732136,
+float_arrays,hdf5,hdf5_zstd,save,0.380721,254631142,
+float_arrays,hdf5,hdf5_zstd,load_all,0.249604,254631142,
+float_arrays,hdf5,hdf5_zstd,load_all+use,0.261629,254631142,
+float_arrays,hdf5,hdf5_zstd,read_one,0.031836,254631142,
+float_arrays,hdf5,hdf5_zstd,read_one+use,0.033027,254631142,
+float_arrays,hdf5,hdf5_zstd,read_small,0.000266,254631142,
+float_arrays,hdf5,hdf5_zstd,update_one,0.040972,254941474,
+float_arrays,hdf5,hdf5_zstd,update_small,0.000263,254953762,
+float_arrays,hdf5,hdf5_blosc2_lz4,save,1.103968,208744294,
+float_arrays,hdf5,hdf5_blosc2_lz4,load_all,1.775079,208744294,
+float_arrays,hdf5,hdf5_blosc2_lz4,load_all+use,1.777960,208744294,
+float_arrays,hdf5,hdf5_blosc2_lz4,read_one,0.210492,208744294,
+float_arrays,hdf5,hdf5_blosc2_lz4,read_one+use,0.228271,208744294,
+float_arrays,hdf5,hdf5_blosc2_lz4,read_small,0.000262,208744294,
+float_arrays,hdf5,hdf5_blosc2_lz4,update_one,0.134503,209100633,
+float_arrays,hdf5,hdf5_blosc2_lz4,update_small,0.000272,209112921,
+float_arrays,hdf5,hdf5_blosc2_zstd,save,2.188096,203589797,
+float_arrays,hdf5,hdf5_blosc2_zstd,load_all,1.779965,203589797,
+float_arrays,hdf5,hdf5_blosc2_zstd,load_all+use,1.781102,203589797,
+float_arrays,hdf5,hdf5_blosc2_zstd,read_one,0.228941,203589797,
+float_arrays,hdf5,hdf5_blosc2_zstd,read_one+use,0.212417,203589797,
+float_arrays,hdf5,hdf5_blosc2_zstd,read_small,0.000262,203589797,
+float_arrays,hdf5,hdf5_blosc2_zstd,update_one,0.267972,203837837,
+float_arrays,hdf5,hdf5_blosc2_zstd,update_small,0.000271,203850125,
+float_arrays,arrow,arrow_ipc,save,0.101107,268469522,
+float_arrays,arrow,arrow_ipc,load_all,0.054597,268469522,
+float_arrays,arrow,arrow_ipc,load_all+use,0.067555,268469522,
+float_arrays,arrow,arrow_ipc,read_one,0.010557,268469522,
+float_arrays,arrow,arrow_ipc,read_one+use,0.011669,268469522,
+float_arrays,arrow,arrow_ipc,read_small,0.000081,268469522,
+float_arrays,arrow,arrow_ipc,update_one,0.257999,268469522,whole file written again
+float_arrays,arrow,arrow_ipc,update_small,0.260547,268469506,whole file written again
+float_arrays,arrow,arrow_ipc_lz4,save,0.159925,268499218,
+float_arrays,arrow,arrow_ipc_lz4,load_all,0.176688,268499218,
+float_arrays,arrow,arrow_ipc_lz4,load_all+use,0.147780,268499218,
+float_arrays,arrow,arrow_ipc_lz4,read_one,0.014369,268499218,
+float_arrays,arrow,arrow_ipc_lz4,read_one+use,0.015841,268499218,
+float_arrays,arrow,arrow_ipc_lz4,read_small,0.000077,268499218,
+float_arrays,arrow,arrow_ipc_lz4,update_one,0.382373,268499218,whole file written again
+float_arrays,arrow,arrow_ipc_lz4,update_small,0.289103,268499202,whole file written again
+float_arrays,arrow,arrow_ipc_zstd,save,0.185954,253563234,
+float_arrays,arrow,arrow_ipc_zstd,load_all,0.140588,253563234,
+float_arrays,arrow,arrow_ipc_zstd,load_all+use,0.127187,253563234,
+float_arrays,arrow,arrow_ipc_zstd,read_one,0.045167,253563234,
+float_arrays,arrow,arrow_ipc_zstd,read_one+use,0.070782,253563234,
+float_arrays,arrow,arrow_ipc_zstd,read_small,0.000162,253563234,
+float_arrays,arrow,arrow_ipc_zstd,update_one,0.525345,253566402,whole file written again
+float_arrays,arrow,arrow_ipc_zstd,update_small,0.495545,253566386,whole file written again
+float_arrays,parquet,parquet_snappy,save,0.611069,277252776,
+float_arrays,parquet,parquet_snappy,load_all,0.142435,277252776,
+float_arrays,parquet,parquet_snappy,load_all+use,0.102599,277252776,
+float_arrays,parquet,parquet_snappy,read_one,0.013162,277252776,
+float_arrays,parquet,parquet_snappy,read_one+use,0.014985,277252776,
+float_arrays,parquet,parquet_snappy,read_small,0.000115,277252776,
+float_arrays,parquet,parquet_snappy,update_one,0.775698,277252776,whole file written again
+float_arrays,parquet,parquet_snappy,update_small,0.789399,277252760,whole file written again
+float_arrays,parquet,parquet_zstd,save,0.700564,261987090,
+float_arrays,parquet,parquet_zstd,load_all,0.095573,261987090,
+float_arrays,parquet,parquet_zstd,load_all+use,0.107457,261987090,
+float_arrays,parquet,parquet_zstd,read_one,0.036065,261987090,
+float_arrays,parquet,parquet_zstd,read_one+use,0.028618,261987090,
+float_arrays,parquet,parquet_zstd,read_small,0.000114,261987090,
+float_arrays,parquet,parquet_zstd,update_one,0.892525,261989986,whole file written again
+float_arrays,parquet,parquet_zstd,update_small,0.853516,261989970,whole file written again
+float_arrays,msgpack,msgpack,save,0.597364,268435783,
+float_arrays,msgpack,msgpack,load_all,0.202088,268435783,
+float_arrays,msgpack,msgpack,load_all+use,0.220751,268435783,
+float_arrays,msgpack,msgpack,read_one,0.211878,268435783,whole file parsed
+float_arrays,msgpack,msgpack,read_one+use,0.213411,268435783,whole file parsed
+float_arrays,msgpack,msgpack,read_small,0.210899,268435783,whole file parsed
+float_arrays,msgpack,msgpack,update_one,0.878943,268435783,whole file written again
+float_arrays,msgpack,msgpack,update_small,0.899805,268435775,whole file written again
+float_arrays,msgpack,ormsgpack_msgpack,save,0.380868,268435783,
+float_arrays,msgpack,ormsgpack_msgpack,load_all,0.205884,268435783,
+float_arrays,msgpack,ormsgpack_msgpack,load_all+use,0.226739,268435783,
+float_arrays,msgpack,ormsgpack_msgpack,read_one,0.214606,268435783,whole file parsed
+float_arrays,msgpack,ormsgpack_msgpack,read_one+use,0.215301,268435783,whole file parsed
+float_arrays,msgpack,ormsgpack_msgpack,read_small,0.214192,268435783,whole file parsed
+float_arrays,msgpack,ormsgpack_msgpack,update_one,0.676221,268435783,whole file written again
+float_arrays,msgpack,ormsgpack_msgpack,update_small,0.695799,268435775,whole file written again
+float_arrays,msgpack,msgspec_msgpack,save,0.386687,268435783,
+float_arrays,msgpack,msgspec_msgpack,load_all,0.211358,268435783,
+float_arrays,msgpack,msgspec_msgpack,load_all+use,0.229826,268435783,
+float_arrays,msgpack,msgspec_msgpack,read_one,0.220269,268435783,whole file parsed
+float_arrays,msgpack,msgspec_msgpack,read_one+use,0.221791,268435783,whole file parsed
+float_arrays,msgpack,msgspec_msgpack,read_small,0.218440,268435783,whole file parsed
+float_arrays,msgpack,msgspec_msgpack,update_one,0.682887,268435783,whole file written again
+float_arrays,msgpack,msgspec_msgpack,update_small,0.702679,268435775,whole file written again
+float_arrays,json,orjson_numpy,save,1.065245,623333079,
+float_arrays,json,orjson_numpy,load_all,3.384130,623333079,
+float_arrays,json,orjson_numpy,load_all+use,3.318095,623333079,
+float_arrays,json,orjson_numpy,read_one,3.211384,623333079,whole file parsed
+float_arrays,json,orjson_numpy,read_one+use,3.299178,623333079,whole file parsed
+float_arrays,json,orjson_numpy,read_small,3.123369,623333079,whole file parsed
+float_arrays,json,orjson_numpy,update_one,4.388553,625238674,whole file written again
+float_arrays,json,orjson_numpy,update_small,4.448803,625238666,whole file written again
+float_arrays,json,orjson,save,,0,n/a: no binary arrays (text numbers only)
+float_arrays,json,msgspec,save,,0,n/a: no binary arrays (text numbers only)
+float_arrays,json,simdjson,save,,0,n/a: no binary arrays (text numbers only)
+float_arrays,json,json,save,,0,n/a: no binary arrays (text numbers only)
+float_arrays,bjdata,bjdata,save,0.320335,268435611,
+float_arrays,bjdata,bjdata,load_all,0.160871,268435611,
+float_arrays,bjdata,bjdata,load_all+use,0.171273,268435611,
+float_arrays,bjdata,bjdata,read_one,0.160804,268435611,whole file parsed
+float_arrays,bjdata,bjdata,read_one+use,0.163223,268435611,whole file parsed
+float_arrays,bjdata,bjdata,read_small,0.159292,268435611,whole file parsed
+float_arrays,bjdata,bjdata,update_one,0.471550,268435611,whole file written again
+float_arrays,bjdata,bjdata,update_small,0.464315,268435603,whole file written again
+int_arrays,jdi,jdi_pmat,save,0.047786,134218422,
+int_arrays,jdi,jdi_pmat,load_all,0.057820,134218422,
+int_arrays,jdi,jdi_pmat,load_all+use,0.069916,134218422,
+int_arrays,jdi,jdi_pmat,read_one,0.002010,134218422,
+int_arrays,jdi,jdi_pmat,read_one+use,0.003154,134218422,
+int_arrays,jdi,jdi_pmat,read_small,0.000040,134218422,
+int_arrays,jdi,jdi_pmat,update_one,0.002363,134218422,
+int_arrays,jdi,jdi_pmat,update_small,0.000044,134218422,
+int_arrays,jdi,jdi_pmat_view,save,0.047951,134218422,
+int_arrays,jdi,jdi_pmat_view,load_all,0.000060,134218422,
+int_arrays,jdi,jdi_pmat_view,load_all+use,0.018532,134218422,
+int_arrays,jdi,jdi_pmat_view,read_one,0.000033,134218422,
+int_arrays,jdi,jdi_pmat_view,read_one+use,0.002337,134218422,
+int_arrays,jdi,jdi_pmat_view,read_small,0.000039,134218422,
+int_arrays,jdi,jdi_pmat_view,update_one,0.002266,134218422,
+int_arrays,jdi,jdi_pmat_view,update_small,0.000045,134218422,
+int_arrays,jdi,jdi_pmat_lz4,save,0.238439,106694687,
+int_arrays,jdi,jdi_pmat_lz4,load_all,0.035026,106694687,
+int_arrays,jdi,jdi_pmat_lz4,load_all+use,0.044643,106694687,
+int_arrays,jdi,jdi_pmat_lz4,read_one,0.010021,106694687,
+int_arrays,jdi,jdi_pmat_lz4,read_one+use,0.011281,106694687,
+int_arrays,jdi,jdi_pmat_lz4,read_small,0.000044,106694687,
+int_arrays,jdi,jdi_pmat_lz4,update_one,0.025454,120253686,
+int_arrays,jdi,jdi_pmat_lz4,update_small,0.000053,120253686,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,save,0.063799,37523270,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,load_all,0.032910,37523270,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,load_all+use,0.042267,37523270,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,read_one,0.003836,37523270,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,read_one+use,0.005222,37523270,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,read_small,0.000045,37523270,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,update_one,0.009318,42551192,
+int_arrays,jdi,jdi_pmat_lz4_shuffle,update_small,0.000053,42551192,
+int_arrays,jdi,jdi_pmat_zstd,save,0.325037,54083905,
+int_arrays,jdi,jdi_pmat_zstd,load_all,0.084325,54083905,
+int_arrays,jdi,jdi_pmat_zstd,load_all+use,0.094722,54083905,
+int_arrays,jdi,jdi_pmat_zstd,read_one,0.005215,54083905,
+int_arrays,jdi,jdi_pmat_zstd,read_one+use,0.006331,54083905,
+int_arrays,jdi,jdi_pmat_zstd,read_small,0.000049,54083905,
+int_arrays,jdi,jdi_pmat_zstd,update_one,0.041833,54083905,
+int_arrays,jdi,jdi_pmat_zstd,update_small,0.000051,54083905,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,save,0.134834,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,load_all,0.060185,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,load_all+use,0.071094,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,read_one,0.004046,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,read_one+use,0.005654,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,read_small,0.000049,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,update_one,0.018272,35512921,
+int_arrays,jdi,jdi_pmat_zstd_shuffle,update_small,0.000053,35512921,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,save,0.107930,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,load_all,0.025416,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,load_all+use,0.036564,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,read_one,0.003959,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,read_one+use,0.005310,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,read_small,0.000050,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,update_one,0.016769,35539942,
+int_arrays,jdi,jdi_pmat_zlib_shuffle,update_small,0.000055,35539942,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,save,0.205923,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,load_all,0.090661,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,load_all+use,0.099861,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,read_one,0.009099,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,read_one+use,0.010573,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,read_small,0.000050,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,update_one,0.025534,47350706,
+int_arrays,jdi,jdi_jmat_zstd_shuffle,update_small,0.000052,47350706,
+int_arrays,npz,npz,save,0.146537,134219942,
+int_arrays,npz,npz,load_all,0.111560,134219942,
+int_arrays,npz,npz,load_all+use,0.122585,134219942,
+int_arrays,npz,npz,read_one,0.014768,134219942,
+int_arrays,npz,npz,read_one+use,0.015605,134219942,
+int_arrays,npz,npz,read_small,0.000171,134219942,
+int_arrays,npz,npz,update_one,0.285275,134219942,whole file written again
+int_arrays,npz,npz,update_small,0.287936,134219910,whole file written again
+int_arrays,npz,npz_compressed,save,6.529020,52370713,
+int_arrays,npz,npz_compressed,load_all,0.379760,52370713,
+int_arrays,npz,npz_compressed,load_all+use,0.391392,52370713,
+int_arrays,npz,npz_compressed,read_one,0.046464,52370713,
+int_arrays,npz,npz_compressed,read_one+use,0.047454,52370713,
+int_arrays,npz,npz_compressed,read_small,0.000175,52370713,
+int_arrays,npz,npz_compressed,update_one,6.999657,52230349,whole file written again
+int_arrays,npz,npz_compressed,update_small,7.008462,52230338,whole file written again
+int_arrays,hdf5,hdf5,save,0.051604,134225920,
+int_arrays,hdf5,hdf5,load_all,0.030174,134225920,
+int_arrays,hdf5,hdf5,load_all+use,0.040688,134225920,
+int_arrays,hdf5,hdf5,read_one,0.003510,134225920,
+int_arrays,hdf5,hdf5,read_one+use,0.004607,134225920,
+int_arrays,hdf5,hdf5,read_small,0.000258,134225920,
+int_arrays,hdf5,hdf5,update_one,0.003033,134225920,
+int_arrays,hdf5,hdf5,update_small,0.000272,134238208,
+int_arrays,hdf5,hdf5_gzip,save,2.266877,55183615,
+int_arrays,hdf5,hdf5_gzip,load_all,0.392918,55183615,
+int_arrays,hdf5,hdf5_gzip,load_all+use,0.403974,55183615,
+int_arrays,hdf5,hdf5_gzip,read_one,0.053374,55183615,
+int_arrays,hdf5,hdf5_gzip,read_one+use,0.054422,55183615,
+int_arrays,hdf5,hdf5_gzip,read_small,0.000264,55183615,
+int_arrays,hdf5,hdf5_gzip,update_one,0.278803,55183615,
+int_arrays,hdf5,hdf5_gzip,update_small,0.000273,55195903,
+int_arrays,hdf5,hdf5_lz4,save,0.257720,107418757,
+int_arrays,hdf5,hdf5_lz4,load_all,0.078046,107418757,
+int_arrays,hdf5,hdf5_lz4,load_all+use,0.087533,107418757,
+int_arrays,hdf5,hdf5_lz4,read_one,0.009496,107418757,
+int_arrays,hdf5,hdf5_lz4,read_one+use,0.010759,107418757,
+int_arrays,hdf5,hdf5_lz4,read_small,0.000265,107418757,
+int_arrays,hdf5,hdf5_lz4,update_one,0.031651,107695647,
+int_arrays,hdf5,hdf5_lz4,update_small,0.000284,107707935,
+int_arrays,hdf5,hdf5_zstd,save,0.596281,70204763,
+int_arrays,hdf5,hdf5_zstd,load_all,0.160632,70204763,
+int_arrays,hdf5,hdf5_zstd,load_all+use,0.172376,70204763,
+int_arrays,hdf5,hdf5_zstd,read_one,0.020547,70204763,
+int_arrays,hdf5,hdf5_zstd,read_one+use,0.021937,70204763,
+int_arrays,hdf5,hdf5_zstd,read_small,0.000266,70204763,
+int_arrays,hdf5,hdf5_zstd,update_one,0.075013,70221403,
+int_arrays,hdf5,hdf5_zstd,update_small,0.000268,70233691,
+int_arrays,hdf5,hdf5_blosc2_lz4,save,0.956161,41863410,
+int_arrays,hdf5,hdf5_blosc2_lz4,load_all,1.654624,41863410,
+int_arrays,hdf5,hdf5_blosc2_lz4,load_all+use,1.689518,41863410,
+int_arrays,hdf5,hdf5_blosc2_lz4,read_one,0.207616,41863410,
+int_arrays,hdf5,hdf5_blosc2_lz4,read_one+use,0.196223,41863410,
+int_arrays,hdf5,hdf5_blosc2_lz4,read_small,0.000268,41863410,
+int_arrays,hdf5,hdf5_blosc2_lz4,update_one,0.117828,42342732,
+int_arrays,hdf5,hdf5_blosc2_lz4,update_small,0.000274,42355020,
+int_arrays,hdf5,hdf5_blosc2_zstd,save,1.324921,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,load_all,1.688903,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,load_all+use,1.692103,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,read_one,0.216657,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,read_one+use,0.201840,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,read_small,0.000265,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,update_one,0.189733,38267945,
+int_arrays,hdf5,hdf5_blosc2_zstd,update_small,0.000276,38280233,
+int_arrays,arrow,arrow_ipc,save,0.054250,134251858,
+int_arrays,arrow,arrow_ipc,load_all,0.023279,134251858,
+int_arrays,arrow,arrow_ipc,load_all+use,0.032669,134251858,
+int_arrays,arrow,arrow_ipc,read_one,0.004886,134251858,
+int_arrays,arrow,arrow_ipc,read_one+use,0.006024,134251858,
+int_arrays,arrow,arrow_ipc,read_small,0.000101,134251858,
+int_arrays,arrow,arrow_ipc,update_one,0.110587,134251858,whole file written again
+int_arrays,arrow,arrow_ipc,update_small,0.112725,134251842,whole file written again
+int_arrays,arrow,arrow_ipc_lz4,save,0.086021,106923186,
+int_arrays,arrow,arrow_ipc_lz4,load_all,0.030832,106923186,
+int_arrays,arrow,arrow_ipc_lz4,load_all+use,0.041555,106923186,
+int_arrays,arrow,arrow_ipc_lz4,read_one,0.010570,106923186,
+int_arrays,arrow,arrow_ipc_lz4,read_one+use,0.011313,106923186,
+int_arrays,arrow,arrow_ipc_lz4,read_small,0.000096,106923186,
+int_arrays,arrow,arrow_ipc_lz4,update_one,0.160311,106963026,whole file written again
+int_arrays,arrow,arrow_ipc_lz4,update_small,0.157267,106963010,whole file written again
+int_arrays,arrow,arrow_ipc_zstd,save,0.150002,68105010,
+int_arrays,arrow,arrow_ipc_zstd,load_all,0.067287,68105010,
+int_arrays,arrow,arrow_ipc_zstd,load_all+use,0.076744,68105010,
+int_arrays,arrow,arrow_ipc_zstd,read_one,0.032251,68105010,
+int_arrays,arrow,arrow_ipc_zstd,read_one+use,0.034472,68105010,
+int_arrays,arrow,arrow_ipc_zstd,read_small,0.000155,68105010,
+int_arrays,arrow,arrow_ipc_zstd,update_one,0.288098,68125674,whole file written again
+int_arrays,arrow,arrow_ipc_zstd,update_small,0.270418,68125658,whole file written again
+int_arrays,parquet,parquet_snappy,save,0.305181,65506686,
+int_arrays,parquet,parquet_snappy,load_all,0.039890,65506686,
+int_arrays,parquet,parquet_snappy,load_all+use,0.045925,65506686,
+int_arrays,parquet,parquet_snappy,read_one,0.008407,65506686,
+int_arrays,parquet,parquet_snappy,read_one+use,0.009444,65506686,
+int_arrays,parquet,parquet_snappy,read_small,0.000117,65506686,
+int_arrays,parquet,parquet_snappy,update_one,0.356312,65506686,whole file written again
+int_arrays,parquet,parquet_snappy,update_small,0.354166,65506666,whole file written again
+int_arrays,parquet,parquet_zstd,save,0.345365,64603313,
+int_arrays,parquet,parquet_zstd,load_all,0.040973,64603313,
+int_arrays,parquet,parquet_zstd,load_all+use,0.049646,64603313,
+int_arrays,parquet,parquet_zstd,read_one,0.008620,64603313,
+int_arrays,parquet,parquet_zstd,read_one+use,0.009517,64603313,
+int_arrays,parquet,parquet_zstd,read_small,0.000120,64603313,
+int_arrays,parquet,parquet_zstd,update_one,0.385270,64603671,whole file written again
+int_arrays,parquet,parquet_zstd,update_small,0.394257,64603651,whole file written again
+int_arrays,msgpack,msgpack,save,0.272808,134218039,
+int_arrays,msgpack,msgpack,load_all,0.099992,134218039,
+int_arrays,msgpack,msgpack,load_all+use,0.128366,134218039,
+int_arrays,msgpack,msgpack,read_one,0.102548,134218039,whole file parsed
+int_arrays,msgpack,msgpack,read_one+use,0.104579,134218039,whole file parsed
+int_arrays,msgpack,msgpack,read_small,0.105631,134218039,whole file parsed
+int_arrays,msgpack,msgpack,update_one,0.437010,134218039,whole file written again
+int_arrays,msgpack,msgpack,update_small,0.432977,134218031,whole file written again
+int_arrays,msgpack,ormsgpack_msgpack,save,0.156073,134218039,
+int_arrays,msgpack,ormsgpack_msgpack,load_all,0.099604,134218039,
+int_arrays,msgpack,ormsgpack_msgpack,load_all+use,0.128226,134218039,
+int_arrays,msgpack,ormsgpack_msgpack,read_one,0.102982,134218039,whole file parsed
+int_arrays,msgpack,ormsgpack_msgpack,read_one+use,0.106176,134218039,whole file parsed
+int_arrays,msgpack,ormsgpack_msgpack,read_small,0.107400,134218039,whole file parsed
+int_arrays,msgpack,ormsgpack_msgpack,update_one,0.334939,134218039,whole file written again
+int_arrays,msgpack,ormsgpack_msgpack,update_small,0.334579,134218031,whole file written again
+int_arrays,msgpack,msgspec_msgpack,save,0.170949,134218039,
+int_arrays,msgpack,msgspec_msgpack,load_all,0.101028,134218039,
+int_arrays,msgpack,msgspec_msgpack,load_all+use,0.129462,134218039,
+int_arrays,msgpack,msgspec_msgpack,read_one,0.103831,134218039,whole file parsed
+int_arrays,msgpack,msgspec_msgpack,read_one+use,0.106484,134218039,whole file parsed
+int_arrays,msgpack,msgspec_msgpack,read_small,0.107980,134218039,whole file parsed
+int_arrays,msgpack,msgspec_msgpack,update_one,0.349946,134218039,whole file written again
+int_arrays,msgpack,msgspec_msgpack,update_small,0.350647,134218031,whole file written again
+int_arrays,json,orjson_numpy,save,0.226242,182574909,
+int_arrays,json,orjson_numpy,load_all,2.300281,182574909,
+int_arrays,json,orjson_numpy,load_all+use,2.323497,182574909,
+int_arrays,json,orjson_numpy,read_one,2.297541,182574909,whole file parsed
+int_arrays,json,orjson_numpy,read_one+use,2.322022,182574909,whole file parsed
+int_arrays,json,orjson_numpy,read_small,2.319488,182574909,whole file parsed
+int_arrays,json,orjson_numpy,update_one,2.571314,185470373,whole file written again
+int_arrays,json,orjson_numpy,update_small,2.567579,185470365,whole file written again
+int_arrays,json,orjson,save,,0,n/a: no binary arrays (text numbers only)
+int_arrays,json,msgspec,save,,0,n/a: no binary arrays (text numbers only)
+int_arrays,json,simdjson,save,,0,n/a: no binary arrays (text numbers only)
+int_arrays,json,json,save,,0,n/a: no binary arrays (text numbers only)
+int_arrays,bjdata,bjdata,save,0.122420,134217883,
+int_arrays,bjdata,bjdata,load_all,0.085236,134217883,
+int_arrays,bjdata,bjdata,load_all+use,0.098060,134217883,
+int_arrays,bjdata,bjdata,read_one,0.087524,134217883,whole file parsed
+int_arrays,bjdata,bjdata,read_one+use,0.087138,134217883,whole file parsed
+int_arrays,bjdata,bjdata,read_small,0.086514,134217883,whole file parsed
+int_arrays,bjdata,bjdata,update_one,0.222230,134217883,whole file written again
+int_arrays,bjdata,bjdata,update_small,0.223254,134217875,whole file written again
+complex_arrays,jdi,jdi_pmat,save,0.039204,67109866,
+complex_arrays,jdi,jdi_pmat,load_all,0.024227,67109866,
+complex_arrays,jdi,jdi_pmat,load_all+use,0.029861,67109866,
+complex_arrays,jdi,jdi_pmat,read_one,0.010757,67109866,
+complex_arrays,jdi,jdi_pmat,read_one+use,0.012193,67109866,
+complex_arrays,jdi,jdi_pmat,read_small,0.000040,67109866,
+complex_arrays,jdi,jdi_pmat,update_one,0.006047,67109866,
+complex_arrays,jdi,jdi_pmat,update_small,0.000046,67109866,
+complex_arrays,jdi,jdi_pmat_view,save,0.039219,67109866,
+complex_arrays,jdi,jdi_pmat_view,load_all,0.015125,67109866,
+complex_arrays,jdi,jdi_pmat_view,load_all+use,0.020917,67109866,
+complex_arrays,jdi,jdi_pmat_view,read_one,0.009247,67109866,
+complex_arrays,jdi,jdi_pmat_view,read_one+use,0.010772,67109866,
+complex_arrays,jdi,jdi_pmat_view,read_small,0.000041,67109866,
+complex_arrays,jdi,jdi_pmat_view,update_one,0.005865,67109866,
+complex_arrays,jdi,jdi_pmat_view,update_small,0.000049,67109866,
+complex_arrays,jdi,jdi_pmat_lz4,save,0.053526,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,load_all,0.029740,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,load_all+use,0.035356,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,read_one,0.009375,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,read_one+use,0.010928,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,read_small,0.000042,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,update_one,0.012987,67373238,
+complex_arrays,jdi,jdi_pmat_lz4,update_small,0.000051,67373238,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,save,0.072543,48993095,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,load_all,0.031213,48993095,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,load_all+use,0.037035,48993095,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,read_one,0.011565,48993095,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,read_one+use,0.013048,48993095,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,read_small,0.000044,48993095,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,update_one,0.016178,61240199,
+complex_arrays,jdi,jdi_pmat_lz4_shuffle,update_small,0.000051,61240199,
+complex_arrays,jdi,jdi_pmat_zstd,save,0.135888,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,load_all,0.032596,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,load_all+use,0.037690,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,read_one,0.011892,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,read_one+use,0.013382,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,read_small,0.000041,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,update_one,0.028714,63597049,
+complex_arrays,jdi,jdi_pmat_zstd,update_small,0.000050,63597049,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,save,0.199044,45815765,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,load_all,0.031988,45815765,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,load_all+use,0.037251,45815765,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,read_one,0.009240,45815765,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,read_one+use,0.010822,45815765,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,read_small,0.000046,45815765,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,update_one,0.055656,57411926,
+complex_arrays,jdi,jdi_pmat_zstd_shuffle,update_small,0.000050,57411926,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,save,0.161177,47395944,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,load_all,0.030504,47395944,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,load_all+use,0.035984,47395944,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,read_one,0.012770,47395944,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,read_one+use,0.014280,47395944,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,read_small,0.000045,47395944,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,update_one,0.036716,59258909,
+complex_arrays,jdi,jdi_pmat_zlib_shuffle,update_small,0.000050,59258909,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,save,0.295486,61087786,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,load_all,0.061462,61087786,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,load_all+use,0.067354,61087786,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,read_one,0.024016,61087786,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,read_one+use,0.025650,61087786,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,read_small,0.000043,61087786,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,update_one,0.068506,76549281,
+complex_arrays,jdi,jdi_jmat_zstd_shuffle,update_small,0.000047,76549281,
+complex_arrays,npz,npz,save,0.067694,67110134,
+complex_arrays,npz,npz,load_all,0.051914,67110134,
+complex_arrays,npz,npz,load_all+use,0.056852,67110134,
+complex_arrays,npz,npz,read_one,0.012492,67110134,
+complex_arrays,npz,npz,read_one+use,0.013954,67110134,
+complex_arrays,npz,npz,read_small,0.000152,67110134,
+complex_arrays,npz,npz,update_one,0.130627,67110134,whole file written again
+complex_arrays,npz,npz,update_small,0.134699,67110102,whole file written again
+complex_arrays,npz,npz_compressed,save,1.820150,61938670,
+complex_arrays,npz,npz_compressed,load_all,0.230498,61938670,
+complex_arrays,npz,npz_compressed,load_all+use,0.236508,61938670,
+complex_arrays,npz,npz_compressed,read_one,0.057148,61938670,
+complex_arrays,npz,npz_compressed,read_one+use,0.059422,61938670,
+complex_arrays,npz,npz_compressed,read_small,0.000170,61938670,
+complex_arrays,npz,npz_compressed,update_one,2.078087,61940028,whole file written again
+complex_arrays,npz,npz_compressed,update_small,2.097629,61940017,whole file written again
+complex_arrays,hdf5,hdf5,save,0.026279,67117056,
+complex_arrays,hdf5,hdf5,load_all,0.017143,67117056,
+complex_arrays,hdf5,hdf5,load_all+use,0.022859,67117056,
+complex_arrays,hdf5,hdf5,read_one,0.003566,67117056,
+complex_arrays,hdf5,hdf5,read_one+use,0.004876,67117056,
+complex_arrays,hdf5,hdf5,read_small,0.000254,67117056,
+complex_arrays,hdf5,hdf5,update_one,0.003307,67117056,
+complex_arrays,hdf5,hdf5,update_small,0.000267,67129344,
+complex_arrays,hdf5,hdf5_gzip,save,1.171194,62794903,
+complex_arrays,hdf5,hdf5_gzip,load_all,0.220775,62794903,
+complex_arrays,hdf5,hdf5_gzip,load_all+use,0.226479,62794903,
+complex_arrays,hdf5,hdf5_gzip,read_one,0.054727,62794903,
+complex_arrays,hdf5,hdf5_gzip,read_one+use,0.056331,62794903,
+complex_arrays,hdf5,hdf5_gzip,read_small,0.000285,62794903,
+complex_arrays,hdf5,hdf5_gzip,update_one,0.296393,63257536,
+complex_arrays,hdf5,hdf5_gzip,update_small,0.000284,63269824,
+complex_arrays,hdf5,hdf5_lz4,save,0.042675,67255112,
+complex_arrays,hdf5,hdf5_lz4,load_all,0.023490,67255112,
+complex_arrays,hdf5,hdf5_lz4,load_all+use,0.029219,67255112,
+complex_arrays,hdf5,hdf5_lz4,read_one,0.005983,67255112,
+complex_arrays,hdf5,hdf5_lz4,read_one+use,0.007606,67255112,
+complex_arrays,hdf5,hdf5_lz4,read_small,0.000268,67255112,
+complex_arrays,hdf5,hdf5_lz4,update_one,0.007492,67255112,
+complex_arrays,hdf5,hdf5_lz4,update_small,0.000268,67267400,
+complex_arrays,hdf5,hdf5_zstd,save,0.104236,63778032,
+complex_arrays,hdf5,hdf5_zstd,load_all,0.066446,63778032,
+complex_arrays,hdf5,hdf5_zstd,load_all+use,0.072339,63778032,
+complex_arrays,hdf5,hdf5_zstd,read_one,0.017773,63778032,
+complex_arrays,hdf5,hdf5_zstd,read_one+use,0.019053,63778032,
+complex_arrays,hdf5,hdf5_zstd,read_small,0.000273,63778032,
+complex_arrays,hdf5,hdf5_zstd,update_one,0.022905,63840250,
+complex_arrays,hdf5,hdf5_zstd,update_small,0.000285,63852538,
+complex_arrays,hdf5,hdf5_blosc2_lz4,save,0.511991,53426629,
+complex_arrays,hdf5,hdf5_blosc2_lz4,load_all,0.841792,53426629,
+complex_arrays,hdf5,hdf5_blosc2_lz4,load_all+use,0.842169,53426629,
+complex_arrays,hdf5,hdf5_blosc2_lz4,read_one,0.218004,53426629,
+complex_arrays,hdf5,hdf5_blosc2_lz4,read_one+use,0.220634,53426629,
+complex_arrays,hdf5,hdf5_blosc2_lz4,read_small,0.000266,53426629,
+complex_arrays,hdf5,hdf5_blosc2_lz4,update_one,0.125604,53689489,
+complex_arrays,hdf5,hdf5_blosc2_lz4,update_small,0.000279,53701777,
+complex_arrays,hdf5,hdf5_blosc2_zstd,save,0.868335,52254960,
+complex_arrays,hdf5,hdf5_blosc2_zstd,load_all,0.864348,52254960,
+complex_arrays,hdf5,hdf5_blosc2_zstd,load_all+use,0.856669,52254960,
+complex_arrays,hdf5,hdf5_blosc2_zstd,read_one,0.220034,52254960,
+complex_arrays,hdf5,hdf5_blosc2_zstd,read_one+use,0.201880,52254960,
+complex_arrays,hdf5,hdf5_blosc2_zstd,read_small,0.000269,52254960,
+complex_arrays,hdf5,hdf5_blosc2_zstd,update_one,0.219568,52485231,
+complex_arrays,hdf5,hdf5_blosc2_zstd,update_small,0.000277,52497519,
+complex_arrays,arrow,arrow_ipc,save,,0,n/a: no complex numbers
+complex_arrays,arrow,arrow_ipc_lz4,save,,0,n/a: no complex numbers
+complex_arrays,arrow,arrow_ipc_zstd,save,,0,n/a: no complex numbers
+complex_arrays,parquet,parquet_snappy,save,,0,n/a: no complex numbers
+complex_arrays,parquet,parquet_zstd,save,,0,n/a: no complex numbers
+complex_arrays,msgpack,msgpack,save,0.084662,67109051,
+complex_arrays,msgpack,msgpack,load_all,0.023794,67109051,
+complex_arrays,msgpack,msgpack,load_all+use,0.029830,67109051,
+complex_arrays,msgpack,msgpack,read_one,0.024284,67109051,whole file parsed
+complex_arrays,msgpack,msgpack,read_one+use,0.025810,67109051,whole file parsed
+complex_arrays,msgpack,msgpack,read_small,0.023844,67109051,whole file parsed
+complex_arrays,msgpack,msgpack,update_one,0.153817,67109051,whole file written again
+complex_arrays,msgpack,msgpack,update_small,0.153770,67109043,whole file written again
+complex_arrays,msgpack,ormsgpack_msgpack,save,0.075882,67109051,
+complex_arrays,msgpack,ormsgpack_msgpack,load_all,0.024590,67109051,
+complex_arrays,msgpack,ormsgpack_msgpack,load_all+use,0.030959,67109051,
+complex_arrays,msgpack,ormsgpack_msgpack,read_one,0.024470,67109051,whole file parsed
+complex_arrays,msgpack,ormsgpack_msgpack,read_one+use,0.025878,67109051,whole file parsed
+complex_arrays,msgpack,ormsgpack_msgpack,read_small,0.024974,67109051,whole file parsed
+complex_arrays,msgpack,ormsgpack_msgpack,update_one,0.098616,67109051,whole file written again
+complex_arrays,msgpack,ormsgpack_msgpack,update_small,0.097744,67109043,whole file written again
+complex_arrays,msgpack,msgspec_msgpack,save,0.074173,67109051,
+complex_arrays,msgpack,msgspec_msgpack,load_all,0.024421,67109051,
+complex_arrays,msgpack,msgspec_msgpack,load_all+use,0.030306,67109051,
+complex_arrays,msgpack,msgspec_msgpack,read_one,0.024924,67109051,whole file parsed
+complex_arrays,msgpack,msgspec_msgpack,read_one+use,0.026706,67109051,whole file parsed
+complex_arrays,msgpack,msgspec_msgpack,read_small,0.024728,67109051,whole file parsed
+complex_arrays,msgpack,msgspec_msgpack,update_one,0.099682,67109051,whole file written again
+complex_arrays,msgpack,msgspec_msgpack,update_small,0.098336,67109043,whole file written again
+complex_arrays,json,orjson_numpy,save,,0,n/a: no complex numbers
+complex_arrays,json,orjson,save,,0,n/a: no binary arrays (text numbers only)
+complex_arrays,json,msgspec,save,,0,n/a: no binary arrays (text numbers only)
+complex_arrays,json,simdjson,save,,0,n/a: no binary arrays (text numbers only)
+complex_arrays,json,json,save,,0,n/a: no binary arrays (text numbers only)
+complex_arrays,bjdata,bjdata,save,,0,n/a: no complex numbers
+many_small,jdi,jdi_pmat,save,0.011933,8650174,
+many_small,jdi,jdi_pmat,load_all,0.006373,8650174,
+many_small,jdi,jdi_pmat,load_all+use,0.017496,8650174,
+many_small,jdi,jdi_pmat,read_one,0.000508,8650174,
+many_small,jdi,jdi_pmat,read_one+use,0.000522,8650174,
+many_small,jdi,jdi_pmat,read_small,0.000480,8650174,
+many_small,jdi,jdi_pmat,update_one,0.001699,8650174,
+many_small,jdi,jdi_pmat,update_small,0.001706,8650174,
+many_small,jdi,jdi_pmat_view,save,0.011619,8650174,
+many_small,jdi,jdi_pmat_view,load_all,0.005021,8650174,
+many_small,jdi,jdi_pmat_view,load_all+use,0.017068,8650174,
+many_small,jdi,jdi_pmat_view,read_one,0.000484,8650174,
+many_small,jdi,jdi_pmat_view,read_one+use,0.000506,8650174,
+many_small,jdi,jdi_pmat_view,read_small,0.000474,8650174,
+many_small,jdi,jdi_pmat_view,update_one,0.001684,8650174,
+many_small,jdi,jdi_pmat_view,update_small,0.001678,8650174,
+many_small,jdi,jdi_pmat_lz4,save,0.034320,9770166,
+many_small,jdi,jdi_pmat_lz4,load_all,0.026491,9770166,
+many_small,jdi,jdi_pmat_lz4,load_all+use,0.038995,9770166,
+many_small,jdi,jdi_pmat_lz4,read_one,0.000519,9770166,
+many_small,jdi,jdi_pmat_lz4,read_one+use,0.000522,9770166,
+many_small,jdi,jdi_pmat_lz4,read_small,0.000478,9770166,
+many_small,jdi,jdi_pmat_lz4,update_one,0.001706,9770166,
+many_small,jdi,jdi_pmat_lz4,update_small,0.001687,9770166,
+many_small,jdi,jdi_pmat_lz4_shuffle,save,0.040121,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,load_all,0.031658,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,load_all+use,0.043617,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,read_one,0.000517,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,read_one+use,0.000524,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,read_small,0.000489,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,update_one,0.001843,9110367,
+many_small,jdi,jdi_pmat_lz4_shuffle,update_small,0.001861,9110367,
+many_small,jdi,jdi_pmat_zstd,save,0.149556,9869931,
+many_small,jdi,jdi_pmat_zstd,load_all,0.031096,9869931,
+many_small,jdi,jdi_pmat_zstd,load_all+use,0.043767,9869931,
+many_small,jdi,jdi_pmat_zstd,read_one,0.000520,9869931,
+many_small,jdi,jdi_pmat_zstd,read_one+use,0.000531,9869931,
+many_small,jdi,jdi_pmat_zstd,read_small,0.000488,9869931,
+many_small,jdi,jdi_pmat_zstd,update_one,0.001849,9869931,
+many_small,jdi,jdi_pmat_zstd,update_small,0.001827,9869931,
+many_small,jdi,jdi_pmat_zstd_shuffle,save,0.158151,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,load_all,0.039707,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,load_all+use,0.053247,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,read_one,0.000524,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,read_one+use,0.000525,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,read_small,0.000489,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,update_one,0.001742,9170316,
+many_small,jdi,jdi_pmat_zstd_shuffle,update_small,0.001707,9170316,
+many_small,jdi,jdi_pmat_zlib_shuffle,save,0.267229,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,load_all,0.033942,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,load_all+use,0.048139,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,read_one,0.000515,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,read_one+use,0.000534,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,read_small,0.000491,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,update_one,0.001736,9536942,
+many_small,jdi,jdi_pmat_zlib_shuffle,update_small,0.001698,9536942,
+many_small,jdi,jdi_jmat_zstd_shuffle,save,0.052953,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,load_all,0.038162,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,load_all+use,0.051887,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,read_one,0.000715,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,read_one+use,0.000724,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,read_small,0.000680,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,update_one,0.002127,12060558,
+many_small,jdi,jdi_jmat_zstd_shuffle,update_small,0.002127,12060558,
+many_small,npz,npz,save,0.262593,10440326,
+many_small,npz,npz,load_all,1.315396,10440326,
+many_small,npz,npz,load_all+use,1.328662,10440326,
+many_small,npz,npz,read_one,0.029511,10440326,
+many_small,npz,npz,read_one+use,0.029689,10440326,
+many_small,npz,npz,read_small,0.029527,10440326,
+many_small,npz,npz,update_one,1.589874,10440326,whole file written again
+many_small,npz,npz,update_small,1.578636,10440294,whole file written again
+many_small,npz,npz_compressed,save,0.629846,10026160,
+many_small,npz,npz_compressed,load_all,1.497668,10026160,
+many_small,npz,npz_compressed,load_all+use,1.503159,10026160,
+many_small,npz,npz_compressed,read_one,0.029477,10026160,
+many_small,npz,npz_compressed,read_one+use,0.029498,10026160,
+many_small,npz,npz_compressed,read_small,0.029445,10026160,
+many_small,npz,npz_compressed,update_one,2.141818,10026159,whole file written again
+many_small,npz,npz_compressed,update_small,2.150237,10026148,whole file written again
+many_small,hdf5,hdf5,save,0.796371,11807808,
+many_small,hdf5,hdf5,load_all,1.148215,11807808,
+many_small,hdf5,hdf5,load_all+use,1.156527,11807808,
+many_small,hdf5,hdf5,read_one,0.000321,11807808,
+many_small,hdf5,hdf5,read_one+use,0.000329,11807808,
+many_small,hdf5,hdf5,read_small,0.000248,11807808,
+many_small,hdf5,hdf5,update_one,0.000333,11807808,
+many_small,hdf5,hdf5,update_small,0.000270,11820096,
+many_small,hdf5,hdf5_gzip,save,1.621356,34880575,
+many_small,hdf5,hdf5_gzip,load_all,1.269629,34880575,
+many_small,hdf5,hdf5_gzip,load_all+use,1.287126,34880575,
+many_small,hdf5,hdf5_gzip,read_one,0.000340,34880575,
+many_small,hdf5,hdf5_gzip,read_one+use,0.000344,34880575,
+many_small,hdf5,hdf5_gzip,read_small,0.000249,34880575,
+many_small,hdf5,hdf5_gzip,update_one,0.000379,34880575,
+many_small,hdf5,hdf5_gzip,update_small,0.000274,34892863,
+many_small,hdf5,hdf5_lz4,save,1.326508,34880768,
+many_small,hdf5,hdf5_lz4,load_all,1.247480,34880768,
+many_small,hdf5,hdf5_lz4,load_all+use,1.255139,34880768,
+many_small,hdf5,hdf5_lz4,read_one,0.000342,34880768,
+many_small,hdf5,hdf5_lz4,read_one+use,0.000346,34880768,
+many_small,hdf5,hdf5_lz4,read_small,0.000252,34880768,
+many_small,hdf5,hdf5_lz4,update_one,0.000352,34880768,
+many_small,hdf5,hdf5_lz4,update_small,0.000280,34893056,
+many_small,hdf5,hdf5_zstd,save,1.426763,34880588,
+many_small,hdf5,hdf5_zstd,load_all,1.267478,34880588,
+many_small,hdf5,hdf5_zstd,load_all+use,1.283920,34880588,
+many_small,hdf5,hdf5_zstd,read_one,0.000366,34880588,
+many_small,hdf5,hdf5_zstd,read_one+use,0.000357,34880588,
+many_small,hdf5,hdf5_zstd,read_small,0.000257,34880588,
+many_small,hdf5,hdf5_zstd,update_one,0.000364,34880588,
+many_small,hdf5,hdf5_zstd,update_small,0.000282,34892876,
+many_small,hdf5,hdf5_blosc2_lz4,save,3.891274,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,load_all,5.609939,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,load_all+use,5.626215,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,read_one,0.000813,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,read_one+use,0.000799,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,read_small,0.000260,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,update_one,0.000623,34884533,
+many_small,hdf5,hdf5_blosc2_lz4,update_small,0.000289,34896821,
+many_small,hdf5,hdf5_blosc2_zstd,save,4.088342,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,load_all,5.621598,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,load_all+use,5.650650,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,read_one,0.000816,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,read_one+use,0.000777,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,read_small,0.000268,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,update_one,0.000628,34884538,
+many_small,hdf5,hdf5_blosc2_zstd,update_small,0.000294,34896826,
+many_small,arrow,arrow_ipc,save,0.052384,10320458,
+many_small,arrow,arrow_ipc,load_all,6.121242,10320458,
+many_small,arrow,arrow_ipc,load_all+use,6.109455,10320458,
+many_small,arrow,arrow_ipc,read_one,0.007331,10320458,
+many_small,arrow,arrow_ipc,read_one+use,0.007204,10320458,
+many_small,arrow,arrow_ipc,read_small,0.003410,10320458,
+many_small,arrow,arrow_ipc,update_one,6.203946,10320458,whole file written again
+many_small,arrow,arrow_ipc,update_small,6.246489,10320442,whole file written again
+many_small,arrow,arrow_ipc_lz4,save,0.111158,10560474,
+many_small,arrow,arrow_ipc_lz4,load_all,6.143386,10560474,
+many_small,arrow,arrow_ipc_lz4,load_all+use,6.165235,10560474,
+many_small,arrow,arrow_ipc_lz4,read_one,0.007567,10560474,
+many_small,arrow,arrow_ipc_lz4,read_one+use,0.007423,10560474,
+many_small,arrow,arrow_ipc_lz4,read_small,0.003288,10560474,
+many_small,arrow,arrow_ipc_lz4,update_one,6.336149,10560474,whole file written again
+many_small,arrow,arrow_ipc_lz4,update_small,6.273476,10560458,whole file written again
+many_small,arrow,arrow_ipc_zstd,save,0.112633,10560482,
+many_small,arrow,arrow_ipc_zstd,load_all,6.121651,10560482,
+many_small,arrow,arrow_ipc_zstd,load_all+use,6.189096,10560482,
+many_small,arrow,arrow_ipc_zstd,read_one,0.007542,10560482,
+many_small,arrow,arrow_ipc_zstd,read_one+use,0.007322,10560482,
+many_small,arrow,arrow_ipc_zstd,read_small,0.003396,10560482,
+many_small,arrow,arrow_ipc_zstd,update_one,6.329164,10560482,whole file written again
+many_small,arrow,arrow_ipc_zstd,update_small,6.288111,10560466,whole file written again
+many_small,parquet,parquet_snappy,save,0.212498,12624882,
+many_small,parquet,parquet_snappy,load_all,6.354453,12624882,
+many_small,parquet,parquet_snappy,load_all+use,6.373010,12624882,
+many_small,parquet,parquet_snappy,read_one,0.056193,12624882,
+many_small,parquet,parquet_snappy,read_one+use,0.082170,12624882,
+many_small,parquet,parquet_snappy,read_small,0.039227,12624882,
+many_small,parquet,parquet_snappy,update_one,6.501445,12624882,whole file written again
+many_small,parquet,parquet_snappy,update_small,6.478112,12624862,whole file written again
+many_small,parquet,parquet_zstd,save,0.320590,12734906,
+many_small,parquet,parquet_zstd,load_all,6.341604,12734906,
+many_small,parquet,parquet_zstd,load_all+use,6.385745,12734906,
+many_small,parquet,parquet_zstd,read_one,0.054495,12734906,
+many_small,parquet,parquet_zstd,read_one+use,0.057266,12734906,
+many_small,parquet,parquet_zstd,read_small,0.039544,12734906,
+many_small,parquet,parquet_zstd,update_one,6.664362,12734906,whole file written again
+many_small,parquet,parquet_zstd,update_small,6.608831,12734886,whole file written again
+many_small,msgpack,msgpack,save,0.035715,8350025,
+many_small,msgpack,msgpack,load_all,0.013556,8350025,
+many_small,msgpack,msgpack,load_all+use,0.026371,8350025,
+many_small,msgpack,msgpack,read_one,0.015413,8350025,whole file parsed
+many_small,msgpack,msgpack,read_one+use,0.015395,8350025,whole file parsed
+many_small,msgpack,msgpack,read_small,0.015481,8350025,whole file parsed
+many_small,msgpack,msgpack,update_one,0.053546,8350025,whole file written again
+many_small,msgpack,msgpack,update_small,0.053145,8350017,whole file written again
+many_small,msgpack,ormsgpack_msgpack,save,0.033690,8350025,
+many_small,msgpack,ormsgpack_msgpack,load_all,0.012274,8350025,
+many_small,msgpack,ormsgpack_msgpack,load_all+use,0.024837,8350025,
+many_small,msgpack,ormsgpack_msgpack,read_one,0.014003,8350025,whole file parsed
+many_small,msgpack,ormsgpack_msgpack,read_one+use,0.014067,8350025,whole file parsed
+many_small,msgpack,ormsgpack_msgpack,read_small,0.014092,8350025,whole file parsed
+many_small,msgpack,ormsgpack_msgpack,update_one,0.048979,8350025,whole file written again
+many_small,msgpack,ormsgpack_msgpack,update_small,0.049483,8350017,whole file written again
+many_small,msgpack,msgspec_msgpack,save,0.034913,8350025,
+many_small,msgpack,msgspec_msgpack,load_all,0.012833,8350025,
+many_small,msgpack,msgspec_msgpack,load_all+use,0.025682,8350025,
+many_small,msgpack,msgspec_msgpack,read_one,0.014287,8350025,whole file parsed
+many_small,msgpack,msgspec_msgpack,read_one+use,0.014314,8350025,whole file parsed
+many_small,msgpack,msgspec_msgpack,read_small,0.014288,8350025,whole file parsed
+many_small,msgpack,msgspec_msgpack,update_one,0.049234,8350025,whole file written again
+many_small,msgpack,msgspec_msgpack,update_small,0.049533,8350017,whole file written again
+many_small,json,orjson_numpy,save,0.030293,19379421,
+many_small,json,orjson_numpy,load_all,0.095402,19379421,
+many_small,json,orjson_numpy,load_all+use,0.108860,19379421,
+many_small,json,orjson_numpy,read_one,0.098049,19379421,whole file parsed
+many_small,json,orjson_numpy,read_one+use,0.101646,19379421,whole file parsed
+many_small,json,orjson_numpy,read_small,0.101474,19379421,whole file parsed
+many_small,json,orjson_numpy,update_one,0.134730,19379396,whole file written again
+many_small,json,orjson_numpy,update_small,0.134737,19379388,whole file written again
+many_small,json,orjson,save,,0,n/a: no binary arrays (text numbers only)
+many_small,json,msgspec,save,,0,n/a: no binary arrays (text numbers only)
+many_small,json,simdjson,save,,0,n/a: no binary arrays (text numbers only)
+many_small,json,json,save,,0,n/a: no binary arrays (text numbers only)
+many_small,bjdata,bjdata,save,0.006146,8160027,
+many_small,bjdata,bjdata,load_all,0.004867,8160027,
+many_small,bjdata,bjdata,load_all+use,0.017373,8160027,
+many_small,bjdata,bjdata,read_one,0.005888,8160027,whole file parsed
+many_small,bjdata,bjdata,read_one+use,0.006081,8160027,whole file parsed
+many_small,bjdata,bjdata,read_small,0.006015,8160027,whole file parsed
+many_small,bjdata,bjdata,update_one,0.012623,8160027,whole file written again
+many_small,bjdata,bjdata,update_small,0.012369,8160019,whole file written again
+table,jdi,jdi_pmat,save,0.216408,32639712,
+table,jdi,jdi_pmat,load_all,0.099781,32639712,
+table,jdi,jdi_pmat,read_one,0.001245,32639712,
+table,jdi,jdi_pmat,read_one_text,0.077323,32639712,
+table,jdi,jdi_pmat,update_one,0.001549,32639712,
+table,jdi,jdi_pmat_view,save,0.212366,32639712,
+table,jdi,jdi_pmat_view,load_all,0.088072,32639712,
+table,jdi,jdi_pmat_view,read_one,0.000097,32639712,
+table,jdi,jdi_pmat_view,read_one_text,0.076654,32639712,
+table,jdi,jdi_pmat_view,update_one,0.001577,32639712,
+table,jdi,jdi_pmat_lz4,save,0.219657,14787097,
+table,jdi,jdi_pmat_lz4,load_all,0.109324,14787097,
+table,jdi,jdi_pmat_lz4,read_one,0.003451,14787097,
+table,jdi,jdi_pmat_lz4,read_one_text,0.073832,14787097,
+table,jdi,jdi_pmat_lz4,update_one,0.005661,22785956,
+table,jdi,jdi_pmat_lz4_shuffle,save,0.214171,6204863,
+table,jdi,jdi_pmat_lz4_shuffle,load_all,0.094618,6204863,
+table,jdi,jdi_pmat_lz4_shuffle,read_one,0.002632,6204863,
+table,jdi,jdi_pmat_lz4_shuffle,read_one_text,0.074644,6204863,
+table,jdi,jdi_pmat_lz4_shuffle,update_one,0.004952,11649783,
+table,jdi,jdi_pmat_zstd,save,0.305495,7767279,
+table,jdi,jdi_pmat_zstd,load_all,0.090060,7767279,
+table,jdi,jdi_pmat_zstd,read_one,0.005252,7767279,
+table,jdi,jdi_pmat_zstd,read_one_text,0.074776,7767279,
+table,jdi,jdi_pmat_zstd,update_one,0.067714,13750407,
+table,jdi,jdi_pmat_zstd_shuffle,save,0.237494,5694409,
+table,jdi,jdi_pmat_zstd_shuffle,load_all,0.092252,5694409,
+table,jdi,jdi_pmat_zstd_shuffle,read_one,0.004081,5694409,
+table,jdi,jdi_pmat_zstd_shuffle,read_one_text,0.075990,5694409,
+table,jdi,jdi_pmat_zstd_shuffle,update_one,0.016931,10700885,
+table,jdi,jdi_pmat_zlib_shuffle,save,0.261806,5683429,
+table,jdi,jdi_pmat_zlib_shuffle,load_all,0.090025,5683429,
+table,jdi,jdi_pmat_zlib_shuffle,read_one,0.003850,5683429,
+table,jdi,jdi_pmat_zlib_shuffle,read_one_text,0.076296,5683429,
+table,jdi,jdi_pmat_zlib_shuffle,update_one,0.047818,5683429,
+table,jdi,jdi_jmat_zstd_shuffle,save,0.230965,7379557,
+table,jdi,jdi_jmat_zstd_shuffle,load_all,0.097483,7379557,
+table,jdi,jdi_jmat_zstd_shuffle,read_one,0.011236,7379557,
+table,jdi,jdi_jmat_zstd_shuffle,read_one_text,0.078566,7379557,
+table,jdi,jdi_jmat_zstd_shuffle,update_one,0.024555,14054806,
+table,npz,npz,save,0.223172,81001678,
+table,npz,npz,load_all,0.142598,81001678,
+table,npz,npz,read_one,0.006566,81001678,
+table,npz,npz,read_one_text,0.072366,81001678,
+table,npz,npz,update_one,0.392645,81001678,whole file written again
+table,npz,npz_compressed,save,1.811514,10096744,
+table,npz,npz_compressed,load_all,0.191861,10096744,
+table,npz,npz_compressed,read_one,0.026807,10096744,
+table,npz,npz_compressed,read_one_text,0.087977,10096744,
+table,npz,npz_compressed,update_one,2.026247,10096213,whole file written again
+table,hdf5,hdf5,save,0.601586,116873536,
+table,hdf5,hdf5,load_all,0.668961,116873536,
+table,hdf5,hdf5,read_one,0.001986,116873536,
+table,hdf5,hdf5,read_one_text,0.326371,116873536,
+table,hdf5,hdf5,update_one,0.001923,116873536,
+table,hdf5,hdf5_gzip,save,1.032001,68099270,
+table,hdf5,hdf5_gzip,load_all,0.744865,68099270,
+table,hdf5,hdf5_gzip,read_one,0.026272,68099270,
+table,hdf5,hdf5_gzip,read_one_text,0.347208,68099270,
+table,hdf5,hdf5_gzip,update_one,0.142061,68219192,
+table,hdf5,hdf5_lz4,save,0.623306,99730181,
+table,hdf5,hdf5_lz4,load_all,0.676204,99730181,
+table,hdf5,hdf5_lz4,read_one,0.005382,99730181,
+table,hdf5,hdf5_lz4,read_one_text,0.328911,99730181,
+table,hdf5,hdf5_lz4,update_one,0.016220,99786031,
+table,hdf5,hdf5_zstd,save,0.646618,95602057,
+table,hdf5,hdf5_zstd,load_all,0.682570,95602057,
+table,hdf5,hdf5_zstd,read_one,0.010503,95602057,
+table,hdf5,hdf5_zstd,read_one_text,0.328634,95602057,
+table,hdf5,hdf5_zstd,update_one,0.028556,95651892,
+table,hdf5,hdf5_blosc2_lz4,save,0.821723,93906099,
+table,hdf5,hdf5_blosc2_lz4,load_all,1.058339,93906099,
+table,hdf5,hdf5_blosc2_lz4,read_one,0.108119,93906099,
+table,hdf5,hdf5_blosc2_lz4,read_one_text,0.330523,93906099,
+table,hdf5,hdf5_blosc2_lz4,update_one,0.062201,93993164,
+table,hdf5,hdf5_blosc2_zstd,save,0.902451,93338683,
+table,hdf5,hdf5_blosc2_zstd,load_all,1.069611,93338683,
+table,hdf5,hdf5_blosc2_zstd,read_one,0.112663,93338683,
+table,hdf5,hdf5_blosc2_zstd,read_one_text,0.330299,93338683,
+table,hdf5,hdf5_blosc2_zstd,update_one,0.140312,93418019,
+table,arrow,arrow_ipc,save,0.080923,45912666,
+table,arrow,arrow_ipc,load_all,0.974873,45912666,
+table,arrow,arrow_ipc,read_one,0.003062,45912666,
+table,arrow,arrow_ipc,read_one_text,0.045418,45912666,
+table,arrow,arrow_ipc,update_one,1.080910,45912666,whole file written again
+table,arrow,arrow_ipc_lz4,save,0.088963,20397410,
+table,arrow,arrow_ipc_lz4,load_all,0.980244,20397410,
+table,arrow,arrow_ipc_lz4,read_one,0.004279,20397410,
+table,arrow,arrow_ipc_lz4,read_one_text,0.048575,20397410,
+table,arrow,arrow_ipc_lz4,update_one,1.097241,20396922,whole file written again
+table,arrow,arrow_ipc_zstd,save,0.097436,10904466,
+table,arrow,arrow_ipc_zstd,load_all,0.984692,10904466,
+table,arrow,arrow_ipc_zstd,read_one,0.010280,10904466,
+table,arrow,arrow_ipc_zstd,read_one_text,0.056699,10904466,
+table,arrow,arrow_ipc_zstd,update_one,1.109061,10904546,whole file written again
+table,parquet,parquet_snappy,save,0.159831,14384376,
+table,parquet,parquet_snappy,load_all,1.012407,14384376,
+table,parquet,parquet_snappy,read_one,0.018625,14384376,
+table,parquet,parquet_snappy,read_one_text,0.066769,14384376,
+table,parquet,parquet_snappy,update_one,1.181602,14384285,whole file written again
+table,parquet,parquet_zstd,save,0.163349,9981632,
+table,parquet,parquet_zstd,load_all,1.013511,9981632,
+table,parquet,parquet_zstd,read_one,0.009198,9981632,
+table,parquet,parquet_zstd,read_one_text,0.062887,9981632,
+table,parquet,parquet_zstd,update_one,1.203955,9981657,whole file written again
+table,msgpack,msgpack,save,0.075762,43777997,
+table,msgpack,msgpack,load_all,0.105079,43777997,
+table,msgpack,msgpack,read_one,0.119731,43777997,whole file parsed
+table,msgpack,msgpack,read_one_text,0.111031,43777997,whole file parsed
+table,msgpack,msgpack,update_one,0.236609,43777997,whole file written again
+table,msgpack,ormsgpack_msgpack,save,0.055838,43777997,
+table,msgpack,ormsgpack_msgpack,load_all,0.102695,43777997,
+table,msgpack,ormsgpack_msgpack,read_one,0.118961,43777997,whole file parsed
+table,msgpack,ormsgpack_msgpack,read_one_text,0.110029,43777997,whole file parsed
+table,msgpack,ormsgpack_msgpack,update_one,0.198664,43777997,whole file written again
+table,msgpack,msgspec_msgpack,save,0.057547,43777997,
+table,msgpack,msgspec_msgpack,load_all,0.097349,43777997,
+table,msgpack,msgspec_msgpack,read_one,0.114356,43777997,whole file parsed
+table,msgpack,msgspec_msgpack,read_one_text,0.104516,43777997,whole file parsed
+table,msgpack,msgspec_msgpack,update_one,0.197469,43777997,whole file written again
+table,json,orjson_numpy,save,0.107963,61271455,
+table,json,orjson_numpy,load_all,0.423151,61271455,
+table,json,orjson_numpy,read_one,0.445151,61271455,whole file parsed
+table,json,orjson_numpy,read_one_text,0.435140,61271455,whole file parsed
+table,json,orjson_numpy,update_one,0.574522,61271455,whole file written again
+table,json,orjson,save,,0,n/a: no binary arrays (text numbers only)
+table,json,msgspec,save,,0,n/a: no binary arrays (text numbers only)
+table,json,simdjson,save,,0,n/a: no binary arrays (text numbers only)
+table,json,json,save,,0,n/a: no binary arrays (text numbers only)
+table,bjdata,bjdata,save,0.098818,47777891,
+table,bjdata,bjdata,load_all,0.129691,47777891,
+table,bjdata,bjdata,read_one,0.146849,47777891,whole file parsed
+table,bjdata,bjdata,read_one_text,0.138823,47777891,whole file parsed
+table,bjdata,bjdata,update_one,0.252477,47777891,whole file written again
+# citm_catalog: $.performances[121]
+citm_catalog,jdi,jdi_pmat,save,0.004836,388445,
+citm_catalog,jdi,jdi_pmat,load_all,0.002831,388445,
+citm_catalog,jdi,jdi_pmat,read_one,0.003193,388445,
+citm_catalog,jdi,jdi_pmat,update_one,0.004781,388445,
+citm_catalog,jdi,jdi_jmat,save,0.004457,501635,
+citm_catalog,jdi,jdi_jmat,load_all,0.002897,501635,
+citm_catalog,jdi,jdi_jmat,read_one,0.003405,501635,
+citm_catalog,jdi,jdi_jmat,update_one,0.004482,501635,
+citm_catalog,jdi,jdi_msgpack,save,0.004039,342473,
+citm_catalog,jdi,jdi_msgpack,load_all,0.007147,342473,
+citm_catalog,jdi,jdi_msgpack,read_one,0.003446,342473,whole file parsed
+citm_catalog,jdi,jdi_msgpack,update_one,0.011109,342473,whole file written again
+citm_catalog,npz,npz,save,,0,n/a: no nested lists and objects
+citm_catalog,npz,npz_compressed,save,,0,n/a: no nested lists and objects
+citm_catalog,hdf5,hdf5,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+citm_catalog,hdf5,hdf5_gzip,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+citm_catalog,hdf5,hdf5_lz4,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+citm_catalog,hdf5,hdf5_zstd,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+citm_catalog,hdf5,hdf5_blosc2_lz4,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+citm_catalog,hdf5,hdf5_blosc2_zstd,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+citm_catalog,arrow,arrow_ipc,save,,0,n/a: no nested documents of mixed types
+citm_catalog,arrow,arrow_ipc_lz4,save,,0,n/a: no nested documents of mixed types
+citm_catalog,arrow,arrow_ipc_zstd,save,,0,n/a: no nested documents of mixed types
+citm_catalog,parquet,parquet_snappy,save,,0,n/a: no nested documents of mixed types
+citm_catalog,parquet,parquet_zstd,save,,0,n/a: no nested documents of mixed types
+citm_catalog,msgpack,msgpack,save,0.001406,342473,
+citm_catalog,msgpack,msgpack,load_all,0.002523,342473,
+citm_catalog,msgpack,msgpack,read_one,0.002837,342473,whole file parsed
+citm_catalog,msgpack,msgpack,update_one,0.004271,342473,whole file written again
+citm_catalog,msgpack,ormsgpack_msgpack,save,0.000695,342473,
+citm_catalog,msgpack,ormsgpack_msgpack,load_all,0.001702,342473,
+citm_catalog,msgpack,ormsgpack_msgpack,read_one,0.002006,342473,whole file parsed
+citm_catalog,msgpack,ormsgpack_msgpack,update_one,0.002696,342473,whole file written again
+citm_catalog,msgpack,msgspec_msgpack,save,0.000597,342473,
+citm_catalog,msgpack,msgspec_msgpack,load_all,0.001760,342473,
+citm_catalog,msgpack,msgspec_msgpack,read_one,0.002045,342473,whole file parsed
+citm_catalog,msgpack,msgspec_msgpack,update_one,0.002746,342473,whole file written again
+citm_catalog,json,orjson_numpy,save,,0,n/a: not this kind of data
+citm_catalog,json,orjson,save,0.000680,500299,
+citm_catalog,json,orjson,load_all,0.001901,500299,
+citm_catalog,json,orjson,read_one,0.002212,500299,whole file parsed
+citm_catalog,json,orjson,update_one,0.002880,500299,whole file written again
+citm_catalog,json,msgspec,save,0.000780,500299,
+citm_catalog,json,msgspec,load_all,0.002038,500299,
+citm_catalog,json,msgspec,read_one,0.002348,500299,whole file parsed
+citm_catalog,json,msgspec,update_one,0.003177,500299,whole file written again
+citm_catalog,json,simdjson,save,,500995,n/a: no writer (pysimdjson only parses)
+citm_catalog,json,simdjson,load_all,0.002833,500995,
+citm_catalog,json,simdjson,read_one,0.000412,500995,
+citm_catalog,json,simdjson,update_one,,500995,n/a: no writer
+citm_catalog,json,json,save,0.004972,500995,
+citm_catalog,json,json,load_all,0.003281,500995,
+citm_catalog,json,json,read_one,0.003582,500995,whole file parsed
+citm_catalog,json,json,update_one,0.008709,500995,whole file written again
+citm_catalog,bjdata,bjdata,save,0.004480,390781,
+citm_catalog,bjdata,bjdata,load_all,0.003147,390781,
+citm_catalog,bjdata,bjdata,read_one,0.003569,390781,whole file parsed
+citm_catalog,bjdata,bjdata,update_one,0.008187,390781,whole file written again
+# canada: $.features[0].geometry.coordinates[240]
+canada,jdi,jdi_pmat,save,0.001843,1112230,
+canada,jdi,jdi_pmat,load_all,0.008422,1112230,
+canada,jdi,jdi_pmat,read_one,0.011369,1112230,
+canada,jdi,jdi_pmat,update_one,0.014051,1112230,
+canada,jdi,jdi_jmat,save,0.020113,2090599,
+canada,jdi,jdi_jmat,load_all,0.011158,2090599,
+canada,jdi,jdi_jmat,read_one,0.013614,2090599,
+canada,jdi,jdi_jmat,update_one,0.022527,2090599,
+canada,jdi,jdi_msgpack,save,0.012716,1056793,
+canada,jdi,jdi_msgpack,load_all,0.018029,1056793,
+canada,jdi,jdi_msgpack,read_one,0.007921,1056793,whole file parsed
+canada,jdi,jdi_msgpack,update_one,0.029315,1056793,whole file written again
+canada,npz,npz,save,,0,n/a: no nested lists and objects
+canada,npz,npz_compressed,save,,0,n/a: no nested lists and objects
+canada,hdf5,hdf5,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+canada,hdf5,hdf5_gzip,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+canada,hdf5,hdf5_lz4,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+canada,hdf5,hdf5_zstd,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+canada,hdf5,hdf5_blosc2_lz4,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+canada,hdf5,hdf5_blosc2_zstd,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+canada,arrow,arrow_ipc,save,,0,n/a: no nested documents of mixed types
+canada,arrow,arrow_ipc_lz4,save,,0,n/a: no nested documents of mixed types
+canada,arrow,arrow_ipc_zstd,save,,0,n/a: no nested documents of mixed types
+canada,parquet,parquet_snappy,save,,0,n/a: no nested documents of mixed types
+canada,parquet,parquet_zstd,save,,0,n/a: no nested documents of mixed types
+canada,msgpack,msgpack,save,0.003574,1056793,
+canada,msgpack,msgpack,load_all,0.004268,1056793,
+canada,msgpack,msgpack,read_one,0.005121,1056793,whole file parsed
+canada,msgpack,msgpack,update_one,0.008765,1056793,whole file written again
+canada,msgpack,ormsgpack_msgpack,save,0.001349,1056793,
+canada,msgpack,ormsgpack_msgpack,load_all,0.003508,1056793,
+canada,msgpack,ormsgpack_msgpack,read_one,0.004407,1056793,whole file parsed
+canada,msgpack,ormsgpack_msgpack,update_one,0.005853,1056793,whole file written again
+canada,msgpack,msgspec_msgpack,save,0.001227,1056793,
+canada,msgpack,msgspec_msgpack,load_all,0.004321,1056793,
+canada,msgpack,msgspec_msgpack,read_one,0.005230,1056793,whole file parsed
+canada,msgpack,msgspec_msgpack,update_one,0.006399,1056793,whole file written again
+canada,json,orjson_numpy,save,,0,n/a: not this kind of data
+canada,json,orjson,save,0.003350,2090234,
+canada,json,orjson,load_all,0.004828,2090234,
+canada,json,orjson,read_one,0.005842,2090234,whole file parsed
+canada,json,orjson,update_one,0.009203,2090234,whole file written again
+canada,json,msgspec,save,0.004381,2090234,
+canada,json,msgspec,load_all,0.005613,2090234,
+canada,json,msgspec,read_one,0.006405,2090234,whole file parsed
+canada,json,msgspec,update_one,0.010938,2090234,whole file written again
+canada,json,simdjson,save,,2090234,n/a: no writer (pysimdjson only parses)
+canada,json,simdjson,load_all,0.006183,2090234,
+canada,json,simdjson,read_one,0.001997,2090234,
+canada,json,simdjson,update_one,,2090234,n/a: no writer
+canada,json,json,save,0.038433,2090234,
+canada,json,json,load_all,0.019623,2090234,
+canada,json,json,read_one,0.020386,2090234,whole file parsed
+canada,json,json,update_one,0.059560,2090234,whole file written again
+canada,bjdata,bjdata,save,0.006119,1112030,
+canada,bjdata,bjdata,load_all,0.005492,1112030,
+canada,bjdata,bjdata,read_one,0.006346,1112030,whole file parsed
+canada,bjdata,bjdata,update_one,0.012560,1112030,whole file written again
+# largebj: $[5675]
+largebj,jdi,jdi_pmat,save,0.065490,25350200,
+largebj,jdi,jdi_pmat,load_all,0.132518,25350200,
+largebj,jdi,jdi_pmat,read_one,0.000932,25350200,
+largebj,jdi,jdi_pmat,update_one,0.002535,25350200,
+largebj,jdi,jdi_jmat,save,0.182548,27226301,
+largebj,jdi,jdi_jmat,load_all,0.134978,27226301,
+largebj,jdi,jdi_jmat,read_one,0.001244,27226301,
+largebj,jdi,jdi_jmat,update_one,0.003008,27226301,
+largebj,jdi,jdi_msgpack,save,0.135900,23781901,
+largebj,jdi,jdi_msgpack,load_all,0.258769,23781901,
+largebj,jdi,jdi_msgpack,read_one,0.107203,23781901,whole file parsed
+largebj,jdi,jdi_msgpack,update_one,0.417915,23781901,whole file written again
+largebj,npz,npz,save,,0,n/a: no nested lists and objects
+largebj,npz,npz_compressed,save,,0,n/a: no nested lists and objects
+largebj,hdf5,hdf5,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+largebj,hdf5,hdf5_gzip,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+largebj,hdf5,hdf5_lz4,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+largebj,hdf5,hdf5_zstd,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+largebj,hdf5,hdf5_blosc2_lz4,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+largebj,hdf5,hdf5_blosc2_zstd,save,,0,n/a: no nested lists and objects (no mapping in h5py)
+largebj,arrow,arrow_ipc,save,,0,n/a: no nested documents of mixed types
+largebj,arrow,arrow_ipc_lz4,save,,0,n/a: no nested documents of mixed types
+largebj,arrow,arrow_ipc_zstd,save,,0,n/a: no nested documents of mixed types
+largebj,parquet,parquet_snappy,save,,0,n/a: no nested documents of mixed types
+largebj,parquet,parquet_zstd,save,,0,n/a: no nested documents of mixed types
+largebj,msgpack,msgpack,save,0.038951,23781901,
+largebj,msgpack,msgpack,load_all,0.129930,23781901,
+largebj,msgpack,msgpack,read_one,0.151150,23781901,whole file parsed
+largebj,msgpack,msgpack,update_one,0.192406,23781901,whole file written again
+largebj,msgpack,ormsgpack_msgpack,save,0.023184,23781901,
+largebj,msgpack,ormsgpack_msgpack,load_all,0.106185,23781901,
+largebj,msgpack,ormsgpack_msgpack,read_one,0.127233,23781901,whole file parsed
+largebj,msgpack,ormsgpack_msgpack,update_one,0.152008,23781901,whole file written again
+largebj,msgpack,msgspec_msgpack,save,0.021520,23781901,
+largebj,msgpack,msgspec_msgpack,load_all,0.106156,23781901,
+largebj,msgpack,msgspec_msgpack,read_one,0.129265,23781901,whole file parsed
+largebj,msgpack,msgspec_msgpack,update_one,0.153077,23781901,whole file written again
+largebj,json,orjson_numpy,save,,0,n/a: not this kind of data
+largebj,json,orjson,save,0.022928,26102146,
+largebj,json,orjson,load_all,0.124924,26102146,
+largebj,json,orjson,read_one,0.145850,26102146,whole file parsed
+largebj,json,orjson,update_one,0.172091,26102146,whole file written again
+largebj,json,msgspec,save,0.030233,26102146,
+largebj,json,msgspec,load_all,0.108338,26102146,
+largebj,json,msgspec,read_one,0.128011,26102146,whole file parsed
+largebj,json,msgspec,update_one,0.161539,26102146,whole file written again
+largebj,json,simdjson,save,,26180302,n/a: no writer (pysimdjson only parses)
+largebj,json,simdjson,load_all,0.157639,26180302,
+largebj,json,simdjson,read_one,0.023045,26180302,
+largebj,json,simdjson,update_one,,26180302,n/a: no writer
+largebj,json,json,save,0.134137,26180302,
+largebj,json,json,load_all,0.139581,26180302,
+largebj,json,json,read_one,0.158788,26180302,whole file parsed
+largebj,json,json,update_one,0.316935,26180302,whole file written again
+largebj,bjdata,bjdata,save,0.079367,25081507,
+largebj,bjdata,bjdata,load_all,0.157471,25081507,
+largebj,bjdata,bjdata,read_one,0.186085,25081507,whole file parsed
+largebj,bjdata,bjdata,update_one,0.271781,25081507,whole file written again

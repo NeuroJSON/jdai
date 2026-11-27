@@ -1,0 +1,6 @@
+Linux buzhou 6.8.0-136-generic #136~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Jul  3 16:29:11 UTC  x86_64 x86_64 x86_64 GNU/Linux
+CPU(s):                                  24
+Model name:                              AMD Ryzen 9 5900X 12-Core Processor
+Mem:              31          10           8           2          12          18
+ 02:01:32 up 114 days, 16:48,  2 users,  load average: 0.75, 0.31, 0.22
+ 02:25:24 up 114 days, 17:12,  2 users,  load average: 1.17, 1.25, 1.11

@@ -1,0 +1,18 @@
+# best of 3 (one run when over 20 s); run from the jsonlab folder
+case,operation,backend,engine,seconds
+largebj,loadbj,mex,octave,0.8208
+largebj,loadbj,m,octave,74.7263
+largebj,loadjson,mex,octave,1.0296
+largebj,loadjson,m,octave,70.1308
+largebj,savebj,mex,octave,0.8478
+largebj,savebj,m,octave,103.7754
+largebj,savejson,mex,octave,1.3522
+largebj,savejson,m,octave,97.0340
+largebj,loadbj,mex,matlab,0.2308
+largebj,loadbj,m,matlab,10.1825
+largebj,loadjson,mex,matlab,0.4595
+largebj,loadjson,m,matlab,4.4566
+largebj,savebj,mex,matlab,0.2460
+largebj,savebj,m,matlab,7.8594
+largebj,savejson,mex,matlab,0.1509
+largebj,savejson,m,matlab,7.2675

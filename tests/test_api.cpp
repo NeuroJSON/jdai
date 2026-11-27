@@ -1,0 +1,323 @@
+// Copyright (c) 2026 Qianqian Fang. All rights reserved.
+// Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
+
+// The one-call interface: format detection by name and by content, and load/save round trips.
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#include "check.hpp"
+#include "jdi/jdi.hpp"
+
+using namespace jdi;
+
+namespace {
+
+Format sniff(const std::string& s) {
+    return format_of_bytes(reinterpret_cast<const std::uint8_t*>(s.data()), s.size());
+}
+
+} // namespace
+
+TEST(names) {
+    CHECK(format_of_path("a/b.JSON") == Format::JSON);
+    CHECK(format_of_path("x.jnii") == Format::JSON);
+    CHECK(format_of_path("x.bjd") == Format::BJData);
+    CHECK(format_of_path("x.pmat") == Format::BJData);
+    CHECK(format_of_path("x.ubj") == Format::UBJSON);
+    CHECK(format_of_path("x.msgpack") == Format::MessagePack);
+    CHECK(format_of_path("dir.json/file") == Format::Auto);
+    CHECK(format_of_path("noext") == Format::Auto);
+    Format f;
+    CHECK(format_from_name("BJData", f) && f == Format::BJData);
+    CHECK(!format_from_name("xml", f));
+    CHECK(std::string(format_name(Format::MessagePack)) == "msgpack");
+}
+
+TEST(sniffing) {
+    // every corpus file by its content alone
+    const std::string bj = jdtest::refdir() + "led-bjdata/bjdata/";
+    const char* const names[] = {"int", "uint64", "row", "col", "matrix", "nd", "floats", "single", "special", "logical", "complex", "text",
+                                 "charmat", "cell", "struct", "soa_col", "soa_row", "soa_dict", "soa_fixed", "soa_offset", "soa_nested",
+                                 "soa_nd", "map", "compressed", "empty"
+                                };
+
+    for (const char* n : names) {
+        const Format b = sniff(read_file(bj + n + ".bjd"));
+        const Format j = sniff(read_file(bj + n + ".json"));
+
+        if (b != Format::BJData || j != Format::JSON) {
+            std::fprintf(stderr, "  %s: %s / %s\n", n, format_name(b), format_name(j));
+            CHECK(false);
+        }
+    }
+
+    const std::string mp = jdtest::refdir() + "python-msgpack/msgpack/";
+    const char* const mnames[] = {"map", "nested", "mixed", "bigarray", "bigmap", "strings", "bools"};
+
+    for (const char* n : mnames) {
+        CHECK(sniff(read_file(mp + n + ".msgpack")) == Format::MessagePack);
+    }
+
+    CHECK(sniff("  [ 1 ]") == Format::JSON);
+    CHECK(sniff("[[1,2],[3]]") == Format::JSON);
+    CHECK(sniff("[[\"a\"]]") == Format::JSON);
+    CHECK(sniff("[[U\x01]]") == Format::BJData);
+    CHECK(sniff("[{\"a\":1}]") == Format::JSON);
+    CHECK(sniff("[{U\x01" "aT}]") == Format::BJData);
+    CHECK(sniff("{}") == Format::JSON);
+    CHECK(sniff("\xEF\xBB\xBF{}") == Format::JSON);
+    CHECK(sniff("Z") == Format::BJData);
+    CHECK(sniff("D\x00\x00\x00\x00\x00\x00\xf0\x3f") == Format::BJData);
+}
+
+TEST(load_save) {
+    Value v;
+    v["text"] = "\xe4\xb8\x96\xe7\x95\x8c";
+    v["nan"] = std::nan("");
+    v["inf"] = -HUGE_VAL;
+    v["u64"] = Value::uinteger(1234567890123ULL);
+    NDArray m = NDArray::make(DType::Int16, {3, 4}, Order::ColMajor);
+
+    for (int k = 0; k < 12; ++k) {
+        m.mutable_data<std::int16_t>()[k] = static_cast<std::int16_t>(k * 100 - 600);
+    }
+
+    v["matrix"] = m;
+    NDArray c = NDArray::make(DType::Double, {2}, Order::RowMajor, true);
+    const double cv[] = {1, 2, 3, 4};
+    std::memcpy(c.mutable_bytes(), cv, sizeof(cv));
+    v["complex"] = c;
+    NDArray b = NDArray::make(DType::Bool, {5});
+
+    for (int k = 0; k < 5; ++k) {
+        b.mutable_bytes()[k] = static_cast<std::uint8_t>(k & 1);
+    }
+
+    v["bools"] = b;
+    NDArray big = NDArray::make(DType::Single, {50, 40});
+
+    for (int k = 0; k < 2000; ++k) {
+        big.mutable_data<float>()[k] = static_cast<float>(k % 31);
+    }
+
+    v["big"] = big;
+    Value recs = Value::array();
+
+    for (int k = 0; k < 3; ++k) {
+        Value r;
+        r["id"] = Value::integer(k, DType::Int32);
+        r["name"] = std::string(1, static_cast<char>('a' + k));
+        recs.push_back(r);
+    }
+
+    v["records"] = recs;
+
+    const char* const exts[] = {".bjd", ".json", ".ubj", ".msgpack"};
+    const char* const zips[] = {"", "zlib", "lzma", "zstd"};
+
+    for (const char* ext : exts) {
+        for (const char* z : zips) {
+            SaveOptions so;
+            so.jdata.compression = z;
+            const std::string path = std::string(JDI_TEST_OUT) + "/test_api_out" + ext;
+            save(path, v, so);
+            const Value back = load(path);
+
+            for (std::size_t k = 0; k < v.members().size(); ++k) {
+                const std::string& key = v.members()[k].first;
+                const Value* g = back.find(key);
+                bool same = g && *g == v.members()[k].second;
+
+                // MessagePack keeps no float32 for NaN..., JSON has no uint64 type for small values
+                if (!same && g && (key == "u64") && g->as_uint64() == 1234567890123ULL) {
+                    same = true;
+                }
+
+                if (!same && g && key == "records") {
+                    // ids read back as the integer type of their encoding
+                    same = g->size() == 3 && g->items()[2].find("id")->as_int64() == 2 && g->items()[2].find("name")->str() == "c";
+                }
+
+                if (!same && g && key == "bools" && !g->is_ndarray()) {
+                    same = false;
+                }
+
+                if (!same) {
+                    std::fprintf(stderr, "  %s with '%s': member %s differs\n", ext, z, key.c_str());
+                    CHECK(false);
+                }
+            }
+
+            std::remove(path.c_str());
+        }
+    }
+
+    // bytes, with the format sniffed
+    const std::string bytes = save_bytes(v);
+    CHECK(load_bytes(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()) == v);
+    SaveOptions js;
+    js.format = Format::JSON;
+    const std::string text = save_bytes(v, js);
+    CHECK(text.find("\"_NaN_\"") != std::string::npos);
+    CHECK(load_bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()).find("matrix")->nd().dims ==
+          std::vector<std::uint64_t>({3, 4}));
+
+    // raw: annotations kept as they are
+    LoadOptions raw;
+    raw.decode = false;
+    const Value r = load_bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), raw);
+    CHECK(r.find("matrix")->is_object() && r.find("nan")->is_string());
+}
+
+TEST(threads) {
+    // many arrays encode and decode side by side: the bytes do not depend on the thread count
+    Value doc;
+
+    for (int a = 0; a < 40; ++a) {
+        NDArray x = NDArray::make(a % 3 ? DType::Single : DType::Int16, {64, 33 + static_cast<std::uint64_t>(a)}, a % 2 ? Order::ColMajor : Order::RowMajor);
+
+        for (std::size_t k = 0; k < x.nbytes(); ++k) {
+            x.mutable_bytes()[k] = static_cast<std::uint8_t>((k * 7 + static_cast<std::size_t>(a)) % 61);
+        }
+
+        doc["a" + std::to_string(a)] = x;
+    }
+
+    const char* const zips[] = {"zlib", "zstd", "lz4"};
+
+    for (const char* z : zips) {
+        SaveOptions so;
+        so.jdata.compression = z;
+        so.jdata.compress_min = 100;
+        set_threads(1);
+        const std::string one = save_bytes(doc, so);
+        const Value back1 = load_bytes(reinterpret_cast<const std::uint8_t*>(one.data()), one.size());
+        set_threads(16);
+        const std::string many = save_bytes(doc, so);
+        const Value back16 = load_bytes(reinterpret_cast<const std::uint8_t*>(many.data()), many.size());
+        set_threads(3);
+        CHECK(save_bytes(doc, so) == one);
+        CHECK(many == one);
+        CHECK(back1 == doc && back16 == doc);
+    }
+
+    // an error in one of the parallel decodes reaches the caller
+    Value bad = jdata_encode(doc, EncodeOptions());
+    Value broken;
+    broken["_ArrayType_"] = "double";
+    broken["_ArraySize_"] = parse_json("[5]");
+    broken["_ArrayData_"] = parse_json("[1,2]");
+    bad["a7"] = broken;
+    set_threads(8);
+    CHECK_THROWS(jdata_decode(bad));
+    set_threads(0);
+    CHECK(threads() >= 1);
+}
+
+namespace {
+
+/** @brief A file loaded into a builder, as one value (several roots: a list, as the Value loaders give) */
+Value built(const std::uint8_t* p, std::size_t n, const LoadOptions& o) {
+    ValueBuilder vb;
+    load_bytes(p, n, vb, o);
+    CHECK(vb.complete());
+    std::vector<Value>& r = vb.roots();
+    return r.size() == 1 ? r[0] : Value::array(std::vector<Value>(r));
+}
+
+bool same_both_ways(const std::string& bytes, const LoadOptions& o) {
+    const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    const Value a = load_bytes(p, bytes.size(), o), b = built(p, bytes.size(), o);
+
+    if (!(a == b)) {
+        std::fprintf(stderr, "  builder and Value loads differ: %s vs %s\n", dump_json(a).substr(0, 200).c_str(), dump_json(b).substr(0, 200).c_str());
+        return false;
+    }
+
+    return true;
+}
+
+} // namespace
+
+TEST(builder_same_as_value) {
+    // the reference corpus, decoded and not
+    const std::string dir = std::string(JDI_TEST_DIR) + "/reference/led-bjdata/bjdata/";
+    const char* const names[] = {"cell", "charmat", "col", "complex", "compressed", "empty", "floats", "int", "logical", "map",
+                                 "matrix", "nd", "row", "single", "soa_col", "soa_dict", "soa_fixed", "soa_nd", "soa_nested",
+                                 "soa_offset", "soa_row", "special", "struct", "text", "uint64"};
+
+    for (const char* nm : names) {
+        for (const char* ext : {".bjd", ".json"}) {
+            const std::string bytes = read_file(dir + nm + ext);
+
+            for (int dec = 0; dec < 2; ++dec) {
+                LoadOptions o;
+                o.decode = dec != 0;
+
+                if (!same_both_ways(bytes, o)) {
+                    std::fprintf(stderr, "  in %s%s (decode %d)\n", nm, ext, dec);
+                    CHECK(false);
+                }
+            }
+        }
+    }
+
+    // annotations (first member a keyword, or not), special strings, an enumeration, several roots,
+    // escapes, empty containers, a column-major order asked for
+    const char* const docs[] = {
+        "{\"a\":{\"_ArrayType_\":\"double\",\"_ArraySize_\":[2,3],\"_ArrayData_\":[1,2,3,4,5,6]},\"b\":\"_NaN_\",\"c\":[\"-_Inf_\",{}]}",
+        "{\"e\":{\"x0x5F_EnumKey_\":[\"lo\",\"hi\"],\"x0x5F_EnumValue_\":[1,2,2,0]},\"s\":\"a\\\"b\\u00e9\",\"k\\n\":[]}",
+        "[1,2,3]{\"x\":[{\"y\":null}]} [true,false]",
+        "{\"z\":{\"_ByteStream_\":\"AAEC\"}}"};
+
+    for (const char* d : docs) {
+        for (int dec = 0; dec < 2; ++dec) {
+            LoadOptions o;
+            o.decode = dec != 0;
+            o.json.integers = dec != 0;
+            CHECK(same_both_ways(d, o));
+        }
+    }
+
+    // the one difference: keywords after an ordinary first member are not an annotation to a builder
+    // (JData writers put them first); the Value decoder looks at every member
+    const std::string late = "{\"name\":\"x\",\"_ArrayType_\":\"double\",\"_ArraySize_\":[1],\"_ArrayData_\":[1]}";
+    const Value lb = built(reinterpret_cast<const std::uint8_t*>(late.data()), late.size(), LoadOptions());
+    CHECK(lb.is_object() && lb.find("name") && lb.find("_ArrayData_"));
+
+    // BJData with typed N-D arrays, records, an inline table, a value moved by an update; UBJSON
+    Value v = Value::object();
+    NDArray a = NDArray::make(DType::Int16, {3, 4}, Order::ColMajor);
+
+    for (int k = 0; k < 12; ++k) {
+        a.mutable_data<std::int16_t>()[k] = static_cast<std::int16_t>(k);
+    }
+
+    v["nd"] = Value(a);
+    v["recs"] = parse_json("[{\"i\":1,\"f\":1.5},{\"i\":2,\"f\":2.5},{\"i\":3,\"f\":3.5}]");
+    v["words"] = parse_json("[\"x\",\"y\",\"x\",\"x\",\"y\",\"x\",\"y\",\"x\",\"x\",\"y\",\"x\",\"y\",\"x\",\"x\",\"y\",\"x\",\"y\"]");
+
+    for (int fmt = 0; fmt < 3; ++fmt) {
+        SaveOptions so;
+        so.format = fmt == 0 ? Format::BJData : fmt == 1 ? Format::UBJSON : Format::JSON;
+        so.jdata.compression = "zlib";
+        so.jdata.compress_min = 4;
+        const std::string bytes = save_bytes(v, so);
+        LoadOptions o;
+        o.format = so.format;
+        CHECK(same_both_ways(bytes, o));
+        o.jdata.order = DecodeOptions::RowMajor;
+        CHECK(same_both_ways(bytes, o));
+    }
+
+    const std::string path = std::string(JDI_TEST_OUT) + "/builder_table.pmat";
+    save(path, v);
+    update(path, "words", Value(std::string(500, 'w')));     // moved after the document
+    const std::string tb = read_file(path);
+    CHECK(same_both_ways(tb, LoadOptions()));
+    std::remove(path.c_str());
+}
+
+JDI_TEST_MAIN

@@ -1,0 +1,31 @@
+Test project /drives/bixi1/users/fangq/git/Project/github/jdi/build-buzhou
+      Start  1: test_codec
+ 1/13 Test  #1: test_codec .......................   Passed    3.16 sec
+      Start  2: test_value
+ 2/13 Test  #2: test_value .......................   Passed    0.21 sec
+      Start  3: test_bjdata
+ 3/13 Test  #3: test_bjdata ......................   Passed    0.09 sec
+      Start  4: test_json
+ 4/13 Test  #4: test_json ........................   Passed    0.63 sec
+      Start  5: test_jdata
+ 5/13 Test  #5: test_jdata .......................   Passed    0.05 sec
+      Start  6: test_api
+ 6/13 Test  #6: test_api .........................   Passed    0.05 sec
+      Start  7: test_mmap
+ 7/13 Test  #7: test_mmap ........................   Passed    0.08 sec
+      Start  8: test_capi
+ 8/13 Test  #8: test_capi ........................   Passed    0.01 sec
+      Start  9: jdiconv_validate
+ 9/13 Test  #9: jdiconv_validate .................   Passed    0.00 sec
+      Start 10: jdiconv_to_json
+10/13 Test #10: jdiconv_to_json ..................   Passed    0.00 sec
+      Start 11: jdiconv_back
+11/13 Test #11: jdiconv_back .....................   Passed    0.00 sec
+      Start 12: jdiconv_bad
+12/13 Test #12: jdiconv_bad ......................   Passed    0.00 sec
+      Start 13: python_jdi
+13/13 Test #13: python_jdi .......................   Passed    4.06 sec
+
+100% tests passed, 0 tests failed out of 13
+
+Total Test time (real) =   8.36 sec

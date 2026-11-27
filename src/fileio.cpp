@@ -1,0 +1,140 @@
+// Copyright (c) 2026 Qianqian Fang. All rights reserved.
+// Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
+
+/** \file fileio.cpp  @brief Reading files whole (memory-mapped where possible) and writing them */
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+
+#include "fileio.hpp"
+#include "jdi/bjdata.hpp"
+
+#if defined(__unix__) || defined(__APPLE__)
+#define JDI_HAVE_MMAP 1
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace jdi {
+
+namespace {
+
+[[noreturn]] void io_error(const std::string& what, const std::string& path) {
+    throw Error(what + " '" + path + "': " + std::strerror(errno));
+}
+
+} // namespace
+
+MappedFile map_file(const std::string& path) {
+    MappedFile m;
+#ifdef JDI_HAVE_MMAP
+    const int fd = ::open(path.c_str(), O_RDONLY);
+
+    if (fd < 0) {
+        io_error("cannot open", path);
+    }
+
+    struct stat st;
+
+    if (::fstat(fd, &st) != 0) {
+        ::close(fd);
+        io_error("cannot read", path);
+    }
+
+    const std::size_t n = static_cast<std::size_t>(st.st_size);
+
+    if (n > 0 && S_ISREG(st.st_mode)) {
+        // private: writes into referenced arrays copy their pages instead of failing
+        void* p = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+        ::close(fd);
+
+        if (p == MAP_FAILED) {
+            io_error("cannot map", path);
+        }
+
+#ifdef MADV_SEQUENTIAL
+        ::madvise(p, n, MADV_SEQUENTIAL);
+#endif
+        m.data = static_cast<const std::uint8_t*>(p);
+        m.size = n;
+        m.owner = std::shared_ptr<void>(p, [n](void* q) {
+            ::munmap(q, n);
+        });
+        return m;
+    }
+
+    ::close(fd);
+#endif
+    // no mapping (or an empty or special file): read it
+    std::shared_ptr<std::string> s = std::make_shared<std::string>(read_file(path));
+    m.data = reinterpret_cast<const std::uint8_t*>(s->data());
+    m.size = s->size();
+    m.owner = s;
+    return m;
+}
+
+std::string read_file(const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+
+    if (!f) {
+        io_error("cannot open", path);
+    }
+
+    std::string s;
+    char buf[1 << 16];
+    std::size_t k;
+
+    while ((k = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        s.append(buf, k);
+    }
+
+    const bool err = std::ferror(f) != 0;
+    std::fclose(f);
+
+    if (err) {
+        io_error("cannot read", path);
+    }
+
+    return s;
+}
+
+void write_file(const std::string& path, const std::string& bytes) {
+    write_pieces(path, std::vector<Piece>(1, Piece(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size())));
+}
+
+void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+
+    if (!f) {
+        io_error("cannot create", path);
+    }
+
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        if (pieces[k].size && std::fwrite(pieces[k].data, 1, pieces[k].size, f) != pieces[k].size) {
+            std::fclose(f);
+            io_error("cannot write", path);
+        }
+    }
+
+    if (std::fclose(f) != 0) {
+        io_error("cannot write", path);
+    }
+}
+
+Value load_bjdata(const std::string& path, const ReadOptions& o) {
+    const MappedFile m = map_file(path);
+
+    if (!o.zero_copy) {
+        return parse_bjdata(m.data, m.size, o);
+    }
+
+    ReadOptions z(o);
+    z.input_owner = m.owner;
+    return parse_bjdata(m.data, m.size, z);
+}
+
+} // namespace jdi

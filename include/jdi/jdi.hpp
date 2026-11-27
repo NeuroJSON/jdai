@@ -1,0 +1,183 @@
+// Copyright (c) 2026 Qianqian Fang. All rights reserved.
+// Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
+
+/**
+ * \file    jdi.hpp
+ * @brief   jdi's one-call interface: load and save JSON, BJData, UBJSON and MessagePack files,
+ *          with the JData annotations decoded and encoded
+ *
+ * \code
+ *   jdi::Value v = jdi::load("data.bjd");            // format from the extension, JData decoded
+ *   jdi::SaveOptions o;
+ *   o.encode.compression = "zstd";
+ *   jdi::save("data.json", v, o);                     // annotated, compressed, base64 in JSON
+ * \endcode
+ */
+
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include "jdi/bjdata.hpp"
+#include "jdi/builder.hpp"
+#include "jdi/codec.hpp"
+#include "jdi/jdata.hpp"
+#include "jdi/json.hpp"
+#include "jdi/mmap.hpp"
+#include "jdi/value.hpp"
+
+namespace jdi {
+
+#define JDI_VERSION_STRING "0.1.0"
+
+/** @brief The library version ("major.minor.patch") */
+const char* version();
+
+enum class Format { Auto, JSON, BJData, UBJSON, MessagePack };
+
+/** @brief The format a file name suggests (.json .jdt .jnii .jmsh .jbids: JSON; .bjd .jdb .bnii .bmsh
+ *  .pmat .jbat: BJData; .ubj: UBJSON; .msgpack .mpk: MessagePack); Auto when unknown */
+Format format_of_path(const std::string& path);
+
+/** @brief The format the bytes look like (JSON text, MessagePack maps/arrays, else BJData) */
+Format format_of_bytes(const std::uint8_t* p, std::size_t n);
+
+/** @brief The name of a format ("json", "bjdata", "ubjson", "msgpack") and back (false if unknown) */
+const char* format_name(Format f);
+bool format_from_name(const std::string& name, Format& f);
+
+struct LoadOptions {
+    Format format = Format::Auto;
+    bool decode = true;                     ///< decode JData annotations
+    ReadOptions binary;                     ///< BJData/UBJSON/MessagePack settings
+    JsonReadOptions json;
+    DecodeOptions jdata;
+    /// read only these members of the top-level object (empty: everything); through the file's
+    /// JSON-Mmap table when it has one (each value read alone), else from a full parse. Members
+    /// that are absent are left out
+    std::vector<std::string> keys;
+    /// use a JSON-Mmap table that leads the data ([table]{document}, mmap.hpp): the result is the
+    /// document (not [table, document]), with values moved by in-place updates put back
+    bool mmap = true;
+};
+
+struct SaveOptions {
+    Format format = Format::Auto;
+    /// annotate arrays that need it: in BJData complex, N-D (> 2 dims) and compressed ones; in
+    /// JSON, UBJSON and MessagePack every N-D array (they have no typed arrays of their own)
+    bool encode = true;
+    EncodeOptions jdata;                    ///< (base64 is turned on by itself for JSON)
+    WriteOptions binary;
+    JsonWriteOptions json;
+    /// a JSON-Mmap table before the document (mmap.hpp; JSON and BJData): MmapAuto writes one for
+    /// .pmat, .jmat, .bmmap and .jmmap files
+    enum MmapMode { MmapAuto, MmapOff, MmapOn };
+    MmapMode mmap = MmapAuto;
+};
+
+/** @brief Parse bytes (format from the options, else sniffed) */
+Value load_bytes(const std::uint8_t* p, std::size_t n, const LoadOptions& o = LoadOptions());
+
+/** @brief Read a file (format from the options, else the extension, else the bytes) */
+Value load(const std::string& path, const LoadOptions& o = LoadOptions());
+
+/**
+ * @brief One array member of a BJData file stored in N-D tiles (JData _ArrayChunks_), opened for
+ *        reading regions: the member is found through the file's JSON-Mmap table, its annotation read
+ *        without its chunks, and the chunks' places taken from its _ArrayChunkIndex_ (or from their
+ *        headers); read() then parses and decompresses only the chunks a region meets, from the
+ *        mapped file
+ */
+class ChunkedArray {
+public:
+    /** @brief false when key is not such an array, or the file has no table that locates it */
+    bool open(const std::string& path, const std::string& key, const LoadOptions& o = LoadOptions());
+
+    /** @brief _ArraySize_ */
+    const std::vector<std::uint64_t>& size() const;
+
+    /** @brief The region [lo, hi) (0-based, in _ArraySize_ coordinates) */
+    Value read(const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi) const;
+
+    /** @brief Whether the chunks' places came from _ArrayChunkIndex_ (else from their headers) */
+    bool indexed() const;
+
+    /** @brief The smallest box of whole tiles holding [lo, hi): [blo, bhi) */
+    void tile_box(const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi, std::vector<std::uint64_t>& blo,
+                  std::vector<std::uint64_t>& bhi) const;
+
+    /** @brief The stored layout as encode options: compression, level, shuffle, chunks, chunk_index */
+    void layout(EncodeOptions& o) const;
+
+    /**
+     * @brief Rewrite the tiles of a box of whole tiles in place: box (in _ArraySize_ coordinates, its
+     *        dimensions the box's) holds the new values from blo. Each tile is compressed as stored
+     *        (o.chunk_constants: a tile of one value becomes a number) and written into its slot (its
+     *        old chunk and the slack after it), the rest of the slot filled with no-ops; tiles whose
+     *        chunk is unchanged are not written. Nothing is written, and false returned, when a new
+     *        chunk does not fit its slot. The file's size, table and index do not change. Reopen
+     *        before reading again. written: the number of chunks written
+     */
+    bool write_tiles(const std::vector<std::uint64_t>& blo, const NDArray& box, const EncodeOptions& o, std::size_t* written = nullptr);
+
+    struct Impl;
+
+private:
+    friend struct ChunkedArrayAccess;
+    bool attach(const std::shared_ptr<Impl>& d, const std::string& path, const std::string& key, const LoadOptions& o, std::size_t at);
+    std::shared_ptr<Impl> d_;
+};
+
+/** @brief Serialize a value (format from the options, BJData when Auto) */
+std::string save_bytes(const Value& v, const SaveOptions& o = SaveOptions());
+
+/**
+ * @brief load_bytes and load into a builder (builder.hpp): the document as events, its JData
+ * annotations decoded on the way when o.decode (DecodingBuilder), with no Value tree for the rest;
+ * several roots arrive one after another. The same values as the Value loaders give: files whose
+ * first root may be a JSON-Mmap table, MessagePack, and loads with o.keys go through those and are
+ * replayed as events
+ */
+void load_bytes(const std::uint8_t* p, std::size_t n, Builder& b, const LoadOptions& o = LoadOptions());
+void load(const std::string& path, Builder& b, const LoadOptions& o = LoadOptions());
+
+/** @brief Write a value to a file (format from the options, else the extension, else BJData) */
+void save(const std::string& path, const Value& v, const SaveOptions& o = SaveOptions());
+
+/**
+ * @brief Replace one member of the top-level object of a file with a JSON-Mmap table (written by
+ * jdi, or of the same fixed-width form), without rewriting the file: the new value goes where the
+ * old one was when it fits there (with its white space or no-op bytes; the rest padded), else it
+ * is appended as a new root and the old place holds the reference "$k" (JSON-Mmap). The table and
+ * its ReferenceFileBytes are updated in place. When that cannot be done (no room even for the
+ * reference, a member the table does not list, a stale table), the file is written again, with its
+ * table. Throws Error when the file has no JSON-Mmap table
+ */
+void update(const std::string& path, const std::string& key, const Value& v, const SaveOptions& o = SaveOptions());
+
+/**
+ * @brief The roots of a file as the parsers return several (a list): when the first is a JSON-Mmap
+ *        table and JData replacement records follow the document, the _DataReplace_ stubs in the
+ *        document are replaced by the values of the records they name (each checked to name the
+ *        stub's path back; an error otherwise) and the records dropped. For bindings that parse
+ *        whole files themselves; jdi::load does this on its own. Returns whether anything was done
+ */
+bool jdata_replace(Value& roots);
+
+/**
+ * @brief Rewrite a file that has a JSON-Mmap table compactly (as h5repack does for HDF5): values and
+ *        chunks moved by updates (JData _DataReplace_ stubs, and the bare "$k" of older files) put back
+ *        in their places, the expired records and old copies left behind by updates dropped, chunk
+ *        lists with an _ArrayChunkIndex_ written again with fresh slack (1/slack of each chunk, 0:
+ *        none) and a new index. Nothing is decoded or recompressed. The new file is written beside the
+ *        target and renamed over it. out: where to write (empty: replace path). Returns the file sizes
+ *        before and after (equal, and nothing written, for a file without a table)
+ */
+std::pair<std::uint64_t, std::uint64_t> repack(const std::string& path, const std::string& out = std::string(), std::size_t slack = 16);
+
+/** @brief The share of a file's bytes after its document (values and chunks moved by updates, and
+ *  what they left behind): 0 for a file without a JSON-Mmap table or with nothing moved */
+double moved_fraction(const std::string& path);
+
+} // namespace jdi

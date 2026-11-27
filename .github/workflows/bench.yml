@@ -1,0 +1,57 @@
+name: bench
+
+# bench/compare.sh on every push and pull request: jdi in C++ and against numpy .npz, HDF5 (h5py,
+# hdf5plugin), Arrow IPC and Parquet (pyarrow), Blosc2, pyjdata and bjdata. The tables go to the
+# run's summary page, the CSV files to an artifact. Shared runners are noisy (a few cores, other
+# jobs on the host): compare rows within one run, not runs with each other.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'also bench_best.py (256 MiB payloads, about half an hour)'
+        type: boolean
+        default: false
+      repeats:
+        description: 'best of N runs'
+        default: '3'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: bench (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - name: Run bench/compare.sh
+        env:
+          OUT: ${{ github.workspace }}/bench-results
+          WORK: ${{ runner.os == 'Linux' && '/dev/shm/jdibench' || format('{0}/jdibench', runner.temp) }}
+          PYTHON: python
+        run: sh bench/compare.sh ${{ inputs.repeats || '3' }} ${{ inputs.full && '--full' || '' }}
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f bench-results/summary.md ]; then
+            cat bench-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            for f in bench-results/*.log; do echo "### $f"; tail -n 40 "$f"; done
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.os }}-${{ github.sha }}
+          path: bench-results/
