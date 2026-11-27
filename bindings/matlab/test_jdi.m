@@ -108,6 +108,7 @@ nok = 0;
 nfail = 0;
 nskip = 0;
 nrefbad = 0;
+nnocodec = 0;
 nknown = 0;
 % differences that are understood: jsonlab bugs (jdi follows the spec), and corners jdi
 % deliberately does not imitate
@@ -163,6 +164,11 @@ for k = 1:numel(cases)
         if ~isempty(hit)
             nknown = nknown + 1;
             fprintf('known %s: %s\n', name, known{hit, 2});
+        elseif undecoded(want)
+            % the reference left a compressed payload undecoded: a codec it lacks here (zstd,
+            % lz4 or blosc2 without a zmat that has them); nothing to compare jdi with
+            nnocodec = nnocodec + 1;
+            fprintf('note %s: the .m code cannot decompress it here\n', name);
         else
             nfail = nfail + 1;
             fprintf('FAIL %s: differs at %s\n', name, where);
@@ -170,8 +176,8 @@ for k = 1:numel(cases)
     end
 end
 
-fprintf('jdi vs %s.m: %d same, %d differ, %d known differences, %d where only jdi returns the saved value, %d left to the .m code (of %d)\n', ...
-        op, nok, nfail, nknown, nrefbad, nskip, numel(cases));
+fprintf('jdi vs %s.m: %d same, %d differ, %d known differences, %d where only jdi returns the saved value, %d left to the .m code, %d the .m code cannot decompress here (of %d)\n', ...
+        op, nok, nfail, nknown, nrefbad, nskip, nnocodec, numel(cases));
 
 if nfail
     error('test_jdi: %d inputs differ', nfail);
@@ -386,6 +392,34 @@ v{end + 1} = {'scalarbool', true};
 v{end + 1} = {'onecell', {7}};
 v{end + 1} = {'bigrow', (1:500) / 3};
 v{end + 1} = {'nofields', struct()};
+end
+
+function tf = undecoded(v)
+% v (a reference result) still holds a compressed JData array: a struct with an _ArrayZipType_
+% field, at any depth of cells and structs
+tf = false;
+if isstruct(v)
+    if isfield(v, encodevarname('_ArrayZipType_')) || isfield(v, '_ArrayZipType_')
+        tf = true;
+        return
+    end
+    f = fieldnames(v);
+    for i = 1:numel(v)
+        for k = 1:numel(f)
+            if undecoded(v(i).(f{k}))
+                tf = true;
+                return
+            end
+        end
+    end
+elseif iscell(v)
+    for i = 1:numel(v)
+        if undecoded(v{i})
+            tf = true;
+            return
+        end
+    end
+end
 end
 
 function same = loose_equal(a, b)
