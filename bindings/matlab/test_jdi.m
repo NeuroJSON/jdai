@@ -517,10 +517,12 @@ if isempty(zt)
     same = false;
     return
 end
-method = zt{1}{1};
+% jsonlab's decoder for the method (zlibdecode, ...: zmat when it is there, else MATLAB's or
+% Octave's JVM for zlib and gzip); the reference wrote the payload, so it can read it back
+inflate = str2func([zt{1}{1} 'decode']);
 for k = 1:numel(tr)
-    a = zmat(base64decode(tr{k}{1}), 0, method);
-    b = zmat(base64decode(tg{k}{1}), 0, method);
+    a = inflate(base64decode(tr{k}{1}));
+    b = inflate(base64decode(tg{k}{1}));
     if ~isequal(a(:), b(:))
         same = false;
         return
