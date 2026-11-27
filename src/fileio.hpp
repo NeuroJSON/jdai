@@ -22,6 +22,10 @@ struct MappedFile {
 
 MappedFile map_file(const std::string& path);
 
+/** @brief Move the file from over the file to, replacing it (std::rename cannot replace on Windows);
+ *  false when it fails */
+bool replace_file(const std::string& from, const std::string& to);
+
 /** @brief A piece of output: bytes that live elsewhere (an array's memory, an encode buffer) */
 struct Piece {
     const std::uint8_t* data;

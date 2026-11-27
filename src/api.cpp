@@ -2265,7 +2265,7 @@ std::pair<std::uint64_t, std::uint64_t> repack(const std::string& path, const st
         save(tmp, doc, so);
     }
 
-    if (std::rename(tmp.c_str(), target.c_str()) != 0) {
+    if (!replace_file(tmp, target)) {
         std::remove(tmp.c_str());
         throw Error("repack: cannot replace " + target);
     }
