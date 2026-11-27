@@ -9,7 +9,7 @@
  * \code
  *   jdi::Value v = jdi::load("data.bjd");            // format from the extension, JData decoded
  *   jdi::SaveOptions o;
- *   o.encode.compression = "zstd";
+ *   o.jdata.compression = "zstd";
  *   jdi::save("data.json", v, o);                     // annotated, compressed, base64 in JSON
  * \endcode
  */

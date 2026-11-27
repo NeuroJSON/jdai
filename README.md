@@ -1,0 +1,424 @@
+![jdi](https://neurojson.org/wiki/upload/neurojson_banner_long.png)
+
+# jdi: a fast, portable C++11 library and Python/MATLAB/Octave toolbox for JSON, BJData, UBJSON and MessagePack with JData annotations
+
+- **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
+- **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
+  choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
+- **Version:** 0.1.0
+- **URL:** https://neurojson.org
+- **Github:** https://github.com/NeuroJSON/jdi
+- **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
+  supported by US National Institute of Health (NIH)
+  grant [U24-NS124027](https://reporter.nih.gov/project-details/10308329)
+
+[![CI](https://github.com/NeuroJSON/jdi/actions/workflows/ci.yml/badge.svg)](https://github.com/NeuroJSON/jdi/actions/workflows/ci.yml)
+[![Benchmark](https://github.com/NeuroJSON/jdi/actions/workflows/bench.yml/badge.svg)](https://github.com/NeuroJSON/jdi/actions/workflows/bench.yml)
+[![Wheels](https://github.com/NeuroJSON/jdi/actions/workflows/wheels.yml/badge.svg)](https://github.com/NeuroJSON/jdi/actions/workflows/wheels.yml)
+
+## Table of Contents
+
+- [What's New](#whats-new)
+- [Introduction](#introduction)
+- [Installation](#installation)
+- [Using jdi in Python](#using-jdi-in-python)
+- [Using jdi in MATLAB and GNU Octave](#using-jdi-in-matlab-and-gnu-octave)
+- [Using jdi in C++ and C](#using-jdi-in-c-and-c)
+- [The jdiconv command line tool](#the-jdiconv-command-line-tool)
+- [Compile jdi](#compile-jdi)
+- [Performance](#performance)
+- [Contribution and Feedback](#contribution-and-feedback)
+- [Acknowledgement](#acknowledgement)
+
+## What's New
+
+### jdi 0.1.0
+
+- **First release** — one C++11 library, with no dependencies beyond the C++ standard library,
+  that reads and writes JSON, BJData (Draft 4), UBJSON and MessagePack, and decodes and encodes
+  [JData](https://neurojson.org/jdata) annotations: N-D arrays of any element type and memory
+  order, complex, sparse and compressed arrays, structure-of-arrays records, enumerations and
+  more.
+- **Codecs built in** — zlib, gzip, zstd, lz4, lz4hc, lzma, lzip and xz, plus base64; zlib is
+  block-parallel (zlibmt: still a standard zlib stream, inflated on several threads), and
+  payloads can be byte-shuffled.
+- **N-D chunks** — arrays can be compressed in N-D tiles (`chunks="auto"` picks tiles of about
+  256 KiB to 1 MiB), so that a slice, a line or a block is read, or written back, by
+  decompressing only the tiles it meets.
+- **JSON-Mmap** — `.pmat`/`.jmat` files carry a table of the byte locations of their values, so
+  that one member is read, or updated in place, without parsing the rest of the file.
+- **Python, MATLAB and Octave** — a Python module (numpy arrays in and out, zero-copy views of
+  mapped files), and a MEX file that jsonlab's `loadjson`, `loadbj`, `savejson` and `savebj`
+  use by themselves when it is on the path.
+
+## Introduction
+
+jdi ("JData I/O") is a fast and compact reader and writer of the JSON-based data formats of the
+NeuroJSON project. A JSON or binary JSON document is read into jdi's tree (`jdi::Value`), or
+straight into the caller's objects (Python dicts and numpy arrays), with the JData annotations
+it holds decoded on the way: an object such as
+
+```json
+{"_ArrayType_": "single", "_ArraySize_": [181, 217, 181], "_ArrayZipType_": "zstd",
+ "_ArrayZipSize_": [1, 7109137], "_ArrayZipData_": "KLUv/WBQ..."}
+```
+
+becomes a 181 x 217 x 181 array of floats. Writing does the reverse, choosing the annotations a
+value needs. The formats are chosen from the file name (`.json`/`.jdt`/`.jnii`/`.jmsh`/`.jbids`:
+JSON; `.bjd`/`.jdb`/`.bnii`/`.bmsh`/`.pmat`/`.jbat`: BJData; `.ubj`: UBJSON; `.msgpack`/`.mpk`:
+MessagePack) or from the content.
+
+jdi follows the specifications it implements, and is checked against them and against jsonlab,
+the reference implementation, on every commit:
+
+- [JSON](https://www.rfc-editor.org/rfc/rfc8259) (RFC 8259), with exact, locale-independent
+  number conversion and the shortest text that reads back the same double;
+- [BJData Draft 4](https://neurojson.org/bjdata/draft4) and UBJSON, including typed N-D arrays,
+  structure-of-arrays containers and the extension type, and MessagePack;
+- [JData](https://neurojson.org/jdata/draft3) annotations, including compressed and chunked
+  arrays, byte shuffling, enumerations, and JData files of several roots;
+- [JSON-Mmap](https://neurojson.org/jsonmmap/draft1) tables for direct access to members.
+
+The work is done in C++ with up to 8 threads: compression and decompression of large payloads,
+of the chunks of an array, and of the arrays of a document. Among the codecs, `lz4` is the
+fastest; `zstd` gives smaller files at a similar speed when decoding; `zlib`/`gzip` are the most
+widely readable (jsonlab reads them with no extra toolbox, Python with its standard library);
+`lzma`/`xz` compress most, slowly.
+
+## Installation
+
+jdi builds from source with CMake 3.10 or newer and a C++11 compiler (GCC 4.8 or newer, Clang,
+Apple Clang, or MSVC; the CI uses Visual Studio 2022). The library, the `jdiconv` tool, the tests, the Python module
+and the MEX file share one source tree:
+
+```shell
+git clone https://github.com/NeuroJSON/jdi.git jdi
+cd jdi
+cmake -S . -B build
+cmake --build build -j
+ctest --test-dir build
+```
+
+This builds the static library `libjdi.a` (`jdi_static.lib` with MSVC), the shared library
+`libjdi.so`/`libjdi.dylib`/`jdi.dll`, and `jdiconv`. `cmake --install build` installs them with
+the headers (`include/jdi`).
+
+The Python module installs with pip, which builds it with scikit-build-core:
+
+```shell
+pip install .
+```
+
+For MATLAB and Octave, see [Using jdi in MATLAB and GNU Octave](#using-jdi-in-matlab-and-gnu-octave).
+
+## Using jdi in Python
+
+```python
+import numpy as np
+import jdi
+
+obj = {"name": "scan", "image": np.zeros((256, 256, 64), np.uint16), "tags": ["a", "b"]}
+
+jdi.save(obj, "scan.bjd", compression="zstd")   # format from the file name
+back = jdi.load("scan.bjd")                     # numpy arrays come back with their dtype and shape
+
+b = jdi.dumps(obj)                              # BJData bytes
+t = jdi.dumps(obj, format="json", indent=2)     # JSON text (arrays as JData annotations)
+obj = jdi.loads(b)
+
+ann = jdi.encode(obj, compression="zlib")       # the JData-annotated form (dicts)
+obj = jdi.decode(ann)
+```
+
+Reading part of a file:
+
+```python
+jdi.save({"meta": {"subject": "s01"}, "image": vol, "n": 7}, "scan.pmat",
+         compression="zstd", shuffle=True, chunks="auto")   # N-D tiles, with a JSON-Mmap table
+
+jdi.load("scan.pmat", keys="n")                  # 7: only those bytes are parsed
+jdi.load("scan.pmat", keys="$.meta.subject")     # a JSON-Mmap path
+jdi.load_region("scan.pmat", "image", (90,))     # one slice: only the tiles it meets are decoded
+jdi.update("scan.pmat", "n", 8)                  # in place
+jdi.update_region("scan.pmat", "image", (slice(0, 32), slice(0, 32), slice(0, 32)), block)
+jdi.load("raw.pmat", view=True)                  # uncompressed arrays as zero-copy views of the file
+```
+
+The options (`compression`, `level`, `shuffle`, `chunks`, `soa`, `indent`, `nonfinite`, ...),
+the mapping between Python and stored values, and the JSON-Mmap functions are described in
+[bindings/python/README.md](bindings/python/README.md). `jdi.set_threads(n)` sets the number of
+threads.
+
+## Using jdi in MATLAB and GNU Octave
+
+jdi gives [jsonlab](https://github.com/NeuroJSON/jsonlab) a compiled backend: the MEX file
+`jdi.mexa64` (MATLAB) or `jdi.mex` (Octave). Once it is on the path, jsonlab's `loadjson`,
+`loadbj`, `savejson` and `savebj` use it by themselves (their `Backend` option: `'auto'`, the
+default; `'mex'` requires it; `'m'` never uses it), with the same results as jsonlab's `.m`
+code, 4 to 600 times faster. Options or values jdi does not handle fall back to the `.m` code.
+
+To build it, compile the static library first, then run `make_jdi` in MATLAB or Octave:
+
+```shell
+cmake -S . -B build -DJDI_BUILD_SHARED=OFF -DJDI_BUILD_TESTS=OFF -DJDI_BUILD_TOOLS=OFF
+cmake --build build -j
+```
+
+```matlab
+cd bindings/matlab
+make_jdi('../../build/libjdi.a')
+addpath(pwd)                  % with jsonlab on the path too
+
+data = loadbj('scan.bjd');    % jdi does the work
+savejson('', data, 'FileName', 'scan.json', 'Compression', 'zlib');
+```
+
+It can also be called directly:
+
+```matlab
+[data, needdecode] = jdi('loadbj', 'scan.bjd', struct());
+bytes = jdi('savebj', '', data, struct('Compression', 'zstd'));
+jdi('threads', 4);
+```
+
+`test_jdi` checks the MEX file against jsonlab's `.m` readers and writers (`test_jdi('loadbj')`,
+`'loadjson'`, `'savebj'`, `'savejson'`, `'mmap'`).
+
+## Using jdi in C++ and C
+
+C++ (`#include "jdi/jdi.hpp"`, link `jdi_static` or `jdi::jdi` in CMake):
+
+```cpp
+#include "jdi/jdi.hpp"
+
+jdi::Value v = jdi::load("scan.bjd");            // format from the extension, JData decoded
+
+jdi::SaveOptions o;
+o.jdata.compression = "zstd";
+o.jdata.shuffle = -1;                            // byte-shuffle by the element size
+o.jdata.chunk_auto = true;                       // N-D tiles for large arrays
+jdi::save("scan.json", v, o);                    // annotated, compressed, base64 in JSON
+
+std::string bytes = jdi::save_bytes(v);          // BJData in memory
+jdi::Value w = jdi::load_bytes(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+```
+
+C (`#include "jdi/jdi.h"`):
+
+```c
+#include "jdi/jdi.h"
+
+jdi_value* root = jdi_load_file("scan.bjd", JDI_AUTO, 0);
+if (!root) {
+    fprintf(stderr, "%s\n", jdi_last_error());
+}
+const jdi_value* img = jdi_object_find(root, "image");
+if (img && jdi_kind_of(img) == JDI_NDARRAY) {
+    uint64_t dims[8];
+    size_t nbytes;
+    jdi_nd_dims(img, dims);                      /* jdi_nd_ndim(img) of them */
+    const void* data = jdi_nd_data(img, &nbytes);
+}
+
+jdi_save_options o;
+jdi_save_options_init(&o);
+o.compression = "zlib";
+jdi_save_file("scan.json", root, &o);
+jdi_free(root);
+```
+
+The headers in `include/jdi` document the rest: `value.hpp` (the tree), `json.hpp` and
+`bjdata.hpp` (the parsers and writers), `jdata.hpp` (the annotations), `codec.hpp` (the codecs),
+`mmap.hpp` (JSON-Mmap tables) and `builder.hpp` (parsing into your own objects).
+
+## The jdiconv command line tool
+
+`jdiconv` converts between the formats, compressing arrays on the way:
+
+```shell
+jdiconv data.json data.bjd                      # JSON to BJData
+jdiconv -z zstd -s data.bjd data.jdt            # to JSON with zstd-compressed, shuffled arrays
+jdiconv -z zlib --chunks auto vol.bnii vol.pmat # N-D tiles
+jdiconv -p data.bjd                             # a summary of the structure
+jdiconv -v data.bjd                             # only check that it parses
+```
+
+`jdiconv -h` lists the options.
+
+## Compile jdi
+
+The CMake options are
+
+| option | default | builds |
+|---|---|---|
+| `JDI_BUILD_SHARED` | `ON` | the shared library, beside the static one |
+| `JDI_BUILD_TOOLS` | `ON` | `jdiconv` |
+| `JDI_BUILD_TESTS` | `ON` | the C++ and C tests (`ctest`), and the Python tests when the module is built |
+| `JDI_BUILD_PYTHON` | `OFF` | the Python module (needs pybind11 and numpy) |
+| `JDI_BUILD_BENCH` | `OFF` | `bench_jdi` |
+
+for example
+
+```shell
+cmake -S . -B build -DJDI_BUILD_PYTHON=ON -DJDI_BUILD_BENCH=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+PYTHONPATH=build/bindings/python python -m pytest tests/python
+```
+
+The CI (`.github/workflows/ci.yml`) builds and tests jdi with GCC (4.8, 5 and current), Clang,
+AddressSanitizer and UndefinedBehaviorSanitizer on Linux, Apple Clang on macOS and MSVC on
+Windows, and checks the MEX file against jsonlab in MATLAB and Octave. Python wheels are built by
+`.github/workflows/wheels.yml` (cibuildwheel).
+
+## Performance
+
+### Choosing the options
+
+How an array is stored decides what reading it costs. A compressed array is always decoded
+(there is no zero-copy view of compressed data); one compressed as a single payload is decoded
+whole even to read one slice; one stored in N-D tiles is decoded only where a read meets it. The
+options below are those of the Python module; the C++ `jdi::EncodeOptions` has all of them, and
+`jdiconv`, the C `jdi_save_options` and jsonlab's options for the MEX file have most (the C
+interface has no chunk setting yet).
+
+| the data, the need | options | what it gives |
+|---|---|---|
+| **The default we recommend:** numeric arrays where a small file and fast reads both matter | `.pmat`, `compression="zstd"`, `shuffle=True`, `chunks="auto"` | byte shuffling makes numbers compress much better (256 MiB of noisy doubles: 194 MB instead of 254 MB); tiles of 256 KiB to 1 MiB are decoded on all threads and make slices and blocks cheap |
+| Files that jsonlab without zmat, or Python's standard library, must read | `compression="zlib"` (with `shuffle` and `chunks` as above) | jdi's zlib is block-parallel (zlibmt) but its output is a standard zlib stream; within a few percent of zstd's size; single-threaded zstd decodes 10-40% faster, and with 8 threads zlib loads as fast or faster |
+| The fastest saves and loads, size second | `compression="lz4"`, `shuffle=True` | 1.5 to 2 times faster than zstd to write; files 5-10% larger |
+| The fastest reads of large arrays from a local disk or RAM | no compression, `.pmat`, `load(..., view=True)` | arrays are views of the mapped file: no copy, pages read when used (little-endian numeric arrays; complex and logical ones are copied) |
+| Slices, lines or blocks of big arrays, updated in place | `chunks={"shape": "auto", "index": True, "slack": 16}`, then `load_region` / `update_region` | the index finds a tile without reading the others; spare bytes after each tile let a changed tile be written back in place |
+| Tables: a list of records, or columns | a list of dicts with the same keys (stored as structure-of-arrays columns), `compression="zstd"` or `"lz4"`, `shuffle=True` | string columns with repeated values are stored as enumerations by default: a 1-million-row table takes 5.7 MB, against Parquet's 10.0 MB |
+| Many small arrays (a few hundred elements each) | no compression (the default `compress_min=300` leaves arrays of up to 300 elements alone) | 10000 arrays of 100 doubles take 8.7 MB uncompressed and 9.9 MB with zstd, which is 3 to 5 times slower |
+| Documents of many small values | `.pmat` (BJData with a JSON-Mmap table); `load(..., keys=...)` to read members | one member read in a millisecond from a 25 MB document; `update` rewrites it in place |
+| Text that people read or edit | `.jmat`/`.json` with the same options | base64 payloads are a third larger than binary ones, and text is slower to parse |
+
+A few rules behind these choices: `chunks` applies only to compressed arrays (without
+`compression` it is ignored); `update_region` needs N-D tiles (`chunks` with a shape or
+`"auto"`); and `jdi.update` writes a member with the options it is given, not those it was
+saved with (tiled arrays keep their tiles), so pass the same `compression`, `shuffle` and
+`chunks` again.
+
+### How jdi compares
+
+Measured with `bench/bench_best.py` and `bench/bench_volume.py` on an AMD Ryzen 9 5900X (8
+threads for every library that has them), files on a RAM disk, the best of 3 runs (7 for the
+volume); times in milliseconds. Each format is used at its best: HDF5 through h5py (with hdf5plugin's codecs),
+Arrow IPC memory-mapped and Parquet through pyarrow, Blosc2 NDim arrays through python-blosc2.
+"Load" includes summing the arrays, so that lazily mapped data is read too.
+
+**Eight arrays of 2048 x 2048 doubles (256 MiB, a smooth signal plus noise):**
+
+| format | save | load | read one array | update one array | MB |
+|---|---:|---:|---:|---:|---:|
+| jdi `.pmat`, uncompressed, `view=True` | 95 | 30 | 4.0 | 4.4 | 268.4 |
+| jdi `.pmat`, zstd + shuffle | 408 | 325 | 14.9 | 96 | 193.6 |
+| jdi `.pmat`, zlib + shuffle | 415 | 222 | 16.8 | 88 | 195.9 |
+| jdi `.pmat`, lz4 + shuffle | 228 | 272 | 29.6 | 48 | 203.5 |
+| HDF5, uncompressed | 99 | 482 | 16.0 | 5.0 | 268.4 |
+| HDF5, zstd | 390 | 644 | 32.9 | 41 | 254.6 |
+| HDF5, Blosc2 zstd | 2135 | 2148 | 221.3 | 259 | 203.6 |
+| Arrow IPC, uncompressed | 103 | 63 | 11.5 | 783 | 268.5 |
+| Arrow IPC, zstd | 166 | 140 | 68.7 | 1217 | 253.6 |
+| Parquet, zstd | 743 | 121 | 26.6 | 884 | 262.0 |
+| numpy `.npz`, compressed | 7014 | 1211 | 116.9 | 8343 | 242.1 |
+
+jdi makes the smallest files, reads one compressed array about as fast as any other format, and
+updates one in place; Arrow, Parquet and `.npz` write the whole file again to change one array.
+Arrow and Parquet load all of these arrays faster than jdi does compressed, but they barely
+compress them (254 to 262 MB, against jdi's 194); uncompressed, jdi's views are the fastest.
+
+**A table of 1 million rows** (int64, two float64, int32, bool, a 20-value category and a
+50000-value string column):
+
+| format | save | load all | read one column | MB |
+|---|---:|---:|---:|---:|
+| jdi `.pmat`, zstd + shuffle | 88 | 94 | 4.3 | 5.7 |
+| jdi `.pmat`, uncompressed, `view=True` | 55 | 86 | 0.10 | 32.6 |
+| Arrow IPC, zstd | 106 | 998 | 10.6 | 10.9 |
+| Parquet, zstd | 167 | 1027 | 9.6 | 10.0 |
+| HDF5, zstd | 560 | 681 | 10.4 | 95.6 |
+
+"Load all" gives numpy arrays and Python strings; kept as an Arrow table, Arrow's load takes a few
+milliseconds. Reading the string column alone, Arrow is faster (46 ms against jdi's 75).
+
+**A 3-D volume (the colin27 atlas, 181 x 217 x 181 float32, 28 MB) in 32^3 tiles:**
+
+| format | save | whole | slice | line | 32^3 block | voxel | update block | update voxel | MB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| jdi, zstd, tiles + index + slack | 28 | 7.9 | 0.69 | 0.23 | 0.40 | 0.10 | 2.2 | 0.86 | 13.4 |
+| jdi, lz4, tiles + index + slack | 13 | 6.5 | 0.46 | 0.17 | 0.24 | 0.07 | 1.1 | 0.23 | 14.2 |
+| jdi, zstd, one payload | 95 | 8.4 | 6.94 | 6.91 | 7.42 | 7.05 | | | 12.5 |
+| Blosc2 NDim, zstd level 1 | 130 | 13.4 | 2.06 | 0.52 | 0.54 | 0.25 | 8.2 | 0.60 | 12.4 |
+| HDF5, zstd | 45 | 19.0 | 2.62 | 0.59 | 0.88 | 0.28 | 2.3 | 0.49 | 12.6 |
+
+The same volume in one compressed payload costs a full decode for any read. In tiles, jdi reads
+the whole volume and every region 1.4 to 4 times faster than Blosc2 and HDF5 with the same tile
+shape and codec; with zstd, Blosc2 and HDF5 update a single voxel faster.
+
+**Documents of many small values (a 25 MB list of GitHub event records; Python):**
+
+| | save | load | read one member | update one member |
+|---|---:|---:|---:|---:|
+| jdi `.pmat` | 65 | 138 | 0.97 | 2.6 |
+| orjson | 24 | 123 | 142 | 169 |
+| msgspec (MessagePack) | 22 | 107 | 128 | 154 |
+| pysimdjson (lazy) | | 158 | 23 | |
+
+Loading a whole document takes about as long with every library (the time goes on creating the
+Python objects). Saving one from Python objects is where jdi is behind (3 times orjson); reading or
+changing one member through the JSON-Mmap table is 25 to 150 times faster than parsing the
+document.
+
+### Running the benchmarks
+
+`sh bench/compare.sh` builds jdi and runs the comparison on your machine, against numpy's `.npz`,
+HDF5 (h5py, hdf5plugin), Apache Arrow and Parquet (pyarrow), Blosc2, pyjdata, bjdata, orjson and
+msgpack, in a Python venv it makes; `--full` adds `bench_best.py`, which the tables above come
+from. The CI runs it on every commit and posts the tables on the run's summary page.
+[bench/README.md](bench/README.md) has the full results, MATLAB and Octave included.
+
+## Contribution and Feedback
+
+jdi is an open-source project. This means you can not only use it and modify it as you wish,
+but also you can contribute your changes back to jdi so that everyone else can enjoy the
+improvement. For anyone who want to contribute, please download the jdi source code from its
+source code repository by using the following command:
+
+```shell
+git clone https://github.com/NeuroJSON/jdi.git jdi
+```
+
+or browse the github site at https://github.com/NeuroJSON/jdi
+
+You can make changes to the files as needed. Once you are satisfied with your changes, and ready
+to share them with others, please submit your changes as a "pull request" on github. The project
+maintainer, Dr. Qianqian Fang, will review the changes and choose to accept the patch.
+
+We appreciate any suggestions and feedback from you. Please use the NeuroJSON forum to report
+any questions you may have regarding jdi:
+
+[NeuroJSON forum](https://github.com/orgs/NeuroJSON/discussions)
+
+## Acknowledgement
+
+jdi's DEFLATE (zlib, gzip) and Zstandard codecs, its parsers and writers are its own. It bundles
+the below open-source libraries, unmodified (see `licensing.json`):
+
+1. **LZ4**: https://github.com/lz4/lz4 (version 1.10.0)
+   - Copyright (c) 2011-2020, Yann Collet
+   - License: BSD 2-Clause License (third_party/lz4/LICENSE)
+   - Used for: the lz4 and lz4hc codecs
+2. **LZMA SDK**: https://www.7-zip.org/sdk.html (version 26.00)
+   - Author: Igor Pavlov
+   - License: public domain
+   - Used for: the lzma, lzip and xz codecs
+3. **Ryu**: https://github.com/ulfjack/ryu
+   - Copyright 2018 Ulf Adams
+   - License: Apache License 2.0 or Boost Software License 1.0
+   - Used for: the shortest decimal text of floating-point numbers in the JSON writer
+4. **fast_float**: https://github.com/fastfloat/fast_float (version 6.1.6)
+   - Copyright (c) 2021 The fast_float authors (Daniel Lemire and contributors)
+   - License: Apache License 2.0, MIT License or Boost Software License 1.0
+   - Used for: exact, locale-independent number parsing in the JSON reader
