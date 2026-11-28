@@ -266,6 +266,7 @@ V& path_walk(V& root, const std::string& path) {
 std::string Value::dump(int indent, bool annotate) const {
     SaveOptions o;
     o.format = Format::JSON;
+    o.json.float_point = true;              // 1.0, not 1: a double reads back as a double (as nlohmann/json)
 
     if (indent > 0) {
         o.json.indent = std::string(static_cast<std::size_t>(indent), ' ');
@@ -277,6 +278,7 @@ std::string Value::dump(int indent, bool annotate) const {
 Value Value::parse(const std::string& text) {
     LoadOptions o;
     o.format = Format::JSON;
+    o.json.integers = true;                 // 1 is an integer, 1.0 a double (as nlohmann/json)
     return parse(text, o);
 }
 

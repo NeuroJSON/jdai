@@ -267,7 +267,7 @@ TEST(user_types_and_records) {
     p.y = 2;
     p.label = "a";
     jdata j = p;
-    CHECK(j.dump() == R"({"x":1,"y":2,"label":"a"})");
+    CHECK(j.dump() == R"({"x":1.0,"y":2.0,"label":"a"})");   // doubles with a decimal point, as nlohmann/json
     geo::Point q = j.get<geo::Point>();
     CHECK(q.x == 1 && q.y == 2 && q.label == "a");
     geo::Point r = j;                       // implicit

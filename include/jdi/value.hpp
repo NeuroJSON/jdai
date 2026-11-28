@@ -523,11 +523,13 @@ public:
     const Value& at_pointer(const std::string& pointer) const;
     Value& at_pointer(const std::string& pointer);
 
-    /** @brief JSON text: indent < 0 compact (nlohmann's default), else that many spaces per level.
+    /** @brief JSON text: indent < 0 compact (nlohmann's default), else that many spaces per level;
+     *  floating-point numbers always with a decimal point or exponent (1.0), so they read back as such.
      *  Real N-D arrays of 1 or 2 dimensions are written as plain lists unless annotate is set
      *  (then every N-D array is a JData annotation, which keeps its element type) */
     std::string dump(int indent = -1, bool annotate = false) const;
-    /** @brief JSON text (any format with options.format) to a value, JData decoded */
+    /** @brief JSON text to a value, JData decoded; whole numbers without a decimal point are
+     *  integers (the second form: any format and options) */
     static Value parse(const std::string& text);
     static Value parse(const std::string& text, const LoadOptions& o);
     static Value from_bjdata(const std::vector<std::uint8_t>& bytes);
