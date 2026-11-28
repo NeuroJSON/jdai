@@ -538,8 +538,386 @@ Value Value::bignum(const std::string& text) {
 
 void Value::need(Kind k, const char* what) const {
     if (kind_ != k) {
-        throw Error(std::string("the value is not ") + what);
+        throw type_error(std::string("the value is not ") + what + " (it is " + (kind_ == Null ? "null" : type_name()) + ")");
     }
+}
+
+// ---- the nlohmann/json-style interface (jdata) ----
+
+namespace {
+
+bool is_pair_item(const Value& v) {
+    return v.is_array() && v.array_items().size() == 2 && v.array_items()[0].is_string();
+}
+
+} // namespace
+
+Value::Value(std::initializer_list<Value> items) : Value() {
+    bool obj = items.size() > 0;
+
+    for (const Value& v : items) {
+        if (!is_pair_item(v)) {
+            obj = false;
+            break;
+        }
+    }
+
+    if (obj) {
+        *this = object();
+        Members& m = PM(p_);
+        m.reserve(items.size());
+
+        for (const Value& v : items) {
+            const std::string& k = v.array_items()[0].str();
+            Value* old = find_mut(k);
+
+            if (old) {
+                *old = v.array_items()[1];        // a repeated key: the last one wins (as in a JSON object)
+            } else {
+                m.push_back(std::make_pair(k, v.array_items()[1]));
+            }
+        }
+    } else {
+        *this = array(std::vector<Value>(items.begin(), items.end()));
+    }
+}
+
+Value Value::array(std::initializer_list<Value> items) {
+    return array(std::vector<Value>(items.begin(), items.end()));
+}
+
+Value Value::object(std::initializer_list<Value> pairs) {
+    Value v = object();
+
+    for (const Value& p : pairs) {
+        if (!is_pair_item(p)) {
+            throw type_error("object(): each item must be a [key, value] pair with a string key");
+        }
+
+        v[p.array_items()[0].str()] = p.array_items()[1];
+    }
+
+    return v;
+}
+
+const char* Value::type_name() const {
+    switch (kind_) {
+        case Null:
+            return "null";
+        case Bool:
+            return "boolean";
+        case Number:
+            return "number";
+        case String:
+            return "string";
+        case Array:
+            return "array";
+        case Object:
+            return "object";
+        case ND:
+            return "ndarray";
+        case Ext:
+            return "extension";
+        case BigNum:
+            return "bignum";
+    }
+
+    return "unknown";
+}
+
+const Value& Value::operator[](const std::string& key) const {
+    return at(key);
+}
+
+Value& Value::operator[](std::size_t i) {
+    if (kind_ == Null) {
+        *this = array();
+    }
+
+    if (kind_ == ND) {
+        throw type_error("an N-D array has no items to index: use nd<T>() for its elements");
+    }
+
+    std::vector<Value>& a = array_items_mut();
+
+    if (i >= a.size()) {
+        a.resize(i + 1);
+    }
+
+    return a[i];
+}
+
+const Value& Value::operator[](std::size_t i) const {
+    return at(i);
+}
+
+Value& Value::at(const std::string& key) {
+    need(Object, "an object");
+    Value* v = find_mut(key);
+
+    if (!v) {
+        throw out_of_range("no member \"" + key + "\"");
+    }
+
+    return *v;
+}
+
+const Value& Value::at(const std::string& key) const {
+    need(Object, "an object");
+    const Value* v = find(key);
+
+    if (!v) {
+        throw out_of_range("no member \"" + key + "\"");
+    }
+
+    return *v;
+}
+
+Value& Value::at(std::size_t i) {
+    if (kind_ == ND) {
+        throw type_error("an N-D array has no items to index: use nd<T>() for its elements");
+    }
+
+    std::vector<Value>& a = array_items_mut();
+
+    if (i >= a.size()) {
+        throw out_of_range("item " + std::to_string(static_cast<unsigned long long>(i)) + " of " +
+                           std::to_string(static_cast<unsigned long long>(a.size())));
+    }
+
+    return a[i];
+}
+
+const Value& Value::at(std::size_t i) const {
+    if (kind_ == ND) {
+        throw type_error("an N-D array has no items to index: use nd<T>() for its elements");
+    }
+
+    const std::vector<Value>& a = array_items();
+
+    if (i >= a.size()) {
+        throw out_of_range("item " + std::to_string(static_cast<unsigned long long>(i)) + " of " +
+                           std::to_string(static_cast<unsigned long long>(a.size())));
+    }
+
+    return a[i];
+}
+
+bool Value::contains(const std::string& key) const {
+    return find(key) != nullptr;
+}
+
+std::string Value::value(const std::string& key, const char* def) const {
+    const Value* v = find(key);
+    return v ? v->str() : std::string(def);
+}
+
+std::size_t Value::erase(const std::string& key) {
+    need(Object, "an object");
+    Members& m = members_mut();
+
+    for (std::size_t k = 0; k < m.size(); ++k) {
+        if (m[k].first == key) {
+            m.erase(m.begin() + static_cast<std::ptrdiff_t>(k));
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+void Value::erase(std::size_t i) {
+    std::vector<Value>& a = array_items_mut();
+
+    if (i >= a.size()) {
+        throw out_of_range("item " + std::to_string(static_cast<unsigned long long>(i)) + " of " +
+                           std::to_string(static_cast<unsigned long long>(a.size())));
+    }
+
+    a.erase(a.begin() + static_cast<std::ptrdiff_t>(i));
+}
+
+bool Value::empty() const {
+    switch (kind_) {
+        case Null:
+            return true;
+        case Array:
+        case Object:
+        case ND:
+            return size() == 0;
+        default:
+            return false;
+    }
+}
+
+void Value::clear() {
+    switch (kind_) {
+        case Bool:
+            u_.u = 0;
+            break;
+        case Number:
+            u_.u = 0;                       // 0 in every type (integers and +0.0)
+            break;
+        case String:
+        case BigNum:
+            str_mut().clear();
+            break;
+        case Array:
+            *this = array();
+            break;
+        case Object:
+            *this = object();
+            break;
+        case ND:
+            *this = Value(NDArray::make(nd().dtype, std::vector<std::uint64_t>(1, 0), nd().order, nd().complex));
+            break;
+        case Ext:
+            *this = extension(ext().type, std::vector<std::uint8_t>());
+            break;
+        default:
+            break;
+    }
+}
+
+Value::iterator Value::begin() {
+    if (kind_ == Object) {
+        return iterator(members_mut().begin());
+    }
+
+    if (kind_ == Null) {
+        return iterator();
+    }
+
+    std::vector<Value>& a = array_items_mut();
+    return iterator(a.begin(), a.begin());
+}
+
+Value::iterator Value::end() {
+    if (kind_ == Object) {
+        return iterator(members_mut().end());
+    }
+
+    if (kind_ == Null) {
+        return iterator();
+    }
+
+    std::vector<Value>& a = array_items_mut();
+    return iterator(a.end(), a.begin());
+}
+
+Value::const_iterator Value::begin() const {
+    if (kind_ == Object) {
+        return const_iterator(members().begin());
+    }
+
+    if (kind_ == Null) {
+        return const_iterator();
+    }
+
+    const std::vector<Value>& a = array_items();
+    return const_iterator(a.begin(), a.begin());
+}
+
+Value::const_iterator Value::end() const {
+    if (kind_ == Object) {
+        return const_iterator(members().end());
+    }
+
+    if (kind_ == Null) {
+        return const_iterator();
+    }
+
+    const std::vector<Value>& a = array_items();
+    return const_iterator(a.end(), a.begin());
+}
+
+Value::const_iterator Value::cbegin() const {
+    return begin();
+}
+
+Value::const_iterator Value::cend() const {
+    return end();
+}
+
+value_items<false> Value::items() {
+    iterator b = begin();
+    return value_items<false>(b, end());
+}
+
+value_items<true> Value::items() const {
+    return value_items<true>(begin(), end());
+}
+
+namespace detail {
+
+void kind_error(const char* want, const Value& j) {
+    throw type_error(std::string("cannot convert ") + (j.is_null() ? "null" : j.type_name()) + " to " + want);
+}
+
+} // namespace detail
+
+void from_jdata(const Value& j, bool& b) {
+    if (!j.is_bool()) {
+        detail::kind_error("a boolean", j);
+    }
+
+    b = j.as_bool();
+}
+
+void from_jdata(const Value& j, std::string& s) {
+    if (!j.is_string() && j.kind() != Value::BigNum) {
+        detail::kind_error("a string", j);
+    }
+
+    s = j.str();
+}
+
+void from_jdata(const Value& j, Value& v) {
+    v = j;
+}
+
+void from_jdata(const Value& j, NDArray& a) {
+    a = j.nd();
+}
+
+bool value_equals_double(const Value& v, double d) {
+    return v.is_number() && v.as_double() == d;
+}
+
+bool value_equals_int(const Value& v, std::int64_t i) {
+    if (!v.is_number()) {
+        return false;
+    }
+
+    if (v.is_integer()) {
+        return v.is_unsigned() ? (i >= 0 && v.as_uint64() == static_cast<std::uint64_t>(i)) : v.as_int64() == i;
+    }
+
+    return v.as_double() == static_cast<double>(i);
+}
+
+bool value_equals_uint(const Value& v, std::uint64_t u) {
+    if (!v.is_number()) {
+        return false;
+    }
+
+    if (v.is_integer()) {
+        return v.is_unsigned() ? v.as_uint64() == u : (v.as_int64() >= 0 && static_cast<std::uint64_t>(v.as_int64()) == u);
+    }
+
+    return v.as_double() == static_cast<double>(u);
+}
+
+bool operator==(const Value& v, bool b) {
+    return v.is_bool() && v.as_bool() == b;
+}
+
+bool operator==(const Value& v, const char* s) {
+    return v.is_string() && v.str() == s;
+}
+
+bool operator==(const Value& v, const std::string& s) {
+    return v.is_string() && v.str() == s;
 }
 
 void Value::detach() {
@@ -639,10 +1017,18 @@ std::vector<Value>& Value::array_items_mut() {
 }
 
 void Value::push_back(const Value& v) {
+    if (kind_ == Null) {
+        *this = array();                    // as nlohmann/json: a null value becomes a list
+    }
+
     array_items_mut().push_back(v);
 }
 
 void Value::push_back(Value&& v) {
+    if (kind_ == Null) {
+        *this = array();
+    }
+
     array_items_mut().push_back(std::move(v));
 }
 

@@ -22,6 +22,7 @@
 #include "jdi/bjdata.hpp"
 #include "jdi/builder.hpp"
 #include "jdi/codec.hpp"
+#include "jdi/convert.hpp"
 #include "jdi/jdata.hpp"
 #include "jdi/json.hpp"
 #include "jdi/mmap.hpp"
@@ -181,3 +182,40 @@ std::pair<std::uint64_t, std::uint64_t> repack(const std::string& path, const st
 double moved_fraction(const std::string& path);
 
 } // namespace jdi
+
+/**
+ * @brief The nlohmann/json-style interface: neurojson::jdata, a JSON/BJData value (jdi's Value),
+ *        with the factories and views of N-D arrays, the errors, the options and the _jdata literal
+ *
+ * \code
+ *   #include "jdi/jdi.hpp"
+ *   using neurojson::jdata;
+ *   using namespace neurojson::literals;
+ *
+ *   jdata j = {{"name", "scan"}, {"img", neurojson::ndarray<float>({64, 64, 64})}};
+ *   jdata k = R"({"a": 1})"_jdata;
+ * \endcode
+ *
+ * User types are converted by to_jdata(jdata&, const T&) and from_jdata(const jdata&, T&) in their
+ * own namespace, or with JDI_DEFINE_TYPE (convert.hpp)
+ */
+namespace neurojson {
+
+typedef jdi::Value jdata;
+using jdi::ndview;
+using jdi::ndarray;
+using jdi::wrap;
+using jdi::Error;
+using jdi::type_error;
+using jdi::out_of_range;
+using jdi::LoadOptions;
+using jdi::SaveOptions;
+using jdi::Order;
+using jdi::DType;
+using jdi::NDArray;
+
+inline namespace literals {
+using jdi::literals::operator"" _jdata;
+} // namespace literals
+
+} // namespace neurojson

@@ -17,15 +17,26 @@
  *
  * Copies of a Value share their payload; the mutating accessors copy it first when it is shared
  * (copy on write), so values behave as independent copies.
+ *
+ * Its nlohmann/json-style interface is used as neurojson::jdata (jdi.hpp): values built from
+ * initializer lists, numbers, strings and containers, indexed with [] and at(), converted with
+ * get<T>() (and implicitly, unless JDI_NO_IMPLICIT_CONVERSIONS is defined), iterated, and
+ * parsed and written with parse() / dump() / from_bjdata() / to_bjdata(). The conversions of
+ * standard containers and user types, and the typed views of N-D arrays, are in convert.hpp.
  */
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <iosfwd>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,6 +55,18 @@ public:
 
 private:
     std::size_t pos_;
+};
+
+/** @brief A value of the wrong kind or type for an operation (get<int>() of a string, ...) */
+class type_error : public Error {
+public:
+    explicit type_error(const std::string& what) : Error(what) {}
+};
+
+/** @brief A member or item that is not there (at()), or a number out of the range of a type */
+class out_of_range : public Error {
+public:
+    explicit out_of_range(const std::string& what) : Error(what) {}
 };
 
 /** @brief Element types: the BJData numeric markers plus logical, char and byte */
@@ -153,6 +176,101 @@ struct NDArray {
 
 class Value;
 
+struct LoadOptions;
+struct SaveOptions;
+
+template <bool Const>
+class value_iterator;
+template <bool Const>
+class value_items;
+template <typename T>
+class ndview;
+
+/** @brief How a type becomes a value and back: to_jdata(Value&, const T&) and from_jdata(const
+ *  Value&, T&), found by argument-dependent lookup (define them in the type's namespace, or with
+ *  JDI_DEFINE_TYPE); specialize this for types whose namespace cannot be extended */
+template <typename T, typename Enable = void>
+struct serializer;
+
+namespace detail {
+
+/** @brief The element type of a C++ arithmetic type (bool excluded) */
+template <typename T, typename Enable = void>
+struct dtype_of;
+template <typename T>
+struct dtype_of<T, typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value>::type> {
+    static const DType value = sizeof(T) == 1 ? (std::is_signed<T>::value ? DType::Int8 : DType::UInt8)
+                               : sizeof(T) == 2 ? (std::is_signed<T>::value ? DType::Int16 : DType::UInt16)
+                               : sizeof(T) == 4 ? (std::is_signed<T>::value ? DType::Int32 : DType::UInt32)
+                               : (std::is_signed<T>::value ? DType::Int64 : DType::UInt64);
+};
+template <typename T>
+struct dtype_of<T, typename std::enable_if<std::is_floating_point<T>::value>::type> {
+    static const DType value = sizeof(T) == 4 ? DType::Single : DType::Double;
+};
+
+/** @brief An arithmetic type other than bool: a number */
+template <typename T>
+struct is_number : std::integral_constant<bool, std::is_arithmetic<T>::value && !std::is_same<T, bool>::value> {};
+
+} // namespace detail
+
+/** @brief The conversions of numbers, booleans, strings and values (declared before the traits
+ *  below, so that they see them wherever they are first used; containers: convert.hpp) */
+void from_jdata(const Value& j, bool& b);
+void from_jdata(const Value& j, std::string& s);
+void from_jdata(const Value& j, Value& v);
+void from_jdata(const Value& j, NDArray& a);
+template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
+void from_jdata(const Value& j, T& x);
+
+namespace detail {
+
+template <bool B, typename T, typename F>
+struct lazy_and : std::false_type {};
+template <typename T, typename F>
+struct lazy_and<true, T, F> : std::integral_constant<bool, T::value> {};
+
+/** @brief Types the Value constructors take themselves (not through to_jdata) */
+template <typename T>
+struct is_native : std::integral_constant<bool, std::is_same<T, Value>::value || std::is_arithmetic<T>::value ||
+                                                    std::is_same<T, std::string>::value || std::is_same<T, std::nullptr_t>::value ||
+                                                    std::is_pointer<T>::value || std::is_array<T>::value> {};
+
+/** @brief A to_jdata(Value&, const T&) that argument-dependent lookup finds */
+template <typename T>
+struct has_to_jdata {
+    template <typename U>
+    static auto test(int) -> decltype(to_jdata(std::declval<Value&>(), std::declval<const U&>()), std::true_type());
+    template <typename>
+    static std::false_type test(...);
+    static const bool value = decltype(test<T>(0))::value;
+};
+
+/** @brief A from_jdata(const Value&, T&) that argument-dependent lookup finds */
+template <typename T>
+struct has_from_jdata {
+    template <typename U>
+    static auto test(int) -> decltype(from_jdata(std::declval<const Value&>(), std::declval<U&>()), std::true_type());
+    template <typename>
+    static std::false_type test(...);
+    static const bool value = decltype(test<T>(0))::value;
+};
+
+/** @brief T is built with to_jdata (a container, a user type) */
+template <typename T>
+struct is_convertible_in : lazy_and<!is_native<T>::value && !std::is_same<T, NDArray>::value, has_to_jdata<T>, void> {};
+
+/** @brief T may be the target of an implicit conversion (nlohmann/json's rules: not a pointer, not
+ *  the value itself, not an initializer list) */
+template <typename T>
+struct is_implicit_target
+    : lazy_and<!std::is_pointer<T>::value && !std::is_same<T, Value>::value && !std::is_same<T, std::nullptr_t>::value &&
+                   !std::is_same<T, std::initializer_list<char> >::value && !std::is_reference<T>::value,
+               has_from_jdata<T>, void> {};
+
+} // namespace detail
+
 /** @brief An object's members in insertion order */
 typedef std::vector<std::pair<std::string, Value> > Members;
 
@@ -172,11 +290,29 @@ public:
     Value(bool b) : kind_(Bool), dtype_(DType::Bool) {
         u_.u = b ? 1 : 0;
     }
-    Value(double d) : kind_(Number), dtype_(DType::Double) {
-        u_.d = d;
+    /** @brief A number of the C++ type's element type (int: int32, float: single, ...) */
+    template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
+    Value(T x) : kind_(Number), dtype_(detail::dtype_of<T>::value) {
+        if (std::is_floating_point<T>::value) {
+            u_.d = static_cast<double>(x);
+        } else if (std::is_signed<T>::value) {
+            u_.i = static_cast<std::int64_t>(x);
+        } else {
+            u_.u = static_cast<std::uint64_t>(x);
+        }
     }
-    Value(int i) : kind_(Number), dtype_(DType::Int32) {
-        u_.i = i;
+    Value(std::nullptr_t) : Value() {}
+    /**
+     * @brief A list, or an object when every item is a two-item list whose first item is a string
+     *        (nlohmann/json's rule): jdata j = {{"a", 1}, {"b", {1, 2}}} is {"a":1,"b":[1,2]};
+     *        array({...}) and object({...}) say which
+     */
+    Value(std::initializer_list<Value> items);
+    /** @brief A container or a user type, through to_jdata (convert.hpp) */
+    template <typename T, typename D = typename std::decay<T>::type,
+              typename std::enable_if<detail::is_convertible_in<D>::value, int>::type = 0>
+    Value(T&& v) : Value() {
+        serializer<D>::to(*this, std::forward<T>(v));
     }
     Value(const char* s);
     Value(const std::string& s);
@@ -190,6 +326,17 @@ public:
     static Value uinteger(std::uint64_t u, DType t = DType::UInt64);
     static Value array();
     static Value array(std::vector<Value>&& items);
+    /** @brief A list of these items, also when they look like the members of an object */
+    static Value array(std::initializer_list<Value> items);
+    /** @brief A list of the items of a container, each a value of its own (not a typed array) */
+    template <typename C>
+    static Value list(const C& c) {
+        Value a = array();
+        for (typename C::const_iterator it = c.begin(); it != c.end(); ++it) {
+            a.push_back(Value(*it));
+        }
+        return a;
+    }
 
     /** @brief Mark a list as records (from a struct array): writers may then store it as a
      *  structure-of-arrays even when they otherwise would not (WriteOptions::soa_records_only) */
@@ -209,6 +356,8 @@ public:
     }
     static Value object();
     static Value object(Members&& m);
+    /** @brief An object of these [key, value] pairs (type_error when an item is not one) */
+    static Value object(std::initializer_list<Value> pairs);
     static Value extension(std::uint64_t type, std::vector<std::uint8_t>&& bytes);
     static Value bignum(const std::string& text);
 
@@ -236,6 +385,30 @@ public:
     bool is_ndarray() const {
         return kind_ == ND;
     }
+    bool is_boolean() const {
+        return kind_ == Bool;
+    }
+    /** @brief A number of an integer type */
+    bool is_integer() const {
+        return kind_ == Number && dtype_is_integer(dtype_);
+    }
+    bool is_unsigned() const {
+        return kind_ == Number && dtype_is_integer(dtype_) && !dtype_is_signed(dtype_);
+    }
+    /** @brief A number of a floating-point type */
+    bool is_float() const {
+        return kind_ == Number && dtype_is_float(dtype_);
+    }
+    /** @brief null, a boolean, a number or a string */
+    bool is_primitive() const {
+        return kind_ == Null || kind_ == Bool || kind_ == Number || kind_ == String || kind_ == BigNum;
+    }
+    /** @brief An array, an object or an N-D array */
+    bool is_structured() const {
+        return kind_ == Array || kind_ == Object || kind_ == ND;
+    }
+    /** @brief "null", "boolean", "number", "string", "array", "object", "ndarray", "extension", "bignum" */
+    const char* type_name() const;
 
     /** @brief A number's element type (Bool for booleans) */
     DType dtype() const {
@@ -267,11 +440,108 @@ public:
     Value* find_mut(const std::string& key);
     /** @brief A member, added (null) when absent; makes a null value an object */
     Value& operator[](const std::string& key);
+    /** @brief A member (out_of_range when absent) */
+    const Value& operator[](const std::string& key) const;
+    /** @brief j["key"]: an exact match for string literals, which would otherwise be ambiguous with
+     *  the built-in "key"[n] once a value converts to integers (as in nlohmann/json) */
+    template <typename T>
+    Value& operator[](T* key) {
+        return (*this)[std::string(key)];
+    }
+    template <typename T>
+    const Value& operator[](T* key) const {
+        return (*this)[std::string(key)];
+    }
+    /** @brief An item; a null value becomes an array, and an array grows (with nulls) to reach i */
+    Value& operator[](std::size_t i);
+    /** @brief An item (out_of_range past the end) */
+    const Value& operator[](std::size_t i) const;
+    /** @brief A member or an item, out_of_range when it is not there (type_error for other kinds) */
+    Value& at(const std::string& key);
+    const Value& at(const std::string& key) const;
+    Value& at(std::size_t i);
+    const Value& at(std::size_t i) const;
+    /** @brief Whether an object has the member */
+    bool contains(const std::string& key) const;
+    /** @brief A member converted to T, or def when absent */
+    template <typename T>
+    T value(const std::string& key, const T& def) const;
+    std::string value(const std::string& key, const char* def) const;
+    /** @brief Remove a member (returns how many were removed: 0 or 1), or an item */
+    std::size_t erase(const std::string& key);
+    void erase(std::size_t i);
     /** @brief Add a member without looking for an existing one (for parsers) */
     void append(const std::string& key, Value&& v);
 
     /** @brief Number of items (array), members (object), elements (ndarray); 1 for scalars, 0 for null */
     std::size_t size() const;
+    /** @brief No items, members or elements (true for null, false for other scalars) */
+    bool empty() const;
+    /** @brief An empty value of the same kind (0, false, "", [], {}; null stays null) */
+    void clear();
+
+    /** @brief The value as T: a number, bool, string, container or user type (convert.hpp);
+     *  type_error when it does not have that kind, out_of_range when a number does not fit */
+    template <typename T>
+    T get() const;
+    template <typename T>
+    void get_to(T& v) const;
+#ifndef JDI_NO_IMPLICIT_CONVERSIONS
+    /** @brief int n = j["n"]; std::vector<double> v = j["v"]; ... (as get<T>()) */
+    template <typename T, typename std::enable_if<detail::is_implicit_target<T>::value, int>::type = 0>
+    operator T() const {
+        return get<T>();
+    }
+#endif
+
+    /** @brief The items of an array, or the member values of an object (type_error for other kinds,
+     *  nothing for null); iterator::key() gives a member's name */
+    typedef value_iterator<false> iterator;
+    typedef value_iterator<true> const_iterator;
+    iterator begin();
+    iterator end();
+    const_iterator begin() const;
+    const_iterator end() const;
+    const_iterator cbegin() const;
+    const_iterator cend() const;
+    /** @brief for (auto& el : j.items()) { el.key(); el.value(); } (an item's key is its index) */
+    value_items<false> items();
+    value_items<true> items() const;
+
+    /** @brief A typed view of an N-D array (convert.hpp): T is the element type exactly
+     *  (std::complex<float/double> for complex arrays); type_error otherwise. The non-const view
+     *  copies the array first when it is shared */
+    template <typename T>
+    ndview<T> nd();
+    template <typename T>
+    ndview<const T> nd() const;
+
+    /** @brief The value at a JSON-Mmap path ("$.a.b[2]", "$['a.b']") or a JSON Pointer ("/a/b/2");
+     *  out_of_range when there is none */
+    const Value& at_path(const std::string& path) const;
+    Value& at_path(const std::string& path);
+    const Value& at_pointer(const std::string& pointer) const;
+    Value& at_pointer(const std::string& pointer);
+
+    /** @brief JSON text: indent < 0 compact (nlohmann's default), else that many spaces per level.
+     *  Real N-D arrays of 1 or 2 dimensions are written as plain lists unless annotate is set
+     *  (then every N-D array is a JData annotation, which keeps its element type) */
+    std::string dump(int indent = -1, bool annotate = false) const;
+    /** @brief JSON text (any format with options.format) to a value, JData decoded */
+    static Value parse(const std::string& text);
+    static Value parse(const std::string& text, const LoadOptions& o);
+    static Value from_bjdata(const std::vector<std::uint8_t>& bytes);
+    static Value from_msgpack(const std::vector<std::uint8_t>& bytes);
+    static Value from_ubjson(const std::vector<std::uint8_t>& bytes);
+    static std::vector<std::uint8_t> to_bjdata(const Value& v);
+    static std::vector<std::uint8_t> to_bjdata(const Value& v, const SaveOptions& o);
+    static std::vector<std::uint8_t> to_msgpack(const Value& v);
+    static std::vector<std::uint8_t> to_ubjson(const Value& v);
+    /** @brief jdi::load and jdi::save (format from the file name) */
+    static Value load(const std::string& path);
+    static Value load(const std::string& path, const LoadOptions& o);
+    void save(const std::string& path) const;
+    void save(const std::string& path, const SaveOptions& o) const;
 
     const NDArray& nd() const;
     NDArray& nd_mut();
@@ -296,5 +566,220 @@ private:
     void detach();
     void need(Kind k, const char* what) const;
 };
+
+namespace detail {
+
+[[noreturn]] void kind_error(const char* want, const Value& j);
+
+/** @brief A number in the range of T (out_of_range otherwise) */
+template <typename T>
+typename std::enable_if<std::is_integral<T>::value>::type number_to(const Value& j, T& x) {
+    typedef std::numeric_limits<T> L;
+    if (j.is_integer()) {
+        if (j.is_unsigned()) {
+            const std::uint64_t u = j.as_uint64();
+            if (u > static_cast<std::uint64_t>(L::max())) {
+                throw out_of_range("the number " + std::to_string(static_cast<unsigned long long>(u)) + " does not fit");
+            }
+            x = static_cast<T>(u);
+        } else {
+            const std::int64_t i = j.as_int64();
+            if ((i < 0 && !L::is_signed) || (L::is_signed && i < static_cast<std::int64_t>(L::min())) ||
+                    (i > 0 && static_cast<std::uint64_t>(i) > static_cast<std::uint64_t>(L::max()))) {
+                throw out_of_range("the number " + std::to_string(static_cast<long long>(i)) + " does not fit");
+            }
+            x = static_cast<T>(i);
+        }
+        return;
+    }
+    const double d = j.as_double();
+    if (!(d > static_cast<double>(L::min()) - 1.0 && d < static_cast<double>(L::max()) + 1.0)) {
+        throw out_of_range("the number does not fit");
+    }
+    x = static_cast<T>(d);                  // truncated, as nlohmann/json does
+}
+template <typename T>
+typename std::enable_if<std::is_floating_point<T>::value>::type number_to(const Value& j, T& x) {
+    x = static_cast<T>(j.as_double());
+}
+
+} // namespace detail
+
+template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type>
+void from_jdata(const Value& j, T& x) {
+    if (j.is_bool()) {
+        x = static_cast<T>(j.as_bool() ? 1 : 0);
+    } else if (j.is_number()) {
+        detail::number_to(j, x);
+    } else {
+        detail::kind_error("a number", j);
+    }
+}
+
+/** @brief An iterator over the items of an array or the members of an object */
+template <bool Const>
+class value_iterator {
+    typedef typename std::conditional<Const, const Value, Value>::type V;
+    typedef typename std::conditional<Const, std::vector<Value>::const_iterator, std::vector<Value>::iterator>::type AI;
+    typedef typename std::conditional<Const, Members::const_iterator, Members::iterator>::type MI;
+
+public:
+    typedef std::bidirectional_iterator_tag iterator_category;
+    typedef Value value_type;
+    typedef std::ptrdiff_t difference_type;
+    typedef V* pointer;
+    typedef V& reference;
+
+    value_iterator() : obj_(false) {}
+    value_iterator(AI a, AI base) : obj_(false), a_(a), base_(base) {}
+    explicit value_iterator(MI m) : obj_(true), m_(m), base_() {}
+    /** @brief A const iterator from a mutable one */
+    template <bool C = Const, typename std::enable_if<C, int>::type = 0>
+    value_iterator(const value_iterator<false>& o) : obj_(o.obj_), a_(o.a_), m_(o.m_), base_(o.base_) {}
+
+    reference operator*() const {
+        return obj_ ? m_->second : *a_;
+    }
+    pointer operator->() const {
+        return &**this;
+    }
+    value_iterator& operator++() {
+        if (obj_) {
+            ++m_;
+        } else {
+            ++a_;
+        }
+        return *this;
+    }
+    value_iterator operator++(int) {
+        value_iterator t = *this;
+        ++*this;
+        return t;
+    }
+    value_iterator& operator--() {
+        if (obj_) {
+            --m_;
+        } else {
+            --a_;
+        }
+        return *this;
+    }
+    value_iterator operator--(int) {
+        value_iterator t = *this;
+        --*this;
+        return t;
+    }
+    bool operator==(const value_iterator& o) const {
+        return obj_ == o.obj_ && (obj_ ? m_ == o.m_ : a_ == o.a_);
+    }
+    bool operator!=(const value_iterator& o) const {
+        return !(*this == o);
+    }
+    /** @brief A member's name; an item's index as text (as nlohmann/json's items() gives it) */
+    std::string key() const {
+        return obj_ ? m_->first : std::to_string(static_cast<unsigned long long>(a_ - base_));
+    }
+    reference value() const {
+        return **this;
+    }
+
+private:
+    friend class value_iterator<!Const>;
+    bool obj_;
+    AI a_;
+    MI m_;
+    AI base_;
+};
+
+/** @brief The range items() gives: its iterator is its own element, with key() and value() */
+template <bool Const>
+class value_items {
+public:
+    class iterator : public value_iterator<Const> {
+    public:
+        explicit iterator(const value_iterator<Const>& i) : value_iterator<Const>(i) {}
+        iterator& operator*() {
+            return *this;
+        }
+        iterator& operator++() {
+            value_iterator<Const>::operator++();
+            return *this;
+        }
+    };
+    value_items(const value_iterator<Const>& b, const value_iterator<Const>& e) : b_(b), e_(e) {}
+    iterator begin() const {
+        return iterator(b_);
+    }
+    iterator end() const {
+        return iterator(e_);
+    }
+
+private:
+    value_iterator<Const> b_, e_;
+};
+
+/** @brief A value equals a number, a bool or a string: of that kind and value */
+bool value_equals_double(const Value& v, double d);
+bool value_equals_int(const Value& v, std::int64_t i);
+bool value_equals_uint(const Value& v, std::uint64_t u);
+
+template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
+bool operator==(const Value& v, T x) {
+    return std::is_floating_point<T>::value ? value_equals_double(v, static_cast<double>(x))
+           : std::is_signed<T>::value       ? value_equals_int(v, static_cast<std::int64_t>(x))
+                                            : value_equals_uint(v, static_cast<std::uint64_t>(x));
+}
+template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
+bool operator==(T x, const Value& v) {
+    return v == x;
+}
+template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
+bool operator!=(const Value& v, T x) {
+    return !(v == x);
+}
+template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
+bool operator!=(T x, const Value& v) {
+    return !(v == x);
+}
+bool operator==(const Value& v, bool b);
+bool operator==(const Value& v, const char* s);
+bool operator==(const Value& v, const std::string& s);
+inline bool operator==(bool b, const Value& v) {
+    return v == b;
+}
+inline bool operator==(const char* s, const Value& v) {
+    return v == s;
+}
+inline bool operator==(const std::string& s, const Value& v) {
+    return v == s;
+}
+inline bool operator!=(const Value& v, bool b) {
+    return !(v == b);
+}
+inline bool operator!=(const Value& v, const char* s) {
+    return !(v == s);
+}
+inline bool operator!=(const Value& v, const std::string& s) {
+    return !(v == s);
+}
+inline bool operator!=(bool b, const Value& v) {
+    return !(v == b);
+}
+inline bool operator!=(const char* s, const Value& v) {
+    return !(v == s);
+}
+inline bool operator!=(const std::string& s, const Value& v) {
+    return !(v == s);
+}
+
+/** @brief JSON text (std::setw(n) before the value: n spaces per level, as nlohmann/json) */
+std::ostream& operator<<(std::ostream& os, const Value& v);
+/** @brief Parse JSON from a stream (the rest of it) */
+std::istream& operator>>(std::istream& is, Value& v);
+
+inline namespace literals {
+/** @brief R"({"a": 1})"_jdata */
+Value operator"" _jdata(const char* s, std::size_t n);
+} // namespace literals
 
 } // namespace jdi

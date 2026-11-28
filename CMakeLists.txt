@@ -58,6 +58,7 @@ set(JDI_SRC
     src/builder.cpp
     src/api.cpp
     src/capi.cpp
+    src/jdata_class.cpp
 )
 
 add_library(jdi_objs OBJECT ${JDI_SRC})
