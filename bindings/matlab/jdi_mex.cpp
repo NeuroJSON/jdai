@@ -2623,7 +2623,12 @@ private:
         if (n == 1) {
             Value x = element(a);
 
-            if (singletarray_ && dtype_is_float(a.dtype)) {
+            // savebj.m wraps a single number only on its floating-point path: a whole number
+            // (without KeepType) is written as an integer, unwrapped
+            const double xv = dtype_is_float(a.dtype) ? a.get(0) : 0.0;
+            const bool whole = std::isfinite(xv) && xv == std::floor(xv);
+
+            if (singletarray_ && dtype_is_float(a.dtype) && (keeptype_ || !whole)) {
                 std::vector<Value> one(1, x);
                 return Value::array(std::move(one));
             }
