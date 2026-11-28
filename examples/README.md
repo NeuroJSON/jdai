@@ -1,5 +1,7 @@
 # jdi examples
 
+The same tasks from C++ and from Python: documents, numeric arrays, and records.
+
 ## C++: `neurojson::jdata`
 
 Small programs written with jdi's nlohmann/json-style interface. CMake builds them with the
@@ -11,7 +13,19 @@ library (`JDI_BUILD_EXAMPLES`, on by default), and `ctest` runs them with the te
 | [`cpp/arrays.cpp`](cpp/arrays.cpp) | typed N-D arrays: matrices from nested braces (`matrix`), a volume of zeros (`zeros`) filled through a view (`nd<float>()`), `std::vector` in and out; saving with zstd, byte shuffling and N-D tiles; reading back the whole file or only some members |
 | [`cpp/user_types.cpp`](cpp/user_types.cpp) | your own types: `JDI_DEFINE_TYPE`, or `to_jdata`/`from_jdata` by hand; a list of structs as records (a structure-of-arrays in BJData); standard containers |
 
-To build one by hand against an installed jdi:
+## Python: the `jdi` module
+
+The same ground in Python (numpy arrays in and out). `ctest` runs them when the module is built
+(`-DJDI_BUILD_PYTHON=ON`); by hand: `python hello_jdi.py` with the module installed
+(`pip install .`) or on `PYTHONPATH`.
+
+| example | shows |
+|---|---|
+| [`python/hello_jdi.py`](python/hello_jdi.py) | a document as plain Python objects; JSON text and BJData bytes; a `.pmat` file whose members are read alone (`keys=`, JSON-Mmap paths) and updated in place; errors |
+| [`python/arrays.py`](python/arrays.py) | numpy arrays of any type and order; zstd, byte shuffling and N-D tiles; a slice, a line and a block read without the rest (`load_region`), a block written back in place (`update_region`); zero-copy views of an uncompressed file |
+| [`python/tables.py`](python/tables.py) | a list of dicts as a structure of arrays, read back as records or columns; repeated strings as an enumeration; bytes, complex arrays, `Decimal` and BJData extensions |
+
+To build a C++ example by hand against an installed jdi:
 
 ```sh
 c++ -std=c++11 -I/path/to/jdi/include hello_jdata.cpp /path/to/libjdi.a -lpthread -o hello_jdata

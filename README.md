@@ -154,6 +154,11 @@ the mapping between Python and stored values, and the JSON-Mmap functions are de
 [bindings/python/README.md](bindings/python/README.md). `jdi.set_threads(n)` sets the number of
 threads.
 
+More complete programs are in [examples/python](examples/README.md): `hello_jdi.py` (documents,
+text, bytes and members of a file), `arrays.py` (numpy arrays, compression, tiles, regions read
+and written, zero-copy views) and `tables.py` (records as a structure of arrays, enumerations,
+other Python values).
+
 ## Using jdi in MATLAB and GNU Octave
 
 jdi gives [jsonlab](https://github.com/NeuroJSON/jsonlab) a compiled backend: the MEX file
@@ -350,7 +355,7 @@ The CMake options are
 | `JDI_BUILD_TOOLS` | `ON` | `jdiconv` |
 | `JDI_BUILD_TESTS` | `ON` | the C++ and C tests (`ctest`), and the Python tests when the module is built |
 | `JDI_BUILD_PYTHON` | `OFF` | the Python module (needs pybind11 and numpy) |
-| `JDI_BUILD_EXAMPLES` | `ON` | the C++ examples (`examples/cpp`), run by `ctest` |
+| `JDI_BUILD_EXAMPLES` | `ON` | the C++ examples (`examples/cpp`), run by `ctest` with the Python ones (`examples/python`) when the module is built |
 | `JDI_BUILD_BENCH` | `OFF` | `bench_jdi`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDI_NLOHMANN_INCLUDE=dir`) |
 
 for example
