@@ -414,7 +414,7 @@ void walk_stubs(Value& v0, const std::string& base, F lookup) {
                     }
                 }
             } else if (v.is_array()) {
-                std::vector<Value>& it = v.items_mut();
+                std::vector<Value>& it = v.array_items_mut();
 
                 for (std::size_t j = 0; j < it.size(); ++j) {
                     if (it[j].is_object() || it[j].is_array()) {
@@ -457,22 +457,22 @@ bool replacement_record(const Value& v, std::string* of = nullptr) {
 
 /** @brief Whether v is a JSON-Mmap table (a list of records, the first ["MmapVersion", ...]) */
 bool mmap_table_value(const Value& v) {
-    if (!v.is_array() || v.size() == 0 || !v.items()[0].is_array() || v.items()[0].size() != 2) {
+    if (!v.is_array() || v.size() == 0 || !v.array_items()[0].is_array() || v.array_items()[0].size() != 2) {
         return false;
     }
 
-    const Value& k = v.items()[0].items()[0];
+    const Value& k = v.array_items()[0].array_items()[0];
     return k.is_string() && k.str() == "MmapVersion";
 }
 
 } // namespace
 
 bool jdata_replace(Value& roots) {
-    if (!roots.is_array() || roots.size() < 3 || !mmap_table_value(roots.items()[0])) {
+    if (!roots.is_array() || roots.size() < 3 || !mmap_table_value(roots.array_items()[0])) {
         return false;
     }
 
-    std::vector<Value>& r = roots.items_mut();
+    std::vector<Value>& r = roots.array_items_mut();
     bool any = false;
 
     for (std::size_t k = 2; k < r.size() && !any; ++k) {
@@ -1191,7 +1191,7 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
                 out.push_back(static_cast<std::uint64_t>(x));
             }
         } else if (dv.is_array()) {
-            for (const Value& x : dv.items()) {
+            for (const Value& x : dv.array_items()) {
                 out.push_back(static_cast<std::uint64_t>(x.as_double()));
             }
         } else if (dv.is_number()) {
@@ -2039,7 +2039,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
 
             for (std::size_t k = 0; x && k < rest.size(); ++k) {
                 if (rest[k].index) {
-                    x = x->is_array() && rest[k].i < x->size() ? &x->items_mut()[static_cast<std::size_t>(rest[k].i)] : nullptr;
+                    x = x->is_array() && rest[k].i < x->size() ? &x->array_items_mut()[static_cast<std::size_t>(rest[k].i)] : nullptr;
                 } else {
                     x = x->is_object() && (k + 1 == rest.size() || x->find(rest[k].name)) ? &(*x)[rest[k].name] : nullptr;
                 }
@@ -2105,7 +2105,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
                     throw Error("update: " + key + " is not in the document of " + path);
                 }
 
-                x = &x->items_mut()[static_cast<std::size_t>(steps[k].i)];
+                x = &x->array_items_mut()[static_cast<std::size_t>(steps[k].i)];
             } else {
                 if (!x->is_object() || (!last && !x->find(steps[k].name))) {
                     throw Error("update: " + key + " is not in the document of " + path);

@@ -30,7 +30,7 @@ void ValueBuilder::put(Value&& v) {
     Frame& f = stack_.back();
 
     if (f.v.is_array()) {
-        f.v.items_mut().push_back(std::move(v));
+        f.v.array_items_mut().push_back(std::move(v));
     } else {
         f.v.append(f.key, std::move(v));
     }
@@ -69,7 +69,7 @@ void ValueBuilder::begin_array(std::size_t hint) {
     f.v = Value::array();
 
     if (hint) {
-        f.v.items_mut().reserve(std::min<std::size_t>(hint, std::size_t(1) << 20));
+        f.v.array_items_mut().reserve(std::min<std::size_t>(hint, std::size_t(1) << 20));
     }
 
     stack_.push_back(std::move(f));
@@ -145,7 +145,7 @@ void emit(const Value& v, Builder& b) {
             return;
 
         case Value::Array: {
-            const std::vector<Value>& items = v.items();
+            const std::vector<Value>& items = v.array_items();
             b.begin_array(items.size());
 
             for (std::size_t k = 0; k < items.size(); ++k) {

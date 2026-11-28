@@ -43,7 +43,7 @@ bool loose(const Value& a, const Value& b) {
         }
 
         for (std::size_t k = 0; k < other.size(); ++k) {
-            if (!other.items()[k].is_number() || other.items()[k].as_double() != nd.nd().get(k)) {
+            if (!other.array_items()[k].is_number() || other.array_items()[k].as_double() != nd.nd().get(k)) {
                 return false;
             }
         }
@@ -61,7 +61,7 @@ bool loose(const Value& a, const Value& b) {
         }
 
         for (std::size_t k = 0; k < a.size(); ++k) {
-            if (!loose(a.items()[k], b.items()[k])) {
+            if (!loose(a.array_items()[k], b.array_items()[k])) {
                 return false;
             }
         }
@@ -117,7 +117,7 @@ TEST(integers) {
     CHECK(parse_json("18446744073709551616", o).kind() == Value::BigNum);
     CHECK(parse_json("18446744073709551616", o).str() == "18446744073709551616");
     CHECK(parse_json("-9223372036854775809", o).kind() == Value::BigNum);
-    CHECK(parse_json("[1, 2.5, {\"a\": 3}]", o).items()[2].find("a")->dtype() == DType::Int64);
+    CHECK(parse_json("[1, 2.5, {\"a\": 3}]", o).array_items()[2].find("a")->dtype() == DType::Int64);
     CHECK(parse_json("7").dtype() == DType::Double);                     // off by default
     JsonWriteOptions w;
     w.float_point = true;
@@ -136,7 +136,7 @@ TEST(numbers) {
     CHECK(parse_json("9007199254740992").dtype() == DType::Double);
     CHECK(parse_json("1e400").as_double() == std::numeric_limits<double>::infinity());
     CHECK(parse_json("4.9406564584124654e-324").as_double() > 0);
-    CHECK(parse_json("[NaN, Infinity, -Infinity]").items()[0].as_double() != parse_json("NaN").as_double());
+    CHECK(parse_json("[NaN, Infinity, -Infinity]").array_items()[0].as_double() != parse_json("NaN").as_double());
     CHECK(parse_json("-Infinity").as_double() < 0);
 
     const char* const bad[] = {"01", "1.", ".5", "-", "1e", "+1", "0x10", "1.5.2", "--1"};
@@ -306,7 +306,7 @@ TEST(printing_matches_printf) {
 TEST(structure) {
     const Value v = parse_json(" {\"a\" : [1, 2, {\"b\": null}], \"c\": true, \"d\": \"x\", \"e\": {}, \"f\": []} ");
     CHECK(v.is_object() && v.size() == 5 && v.members()[3].first == "e");
-    CHECK(v.find("a")->items()[2].find("b")->is_null());
+    CHECK(v.find("a")->array_items()[2].find("b")->is_null());
     CHECK(dump_json(v) == "{\"a\":[1,2,{\"b\":null}],\"c\":true,\"d\":\"x\",\"e\":{},\"f\":[]}");
 
     JsonWriteOptions pretty;
@@ -317,7 +317,7 @@ TEST(structure) {
 
     // several documents, newline-delimited
     const Value docs = parse_json("{\"a\":1}\n{\"a\":2}\n");
-    CHECK(docs.is_array() && docs.size() == 2 && docs.items()[1].find("a")->as_double() == 2);
+    CHECK(docs.is_array() && docs.size() == 2 && docs.array_items()[1].find("a")->as_double() == 2);
 
     // a byte order mark
     CHECK(parse_json("\xEF\xBB\xBF[1]").size() == 1);

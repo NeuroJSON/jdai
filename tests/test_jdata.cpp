@@ -287,7 +287,7 @@ TEST(auto_chunks) {
     Value bytes = Value::array();
 
     for (std::size_t k = 0; k < zd.size(); ++k) {
-        NDArray b = zd.items()[k].nd();
+        NDArray b = zd.array_items()[k].nd();
         b.dtype = DType::Byte;
         bytes.push_back(Value(std::move(b)));
     }
@@ -337,7 +337,7 @@ TEST(other_keywords) {
     CHECK(q.is_ndarray() && q.nd().data<std::int8_t>()[0] == -3);
 
     const Value sp = jdata_decode(parse_json("[\"_NaN_\", \"_Inf_\", \"-_Inf_\", \"x\"]"));
-    CHECK(std::isnan(sp.items()[0].as_double()) && sp.items()[2].as_double() < 0 && sp.items()[3].str() == "x");
+    CHECK(std::isnan(sp.array_items()[0].as_double()) && sp.array_items()[2].as_double() < 0 && sp.array_items()[3].str() == "x");
 
     const Value bs = jdata_decode(parse_json("{\"_ByteStream_\":\"AAEC/w==\"}"));
     CHECK(bs.is_ndarray() && bs.nd().dtype == DType::Byte && bs.nd().numel() == 4 && bs.nd().bytes()[3] == 0xFF);
@@ -348,12 +348,12 @@ TEST(other_keywords) {
     const Value ch = jdata_decode(parse_json("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,3],\"_ArrayData_\":[104,233,121]}"));
     CHECK(ch.is_string() && ch.str() == "h\xc3\xa9y");
     const Value cm = jdata_decode(parse_json("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[2,2],\"_ArrayData_\":[97,98,99,100]}"));
-    CHECK(cm.is_array() && cm.items()[1].str() == "cd");
+    CHECK(cm.is_array() && cm.array_items()[1].str() == "cd");
 
     // inside a tree, and nothing else changes
     const Value tree = parse_json("{\"a\":{\"b\":[1,{\"_ArrayType_\":\"logical\",\"_ArraySize_\":[2],\"_ArrayData_\":[1,0]}]},\"c\":\"_NaN_x\"}");
     const Value dt = jdata_decode(tree);
-    const Value& lg = dt.find("a")->find("b")->items()[1];
+    const Value& lg = dt.find("a")->find("b")->array_items()[1];
     CHECK(lg.is_ndarray() && lg.nd().dtype == DType::Bool && lg.nd().bytes()[0] == 1 && lg.nd().bytes()[1] == 0);
     CHECK(dt.find("c")->str() == "_NaN_x");
     const Value untouched = parse_json("{\"a\":[1,2],\"b\":\"t\"}");
@@ -427,7 +427,7 @@ TEST(enumerations) {
 
     const Value e = jdata_encode(list);
     CHECK(e.is_object() && e.find("_EnumKey_") && e.find("_EnumValue_"));
-    CHECK(e.find("_EnumKey_")->size() == 3 && e.find("_EnumKey_")->items()[0].str() == "red");
+    CHECK(e.find("_EnumKey_")->size() == 3 && e.find("_EnumKey_")->array_items()[0].str() == "red");
     const NDArray& codes = e.find("_EnumValue_")->nd();
     CHECK(codes.dtype == DType::UInt8 && codes.numel() == 100 && codes.bytes()[0] == 1 && codes.bytes()[7] == 0);
     CHECK(jdata_decode(e) == list);                                   // nulls come back from code 0
@@ -460,7 +460,7 @@ TEST(enumerations) {
 
     CHECK(jdata_encode(few).is_array());
     Value mixed(list);
-    mixed.items_mut()[3] = Value(1);
+    mixed.array_items_mut()[3] = Value(1);
     CHECK(jdata_encode(mixed).is_array());
     EncodeOptions off;
     off.enums = false;
@@ -480,7 +480,7 @@ TEST(enumerations) {
     const Value spec = parse_json("{\"g\": {\"x0x5F_EnumKey_\": [\"M\",\"F\"], \"x0x5F_EnumOrdered_\": true, "
                                   "\"x0x5F_EnumValue_\": [1,1,2,0,2]}}");
     const Value g = *jdata_decode(spec).find("g");
-    CHECK(g.is_array() && g.size() == 5 && g.items()[2].str() == "F" && g.items()[3].is_null());
+    CHECK(g.is_array() && g.size() == 5 && g.array_items()[2].str() == "F" && g.array_items()[3].is_null());
     NDArray c2 = NDArray::make(DType::UInt8, {2, 3});
 
     for (int k = 0; k < 6; ++k) {
@@ -491,11 +491,11 @@ TEST(enumerations) {
     nd["_EnumKey_"] = parse_json("[\"a\",\"b\"]");
     nd["_EnumValue_"] = Value(c2);
     const Value d2 = jdata_decode(nd);
-    CHECK(d2.is_array() && d2.size() == 2 && d2.items()[1].size() == 3 && d2.items()[1].items()[0].str() == "b");
+    CHECK(d2.is_array() && d2.size() == 2 && d2.array_items()[1].size() == 3 && d2.array_items()[1].array_items()[0].str() == "b");
 
     // numbers as keys, a bad code
     const Value nums = jdata_decode(parse_json("{\"_EnumKey_\": [10, 20], \"_EnumValue_\": [2, 1]}"));
-    CHECK(nums.items()[0].as_double() == 20);
+    CHECK(nums.array_items()[0].as_double() == 20);
     bool threw = false;
 
     try {

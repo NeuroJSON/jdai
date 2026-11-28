@@ -252,8 +252,9 @@ public:
     const std::string& str() const;
     std::string& str_mut();
 
-    const std::vector<Value>& items() const;
-    std::vector<Value>& items_mut();
+    /** @brief An array's items (type_error for other kinds) */
+    const std::vector<Value>& array_items() const;
+    std::vector<Value>& array_items_mut();
     void push_back(const Value& v);
     void push_back(Value&& v);
 

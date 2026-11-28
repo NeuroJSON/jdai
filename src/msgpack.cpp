@@ -451,7 +451,7 @@ struct MpWriter {
                 head(v.size(), 0x90, 15, 0xDC, 0xDD);
 
                 for (std::size_t k = 0; k < v.size(); ++k) {
-                    any(v.items()[k]);
+                    any(v.array_items()[k]);
                 }
 
                 return;

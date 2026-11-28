@@ -121,7 +121,7 @@ void print_tree(const Value& v, const std::string& name, int level, int maxlevel
         }
     } else if (v.is_array()) {
         for (std::size_t k = 0; k < v.size() && k < limit; ++k) {
-            print_tree(v.items()[k], "[" + std::to_string(k) + "]", level + 1, maxlevel);
+            print_tree(v.array_items()[k], "[" + std::to_string(k) + "]", level + 1, maxlevel);
         }
 
         if (v.size() > limit) {

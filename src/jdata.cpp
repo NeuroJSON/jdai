@@ -65,7 +65,7 @@ bool truthy(const Value* v) {
     }
 
     if (v->is_array() && v->size() == 1) {
-        return truthy(&v->items()[0]);  // [true], as jsonlab's SingletArray writes a flag
+        return truthy(&v->array_items()[0]);  // [true], as jsonlab's SingletArray writes a flag
     }
 
     return false;
@@ -93,7 +93,7 @@ void numbers(const Value& v, std::vector<double>& out) {
         }
     } else if (v.is_array()) {
         for (std::size_t k = 0; k < v.size(); ++k) {
-            numbers(v.items()[k], out);
+            numbers(v.array_items()[k], out);
         }
     } else if (v.is_string()) {
         const std::string& s = v.str();
@@ -118,7 +118,7 @@ void exact_ints(const Value& v, bool sign, std::vector<std::uint64_t>& out) {
         }
     } else if (v.is_array()) {
         for (std::size_t k = 0; k < v.size(); ++k) {
-            exact_ints(v.items()[k], sign, out);
+            exact_ints(v.array_items()[k], sign, out);
         }
     } else if (v.is_ndarray()) {
         const NDArray& a = v.nd();
@@ -444,7 +444,7 @@ struct Decoder {
             }
         } else if (v.is_array()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.items()[k], jobs);
+                collect(v.array_items()[k], jobs);
             }
         }
     }
@@ -525,12 +525,12 @@ struct Decoder {
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
 
             if (g->planes == 1 && g->contiguous(c)) {
-                tile_into(zd.items()[c], method, sh, dst + static_cast<std::size_t>(g->first(c)) * es, tb, es, dt, 1, fill);
+                tile_into(zd.array_items()[c], method, sh, dst + static_cast<std::size_t>(g->first(c)) * es, tb, es, dt, 1, fill);
                 return;
             }
 
             codec::Bytes tile(tb);
-            tile_into(zd.items()[c], method, sh, tile.data(), tb, es, dt, g->planes, fill);
+            tile_into(zd.array_items()[c], method, sh, tile.data(), tb, es, dt, g->planes, fill);
             g->scatter(c, tile.data(), dst);
         });
     }
@@ -655,7 +655,7 @@ struct Decoder {
             const std::uint64_t c = need[j];
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * planes;
             codec::Bytes tile(tb);
-            const Value el = fetch ? fetch(c) : zd->items()[static_cast<std::size_t>(c)];
+            const Value el = fetch ? fetch(c) : zd->array_items()[static_cast<std::size_t>(c)];
             tile_into(el, method, static_cast<std::size_t>(shuffle), tile.data(), tb, es, dt, planes, fill);
             g->to_region(c, tile.data(), lo, hi, buf.data());
         });
@@ -907,7 +907,7 @@ struct Decoder {
 
         if (data && data->is_ndarray() && data->nd().dims.size() == 2 && data->nd().dims[0] == nnz && data->nd().dims[1] == R && R != nnz) {
             transposed = true;
-        } else if (data && data->is_array() && data->size() == nnz && nnz != R && nnz > 0 && data->items()[0].size() == R) {
+        } else if (data && data->is_array() && data->size() == nnz && nnz != R && nnz > 0 && data->array_items()[0].size() == R) {
             transposed = true;
         }
 
@@ -1045,7 +1045,7 @@ struct Decoder {
         }
 
         if (v.is_array()) {
-            const std::vector<Value>& items = v.items();
+            const std::vector<Value>& items = v.array_items();
             std::vector<Value> out;
 
             for (std::size_t k = 0; k < items.size(); ++k) {
@@ -1125,7 +1125,7 @@ struct Decoder {
         std::vector<Value> kv;
 
         if (keys.is_array()) {
-            kv = keys.items();
+            kv = keys.array_items();
         } else if (keys.is_ndarray()) {
             const NDArray& a = keys.nd();
 
@@ -1155,7 +1155,7 @@ struct Decoder {
             }
         } else if (codes.is_array()) {
             for (std::size_t k = 0; k < codes.size(); ++k) {
-                const Value& x = codes.items()[k];
+                const Value& x = codes.array_items()[k];
 
                 if (!x.is_number() || !(x.as_double() >= 0)) {
                     bad("_EnumValue_ holds a value that is not a code");
@@ -1493,7 +1493,7 @@ struct Encoder {
             }
         } else if (v.is_array()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.items()[k], jobs);
+                collect(v.array_items()[k], jobs);
             }
         } else if (v.is_object()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
@@ -1504,7 +1504,7 @@ struct Encoder {
 
     /** @brief A list of strings (and nulls) with few distinct ones as an enumeration; false if not */
     bool enumerate(const Value& v, Value& out) const {
-        const std::vector<Value>& items = v.items();
+        const std::vector<Value>& items = v.array_items();
         const std::size_t n = items.size();
 
         if (!o.enums || n < o.enum_min || n == 0) {
@@ -1584,7 +1584,7 @@ struct Encoder {
         }
 
         if (v.is_array()) {
-            const std::vector<Value>& in = v.items();
+            const std::vector<Value>& in = v.array_items();
 
             if (o.enums && in.size() >= o.enum_min) {
                 for (std::size_t k = 0; k < in.size(); ++k) {
@@ -1637,7 +1637,7 @@ struct Encoder {
 
         // a list or object is built again only from its first changed item: else it is shared as it is
         if (v.is_array()) {
-            const std::vector<Value>& in = v.items();
+            const std::vector<Value>& in = v.array_items();
             std::vector<Value> items;
 
             bool changed = false;

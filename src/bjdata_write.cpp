@@ -1031,7 +1031,7 @@ struct Writer {
             }
 
             dims.push_back(cur->size());
-            cur = &cur->items()[0];
+            cur = &cur->array_items()[0];
         }
 
         if (!cur->is_object()) {
@@ -1056,7 +1056,7 @@ struct Writer {
         }
 
         for (std::size_t k = 0; k < v.size(); ++k) {
-            if (!collect(v.items()[k], dims, level + 1, recs)) {
+            if (!collect(v.array_items()[k], dims, level + 1, recs)) {
                 return false;
             }
         }
@@ -1221,7 +1221,7 @@ struct Writer {
      *  place, each followed by o.chunk_slack no-op slack (1/chunk_slack of its size, at least 64
      *  bytes; none when 0); then their offsets into the index */
     void chunk_list(const Value& v) {
-        const std::vector<Value>& items = v.items();
+        const std::vector<Value>& items = v.array_items();
         std::vector<std::uint64_t> off(items.size() + 1);
         put('[');
         const std::size_t start = pos() - 1;
@@ -1309,7 +1309,7 @@ struct Writer {
     }
 
     void array(const Value& v) {
-        const std::vector<Value>& items = v.items();
+        const std::vector<Value>& items = v.array_items();
         DType t;
 
         if (o.soa != WriteOptions::SoAOff && !big && items.size() > 1 && (!o.soa_records_only || v.records()) && soa(v)) {

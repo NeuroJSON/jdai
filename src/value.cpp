@@ -563,23 +563,23 @@ std::string& Value::str_mut() {
     return PS(p_);
 }
 
-const std::vector<Value>& Value::items() const {
+const std::vector<Value>& Value::array_items() const {
     need(Array, "an array");
     return PA(p_);
 }
 
-std::vector<Value>& Value::items_mut() {
+std::vector<Value>& Value::array_items_mut() {
     need(Array, "an array");
     detach();
     return PA(p_);
 }
 
 void Value::push_back(const Value& v) {
-    items_mut().push_back(v);
+    array_items_mut().push_back(v);
 }
 
 void Value::push_back(Value&& v) {
-    items_mut().push_back(std::move(v));
+    array_items_mut().push_back(std::move(v));
 }
 
 const Members& Value::members() const {

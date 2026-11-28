@@ -262,11 +262,11 @@ const char* jdi_get_string(const jdi_value* v, size_t* len) {
 
 const jdi_value* jdi_array_get(const jdi_value* v, size_t i) {
     return guard<const jdi_value*>(nullptr, [&]() {
-        if (!v || i >= (*V(v)).items().size()) {
+        if (!v || i >= (*V(v)).array_items().size()) {
             throw jdi::Error("array index out of range");
         }
 
-        return H(&(*V(v)).items()[i]);
+        return H(&(*V(v)).array_items()[i]);
     });
 }
 

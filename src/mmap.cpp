@@ -106,7 +106,7 @@ bool locator_numbers(const Value& v, std::vector<std::uint64_t>& out) {
     }
 
     for (std::size_t k = 0; k < v.size(); ++k) {
-        const Value& x = v.items()[k];
+        const Value& x = v.array_items()[k];
 
         if (!x.is_number() || !(x.as_double() >= 0)) {
             return false;
@@ -130,18 +130,18 @@ bool MmapTable::from_value(const Value& v, MmapTable& t) {
     bool table = false;
 
     for (std::size_t k = 0; k < v.size(); ++k) {
-        const Value& rec = v.items()[k];
+        const Value& rec = v.array_items()[k];
 
-        if (!rec.is_array() || rec.size() < 2 || !rec.items()[0].is_string()) {
+        if (!rec.is_array() || rec.size() < 2 || !rec.array_items()[0].is_string()) {
             return false;
         }
 
-        const std::string& name = rec.items()[0].str();
+        const std::string& name = rec.array_items()[0].str();
 
         if (!name.empty() && name[0] == '$') {
             std::vector<std::uint64_t> f;
 
-            if (!locator_numbers(rec.items()[1], f)) {
+            if (!locator_numbers(rec.array_items()[1], f)) {
                 return false;
             }
 
@@ -155,7 +155,7 @@ bool MmapTable::from_value(const Value& v, MmapTable& t) {
             t.entries.push_back(e);
             table = true;
         } else {
-            t.meta.push_back(std::make_pair(name, rec.items()[1]));
+            t.meta.push_back(std::make_pair(name, rec.array_items()[1]));
             table = table || name == "MmapVersion";
         }
     }
@@ -266,7 +266,7 @@ const Value* mmap_lookup(const Value& doc, const std::string& path) {
 
     for (std::size_t k = 0; k < steps.size() && v; ++k) {
         if (steps[k].index) {
-            v = v->is_array() && steps[k].i < v->size() ? &v->items()[static_cast<std::size_t>(steps[k].i)] : nullptr;
+            v = v->is_array() && steps[k].i < v->size() ? &v->array_items()[static_cast<std::size_t>(steps[k].i)] : nullptr;
         } else {
             v = v->find(steps[k].name);
         }

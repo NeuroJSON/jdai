@@ -137,7 +137,7 @@ TEST(load_save) {
 
                 if (!same && g && key == "records") {
                     // ids read back as the integer type of their encoding
-                    same = g->size() == 3 && g->items()[2].find("id")->as_int64() == 2 && g->items()[2].find("name")->str() == "c";
+                    same = g->size() == 3 && g->array_items()[2].find("id")->as_int64() == 2 && g->array_items()[2].find("name")->str() == "c";
                 }
 
                 if (!same && g && key == "bools" && !g->is_ndarray()) {

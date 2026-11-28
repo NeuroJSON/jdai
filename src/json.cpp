@@ -1081,7 +1081,7 @@ struct Writer {
                 return;
 
             case Value::Array: {
-                const std::vector<Value>& items = v.items();
+                const std::vector<Value>& items = v.array_items();
                 out.push_back('[');
 
                 for (std::size_t k = 0; k < items.size(); ++k) {

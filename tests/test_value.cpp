@@ -254,7 +254,7 @@ TEST(values) {
     CHECK(Value::bignum("1.000000000000000000001").str().size() == 23);
     CHECK(Value::extension(8, std::vector<std::uint8_t>(8, 0)).ext().type == 8);
     CHECK_THROWS(Value(1.0).str());
-    CHECK_THROWS(Value("a").items());
+    CHECK_THROWS(Value("a").array_items());
 }
 
 JDI_TEST_MAIN

@@ -183,7 +183,7 @@ private:
                     throw Error("nesting deeper than " + std::to_string(kMaxDepth));
                 }
 
-                const std::vector<Value>& items = v.items();
+                const std::vector<Value>& items = v.array_items();
                 PyObject* list = PyList_New(static_cast<Py_ssize_t>(items.size()));
 
                 if (!list) {
@@ -1656,7 +1656,7 @@ public:
                     ++nextenum;
                 } else if (next < given.size() && given[next] == v) {
                     if (enc.is_array()) {
-                        s_.encoded_value(enc.items()[next], path);
+                        s_.encoded_value(enc.array_items()[next], path);
                     } else {
                         s_.value(vals[next], path);
                     }

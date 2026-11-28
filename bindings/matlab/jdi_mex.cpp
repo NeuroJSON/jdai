@@ -340,7 +340,7 @@ public:
                     return json_list(v, numeric_origin);
                 }
 
-                return list(v.items(), numeric_origin);
+                return list(v.array_items(), numeric_origin);
 
             case Value::Object:
                 return object(v);
@@ -443,7 +443,7 @@ private:
                 s.depth = std::max(s.depth, level);
 
                 for (std::size_t k = 0; k < v.size(); ++k) {
-                    scan(v.items()[k], s, level + 1);
+                    scan(v.array_items()[k], s, level + 1);
                 }
 
                 break;
@@ -503,7 +503,7 @@ private:
         }
 
         for (std::size_t k = 0; k < v.size(); ++k) {
-            if (!rectangular(v.items()[k], level + 1, dims)) {
+            if (!rectangular(v.array_items()[k], level + 1, dims)) {
                 return false;
             }
         }
@@ -518,7 +518,7 @@ private:
     static void flatten(const Value& v, std::vector<double>& out) {
         if (v.is_array()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
-                flatten(v.items()[k], out);
+                flatten(v.array_items()[k], out);
             }
         } else {
             out.push_back(number_of(v));
@@ -535,7 +535,7 @@ private:
             mxArray* c = mxCreateCellMatrix(1, static_cast<mwSize>(v.size()));
 
             for (std::size_t k = 0; k < v.size(); ++k) {
-                mxSetCell(c, static_cast<mwIndex>(k), eval_cell(v.items()[k]));
+                mxSetCell(c, static_cast<mwIndex>(k), eval_cell(v.array_items()[k]));
             }
 
             return c;
@@ -670,7 +670,7 @@ private:
     /** @brief The bracket depth after each '[', ',' and ']' of a list (nestbracket2dim's count) */
     static void skeleton(const Value& v, std::vector<int>& cnt, int& level) {
         cnt.push_back(++level);
-        const std::vector<Value>& items = v.items();
+        const std::vector<Value>& items = v.array_items();
 
         for (std::size_t k = 0; k < items.size(); ++k) {
             if (k) {
@@ -716,7 +716,7 @@ private:
         std::size_t n = 0;
 
         for (std::size_t k = 0; k < v.size(); ++k) {
-            n += leaf_count(v.items()[k]);
+            n += leaf_count(v.array_items()[k]);
         }
 
         return n;
@@ -816,7 +816,7 @@ private:
      * json_list, at the list nesting depth it would see
      */
     bool block_list(const Value& v, int depth) const {
-        const std::vector<Value>& items = v.items();
+        const std::vector<Value>& items = v.array_items();
 
         if (items.empty() || !(fastarray_ >= 1 && depth >= fastarray_)) {
             return items.empty();
@@ -868,7 +868,7 @@ private:
             }
         } else if (v.is_array()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
-                n += 1 + mmap_count(v.items()[k]);
+                n += 1 + mmap_count(v.array_items()[k]);
             }
         }
 
@@ -891,7 +891,7 @@ public:
 
             for (std::size_t j = 0; j < v.size(); ++j) {
                 out.push_back(in[k++]);
-                mmap_keep(v.items()[j], depth + 1, in, k, out);
+                mmap_keep(v.array_items()[j], depth + 1, in, k, out);
             }
         }
     }
@@ -900,7 +900,7 @@ private:
 
     mxArray* json_list(const Value& v, bool& numeric_origin) {
         numeric_origin = false;
-        const std::vector<Value>& items = v.items();
+        const std::vector<Value>& items = v.array_items();
 
         if (items.empty()) {
             return mxCreateCellMatrix(0, 1);
@@ -1800,7 +1800,7 @@ private:
         }
 
         if (col.is_array()) {
-            const Value& x = col.items()[e];
+            const Value& x = col.array_items()[e];
 
             if (x.is_string()) {
                 return x.str().empty() ? byte_chars(nullptr, 0, true) : text(x.str());   // '' is 0 x 0 there
@@ -1813,7 +1813,7 @@ private:
             if (x.is_array()) {
                 // a fixed array of mixed elements: joined as loadbj concatenates them
                 bool n;
-                return list(x.items(), n);
+                return list(x.array_items(), n);
             }
 
             bool n;
@@ -2031,7 +2031,7 @@ void annotated(const Value& v, std::vector<const Value*>& out) {
         }
     } else if (v.is_array()) {
         for (std::size_t k = 0; k < v.size(); ++k) {
-            annotated(v.items()[k], out);
+            annotated(v.array_items()[k], out);
         }
     }
 }
@@ -2334,7 +2334,7 @@ void load_json(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
         Value rv = Value::array(std::vector<Value>(docs.begin(), docs.end()));
 
         if (jdata_replace(rv)) {
-            docs.assign(rv.items().begin(), rv.items().end());
+            docs.assign(rv.array_items().begin(), rv.array_items().end());
         }
     }
 
@@ -2945,7 +2945,7 @@ private:
     static bool annotated_fields(const Value& v) {
         if (v.is_array()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
-                if (annotated_fields(v.items()[k])) {
+                if (annotated_fields(v.array_items()[k])) {
                     return true;
                 }
             }

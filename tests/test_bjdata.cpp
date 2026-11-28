@@ -156,11 +156,11 @@ TEST(spec_examples) {
     const unsigned char misc[] = {'[', 'N', 'T', 'N', 'Z', '[', '$', 'C', '#', 'U', 3, 'a', 'b', 'c', 'E', 'U', 10, 'U', 2, 0xAB, 0xCD, 'H', 'U', 3, '1', '.', '5', 'B', 7, ']'};
     const Value m = parse(B(reinterpret_cast<const char*>(misc), sizeof(misc)));
     CHECK(m.is_array() && m.size() == 6);
-    CHECK(m.items()[0] == Value(true) && m.items()[1].is_null());
-    CHECK(m.items()[2] == Value("abc"));
-    CHECK(m.items()[3].kind() == Value::Ext && m.items()[3].ext().type == 10 && m.items()[3].ext().bytes.size() == 2);
-    CHECK(m.items()[4].kind() == Value::BigNum && m.items()[4].str() == "1.5");
-    CHECK(m.items()[5].dtype() == DType::Byte && m.items()[5].as_int64() == 7);
+    CHECK(m.array_items()[0] == Value(true) && m.array_items()[1].is_null());
+    CHECK(m.array_items()[2] == Value("abc"));
+    CHECK(m.array_items()[3].kind() == Value::Ext && m.array_items()[3].ext().type == 10 && m.array_items()[3].ext().bytes.size() == 2);
+    CHECK(m.array_items()[4].kind() == Value::BigNum && m.array_items()[4].str() == "1.5");
+    CHECK(m.array_items()[5].dtype() == DType::Byte && m.array_items()[5].as_int64() == 7);
 
     // several documents in one buffer
     const Value two = parse(std::string("TF"));
@@ -190,9 +190,9 @@ TEST(soa) {
     const Value c = parse("{$" + schema + "#U\x03" + cols);
     CHECK(r.is_array() && r.size() == 3);
     CHECK(r == c);
-    const Value& e1 = r.items()[1];
+    const Value& e1 = r.array_items()[1];
     CHECK(e1.find("x")->as_double() == 2.5 && e1.find("id")->as_int64() == 20 && e1.find("id")->dtype() == DType::UInt32);
-    CHECK(e1.find("active")->as_bool() == false && r.items()[2].find("active")->as_bool());
+    CHECK(e1.find("active")->as_bool() == false && r.array_items()[2].find("active")->as_bool());
 
     // as columns
     ReadOptions co;
@@ -223,8 +223,8 @@ TEST(soa) {
     pay += std::string("\x00\x05\x06", 3) + "hellox";
     const Value s = parse("[$" + s2 + "#U\x02" + pay);
     CHECK(s.is_array() && s.size() == 2);
-    const Value& a0 = s.items()[0];
-    const Value& a1 = s.items()[1];
+    const Value& a0 = s.array_items()[0];
+    const Value& a1 = s.array_items()[1];
     CHECK(a0.find("f")->str() == "ab" && a1.find("f")->str() == "wxyz");
     CHECK(a0.find("d")->str() == "off" && a1.find("d")->str() == "on");
     CHECK(a0.find("o")->str() == "hello" && a1.find("o")->str() == "x");
@@ -234,8 +234,8 @@ TEST(soa) {
     // N-D counts: a 2x3 grid of records nests as lists
     std::string g = "[${U\x01" "aU}#[$U#U\x02\x02\x03" + std::string("\x01\x02\x03\x04\x05\x06", 6);
     const Value grid = parse(g);
-    CHECK(grid.is_array() && grid.size() == 2 && grid.items()[1].size() == 3);
-    CHECK(grid.items()[1].items()[0].find("a")->as_int64() == 4);
+    CHECK(grid.is_array() && grid.size() == 2 && grid.array_items()[1].size() == 3);
+    CHECK(grid.array_items()[1].array_items()[0].find("a")->as_int64() == 4);
 }
 
 TEST(soa_array_fields) {
@@ -245,7 +245,7 @@ TEST(soa_array_fields) {
     const Value r23 = parse("[$" + s23 + "#U\x02" + B("\x01\x0b\x0c\x0d\x0e\x0f\x10\x02\x15\x16\x17\x18\x19\x1a", 14));
     const Value c23 = parse("{$" + s23 + "#U\x02" + B("\x01\x02\x0b\x15\x0c\x16\x0d\x17\x0e\x18\x0f\x19\x10\x1a", 14));
     CHECK(r23 == c23);
-    const Value& m1 = *c23.items()[1].find("m");
+    const Value& m1 = *c23.array_items()[1].find("m");
     CHECK(m1.is_ndarray() && m1.nd().dims.size() == 2 && m1.nd().dims[0] == 2 && m1.nd().dims[1] == 3);
     CHECK(m1.nd().bytes()[0] == 21 && m1.nd().bytes()[3] == 24 && m1.nd().bytes()[5] == 26);
 
@@ -264,8 +264,8 @@ TEST(soa_array_fields) {
     const Value rr = parse("[$" + sr + "#U\x02" + B("\x01\x01\x02\x01\x02\x03\x02\x04\x05\x04\x05\x06", 12));
     const Value cr = parse("{$" + sr + "#U\x02" + B("\x01\x02\x01\x04\x02\x05\x01\x04\x02\x05\x03\x06", 12));
     CHECK(rr == cr);
-    const Value& g1 = *cr.items()[1].find("m");
-    CHECK(g1.is_array() && g1.size() == 2 && g1.items()[1].nd().numel() == 3 && g1.items()[1].nd().bytes()[2] == 6);
+    const Value& g1 = *cr.array_items()[1].find("m");
+    CHECK(g1.is_array() && g1.size() == 2 && g1.array_items()[1].nd().numel() == 3 && g1.array_items()[1].nd().bytes()[2] == 6);
 
     // mixed types inside a nested object: p.v [U D]
     const std::string sm = "{U\x02idUU\x01p{U\x01v[UD]}}";
@@ -278,7 +278,7 @@ TEST(soa_array_fields) {
     rm.append(reinterpret_cast<const char*>(&v[1]), 8);
     const Value mm = parse("{$" + sm + "#U\x02" + cm);
     CHECK(mm == parse("[$" + sm + "#U\x02" + rm));
-    CHECK(mm.items()[1].find("p")->find("v")->items()[1].as_double() == 2.5);
+    CHECK(mm.array_items()[1].find("p")->find("v")->array_items()[1].as_double() == 2.5);
 
     // the writer: a vector field as element columns, and back
     const std::string s3 = "{U\x02idUU\x01v[UUU]}";
@@ -305,7 +305,7 @@ TEST(soa_threads) {
 
     const Value v = parse("[${U\x02idmU\x01k[$S#U\x02U\x01" "aU\x01" "b}#m" + std::string("\x40\x0d\x03\x00", 4) + pay);
     CHECK(v.size() == n);
-    CHECK(v.items()[123457].find("id")->as_int64() == 123457 && v.items()[123457].find("k")->str() == "b");
+    CHECK(v.array_items()[123457].find("id")->as_int64() == 123457 && v.array_items()[123457].find("k")->str() == "b");
 }
 
 TEST(ubjson) {
@@ -314,8 +314,8 @@ TEST(ubjson) {
     o.ubjson = true;
     const unsigned char b[] = {'[', 'I', 0x01, 0x02, 'l', 0, 0, 0, 5, '[', '$', 'S', '#', 'U', 2, 'U', 1, 'a', 'U', 2, 'b', 'c', ']'};
     const Value v = parse(B(reinterpret_cast<const char*>(b), sizeof(b)), o);
-    CHECK(v.size() == 3 && v.items()[0].as_int64() == 0x0102 && v.items()[1].as_int64() == 5);
-    CHECK(v.items()[2].is_array() && v.items()[2].items()[1].str() == "bc");
+    CHECK(v.size() == 3 && v.array_items()[0].as_int64() == 0x0102 && v.array_items()[1].as_int64() == 5);
+    CHECK(v.array_items()[2].is_array() && v.array_items()[2].array_items()[1].str() == "bc");
 
     // writing: no u/m/M/h markers, big-endian
     WriteOptions w;
@@ -327,14 +327,14 @@ TEST(ubjson) {
     const std::string out = dump_bjdata(arr, w);
     CHECK(out.find('u') == std::string::npos && out.find('h') == std::string::npos);
     const Value back = parse(out, o);
-    CHECK(back.items()[0].as_int64() == 40000 && back.items()[1].as_double() == 0.5);
-    CHECK(back.items()[2].kind() == Value::BigNum && back.items()[2].str() == "9223372036854775808");
+    CHECK(back.array_items()[0].as_int64() == 40000 && back.array_items()[1].as_double() == 0.5);
+    CHECK(back.array_items()[2].kind() == Value::BigNum && back.array_items()[2].str() == "9223372036854775808");
 
     NDArray m = NDArray::make(DType::Int32, {2, 2});
     const std::int32_t mv[] = {1, 2, 3, 4};
     std::memcpy(m.mutable_bytes(), mv, 16);
     const Value nested = parse(dump_bjdata(Value(m), w), o);   // N-D as nested typed rows
-    CHECK(nested.is_array() && nested.size() == 2 && nested.items()[1].nd().data<std::int32_t>()[0] == 3);
+    CHECK(nested.is_array() && nested.size() == 2 && nested.array_items()[1].nd().data<std::int32_t>()[0] == 3);
 }
 
 TEST(round_trips) {
@@ -503,8 +503,8 @@ TEST(msgpack_reference) {
 
     const std::string ib = read_file(dir + "ints.msgpack");
     const Value ints = parse_msgpack(reinterpret_cast<const std::uint8_t*>(ib.data()), ib.size());
-    CHECK(ints.size() == 19 && ints.items()[9].as_uint64() == 4294967296ULL && ints.items()[18].as_int64() == -2147483649LL);
-    CHECK(ints.items()[0].dtype() == DType::UInt8 && ints.items()[11].dtype() == DType::Int8);
+    CHECK(ints.size() == 19 && ints.array_items()[9].as_uint64() == 4294967296ULL && ints.array_items()[18].as_int64() == -2147483649LL);
+    CHECK(ints.array_items()[0].dtype() == DType::UInt8 && ints.array_items()[11].dtype() == DType::Int8);
     const std::string bb = read_file(dir + "bin.msgpack");
     const Value bin = parse_msgpack(reinterpret_cast<const std::uint8_t*>(bb.data()), bb.size());
     CHECK(bin.is_ndarray() && bin.nd().dtype == DType::Byte && bin.nd().numel() == 4 && bin.nd().bytes()[3] == 0xFF);
@@ -515,7 +515,7 @@ TEST(msgpack_reference) {
     std::memcpy(m.mutable_bytes(), mv, 8);
     const std::string mp = dump_msgpack(Value(m));
     const Value back = parse_msgpack(reinterpret_cast<const std::uint8_t*>(mp.data()), mp.size());
-    CHECK(back.size() == 2 && back.items()[0].items()[1].as_int64() == -2 && back.items()[1].items()[1].as_int64() == 400);
+    CHECK(back.size() == 2 && back.array_items()[0].array_items()[1].as_int64() == -2 && back.array_items()[1].array_items()[1].as_int64() == 400);
     const Value e = Value::extension(static_cast<std::uint64_t>(-1), std::vector<std::uint8_t>(4, 7));
     const std::string ep = dump_msgpack(e);
     CHECK(static_cast<unsigned char>(ep[0]) == 0xD6 && ep[1] == '\xff');
