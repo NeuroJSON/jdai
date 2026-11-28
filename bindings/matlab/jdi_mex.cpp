@@ -14,7 +14,7 @@
  *   n                  = jdi('threads' [, n])
  *
  * The values follow jsonlab's loadbj.m exactly: typed scalars keep their class, strings are
- * their bytes as chars, lists of same-sized numbers are joined by loadbj's cat/permute rule,
+ * their bytes as chars, lists of same-sized numbers are joined as loadbj joins them (row-major),
  * other lists are 1 x N cells (an empty list a 0 x 1 cell), objects are structs (names through
  * encodevarname; {} is []), structure-of-arrays records are N x 1 struct arrays. JData arrays are
  * decoded natively (in parallel); the other JData annotations (maps, tables, graphs, ...) are left
@@ -1595,10 +1595,17 @@ private:
             num[k] = from_struct || mxIsSparse(mx[k]) ? 0 : mxIsNumeric(mx[k]) ? 1 : (mxIsChar(mx[k]) || mxIsLogical(mx[k])) ? 2 : 0;
         }
 
-        // loadbj joins when the first item is numeric and all have its size; items of another
-        // class are made double (cat of a cell or struct fails, and the cell is kept)
-        if (simplifycell_ && num[0] == 1) {
-            mxArray* joined = join(mx, num);
+        // loadbj joins numbers that all have one size (a char or logical among them keeps the
+        // cell); numbers of other classes are made double
+        bool allnum = true;
+
+        for (std::size_t k = 0; k < num.size(); ++k) {
+            allnum = allnum && num[k] == 1;
+        }
+
+        if (simplifycell_ && allnum) {
+            // the items are lists ('[', typed or not) or numbers, as loadbj.m tells them apart
+            mxArray* joined = join(mx, items[0].is_array() || items[0].is_ndarray());
 
             if (joined) {
                 for (std::size_t k = 0; k < mx.size(); ++k) {
@@ -1620,25 +1627,24 @@ private:
     }
 
     /**
-     * loadbj's join of same-sized numbers: cat along the next dimension (the second for
-     * columns), reverse all dimensions, then a 2-D result with more than one row is transposed;
-     * a single item is transposed once (and stays a cell when it is N-D). Mixed classes are
-     * joined as doubles. Returns nullptr when loadbj would keep the cell.
+     * loadbj's join of same-sized numbers: arrays nest in row-major order, so n items of
+     * shape [d1,...,dk] make an n-by-d1-by-...-by-dk array; items that are not lists (numbers)
+     * make a row, one-number lists a column, and 1 x d rows an n x d matrix. Mixed classes are
+     * joined as doubles. Returns nullptr when loadbj keeps the cell.
      */
-    mxArray* join(std::vector<mxArray*>& mx, const std::vector<char>& num) {
+    mxArray* join(std::vector<mxArray*>& mx, bool itemarrays) {
         const std::vector<std::size_t> d0 = size_of(mx[0]);
         const std::size_t n = mx.size();
         bool oneclass = true;
 
         for (std::size_t k = 0; k < n; ++k) {
-            if (!num[k] || size_of(mx[k]) != d0 || mxIsComplex(mx[k]) != mxIsComplex(mx[0])) {
+            if (size_of(mx[k]) != d0 || mxIsComplex(mx[k]) != mxIsComplex(mx[0])) {
                 return nullptr;
             }
 
             oneclass = oneclass && mxGetClassID(mx[k]) == mxGetClassID(mx[0]);
         }
 
-        const bool cpx = mxIsComplex(mx[0]);
         std::size_t numel = 1;
 
         for (std::size_t k = 0; k < d0.size(); ++k) {
@@ -1651,7 +1657,7 @@ private:
             return nullptr;
         }
 
-        if (cpx) {
+        if (mxIsComplex(mx[0])) {
             return nullptr;                  // rare: left to loadbj.m's own result
         }
 
@@ -1669,79 +1675,43 @@ private:
 
         const mxClassID cls = mxGetClassID(parts[0]);
         const std::size_t es = elem_bytes(parts[0]);
-        std::vector<std::size_t> result;
+        std::vector<std::size_t> dims;
 
-        if (n == 1) {
-            // cell2mat(object')': the item transposed; an N-D item stays in its cell
-            if (d0.size() != 2) {
-                for (mxArray* p : made) {
-                    mxDestroyArray(p);
-                }
-
-                return nullptr;
-            }
-
-            result.push_back(d0[1]);
-            result.push_back(d0[0]);
-            std::vector<std::uint8_t> t(numel * es);
-            nd::colmajor_to_rowmajor(static_cast<const std::uint8_t*>(mxGetData(parts[0])), t.data(), std::vector<std::uint64_t>(d0.begin(), d0.end()), es);
-            mxArray* r = finish(t, result, cls, es);
-
-            for (mxArray* p : made) {
-                mxDestroyArray(p);
-            }
-
-            return r;
-        }
-
-        // the items back to back (column-major): dims d0 ++ [n], or [k, n] for k x 1 columns
-        std::vector<std::uint64_t> dc(d0.begin(), d0.end());
-
-        if (d0.size() == 2 && d0[1] == 1) {
-            dc[1] = n;
+        if (!itemarrays) {
+            dims = {1, n * numel};           // numbers: a row ([object{:}] as one row)
+        } else if (numel == 1) {
+            dims = {n, 1};                   // one-number lists: a column
+        } else if (d0.size() == 2 && d0[0] == 1) {
+            dims = {n, d0[1]};               // rows: n x d
         } else {
-            dc.push_back(n);
+            dims.push_back(n);
+            dims.insert(dims.end(), d0.begin(), d0.end());
         }
 
-        std::vector<std::uint8_t> cat(numel * n * es);
-
-        for (std::size_t k = 0; k < n; ++k) {
-            std::memcpy(&cat[k * numel * es], mxGetData(parts[k]), numel * es);
-        }
-
-        for (mxArray* p : made) {
-            mxDestroyArray(p);
-        }
-
-        // permute(A, ndims:-1:1) of column-major A is A's row-major memory, dims reversed
-        while (dc.size() > 2 && dc.back() == 1) {
-            dc.pop_back();
-        }
-
-        std::vector<std::uint8_t> perm(cat.size());
-        nd::colmajor_to_rowmajor(cat.data(), perm.data(), dc, es);
-        result.assign(dc.rbegin(), dc.rend());
-        return finish(perm, result, cls, es);
-    }
-
-    /** @brief The joined array, with loadbj's last step: a 2-D result of several rows is transposed */
-    static mxArray* finish(std::vector<std::uint8_t>& data, std::vector<std::size_t> dims, mxClassID cls, std::size_t es) {
         while (dims.size() > 2 && dims.back() == 1) {
             dims.pop_back();
         }
 
-        if (dims.size() == 2 && dims[0] > 1) {
-            std::vector<std::uint8_t> t(data.size());
-            nd::colmajor_to_rowmajor(data.data(), t.data(), std::vector<std::uint64_t>(dims.begin(), dims.end()), es);
-            data.swap(t);
-            std::swap(dims[0], dims[1]);
-        }
-
         std::vector<mwSize> md(dims.begin(), dims.end());
         mxArray* r = mxCreateNumericArray(static_cast<mwSize>(md.size()), md.data(), cls, mxREAL);
+        std::uint8_t* out = static_cast<std::uint8_t*>(mxGetData(r));
 
-        if (!data.empty()) {
-            std::memcpy(mxGetData(r), data.data(), data.size());
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::uint8_t* in = static_cast<const std::uint8_t*>(mxGetData(parts[k]));
+
+            if (!itemarrays) {
+                std::memcpy(out + k * numel * es, in, numel * es);   // back to back
+                continue;
+            }
+
+            // item k's element e goes to (k, e): column-major, k runs fastest
+            for (std::size_t e = 0; e < numel; ++e) {
+                std::memcpy(out + (e * n + k) * es, in + e * es, es);
+            }
+        }
+
+        for (mxArray* p : made) {
+            mxDestroyArray(p);
         }
 
         return r;
