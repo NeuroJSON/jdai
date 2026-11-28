@@ -186,22 +186,85 @@ jdi('threads', 4);
 
 ## Using jdi in C++ and C
 
-C++ (`#include "jdi/jdi.hpp"`, link `jdi_static` or `jdi::jdi` in CMake):
+C++ (`#include "jdi/jdi.hpp"`, C++11, link `jdi_static` or `jdi::jdi` in CMake) has a
+[nlohmann/json](https://github.com/nlohmann/json)-style interface, `neurojson::jdata`. Code written for
+nlohmann/json reads the same, and typed N-D arrays, compression and the binary formats come with it:
 
 ```cpp
 #include "jdi/jdi.hpp"
+using neurojson::jdata;
+using namespace neurojson::literals;
 
-jdi::Value v = jdi::load("scan.bjd");            // format from the extension, JData decoded
+jdata j = {
+    {"name", "scan"},
+    {"tags", {"a", "b"}},                                    // a list
+    {"img", neurojson::ndarray<float>({181, 217, 181})},     // a typed N-D array
+    {"spectrum", std::vector<double>(1024)}                  // a typed 1-D array
+};
+j["meta"]["subject"] = "s01";                                // members are created on assignment
+j["tags"].push_back("c");
+std::string name = j["name"];                                // or j["name"].get<std::string>()
+std::vector<double> s = j["spectrum"];                       // from a typed array or a list
+auto img = j["img"].nd<float>();                             // a typed view: img(i, j, k), img.shape()
+img(90, 108, 90) = 1.0f;
+for (auto& el : j.items()) { el.key(); el.value(); }
 
-jdi::SaveOptions o;
+std::string text = j.dump(2);                                // JSON (small arrays as plain lists)
+std::vector<std::uint8_t> bytes = jdata::to_bjdata(j);       // also to_msgpack, to_ubjson
+jdata k = jdata::parse(text), b = jdata::from_bjdata(bytes);
+jdata t = R"({"a": [1, 2]})"_jdata;
+t.at_path("$.a[1]") = 3;                                     // JSON-Mmap paths, and JSON Pointers: at_pointer("/a/1")
+
+neurojson::SaveOptions o;
 o.jdata.compression = "zstd";
-o.jdata.shuffle = -1;                            // byte-shuffle by the element size
-o.jdata.chunk_auto = true;                       // N-D tiles for large arrays
-jdi::save("scan.json", v, o);                    // annotated, compressed, base64 in JSON
-
-std::string bytes = jdi::save_bytes(v);          // BJData in memory
-jdi::Value w = jdi::load_bytes(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+o.jdata.shuffle = -1;                                        // byte-shuffle by the element size
+o.jdata.chunk_auto = true;                                   // N-D tiles for large arrays
+j.save("scan.pmat", o);                                      // format from the file name
+jdata back = jdata::load("scan.pmat");
 ```
+
+User types convert with a macro, or with `to_jdata`/`from_jdata` functions in their namespace,
+as nlohmann/json's `to_json`/`from_json`; a list of them is stored as records (a structure of
+arrays in BJData):
+
+```cpp
+struct Point { double x, y; std::string label; };
+JDI_DEFINE_TYPE(Point, x, y, label)                          // in Point's namespace
+
+std::vector<Point> pts(1000);
+jdata p = pts;                                               // [{"x":..,"y":..,"label":..}, ...]
+std::vector<Point> again = p;
+```
+
+Where it differs from nlohmann/json, it does so to keep JData's types and arrays:
+
+- numbers keep their C++ type (`int8_t`, `float`, `uint64_t`, ...), as BJData can store it;
+  `get<T>()` checks the range (`neurojson::out_of_range`) and the kind (`neurojson::type_error`);
+- a container of numbers (`std::vector<double>`, `std::array<int, 3>`, ...) becomes a typed 1-D array,
+  not a list of values (`jdata::list(v)` makes a list); `j["v"][3]` on such an array is a
+  `type_error`: its elements are read and written through `j["v"].nd<double>()`;
+- `dump()` writes real arrays of 1 or 2 dimensions as plain lists, and larger or complex ones as
+  JData annotations; `dump(indent, true)` annotates them all, which keeps their element types.
+
+A lookup index makes member access in large objects fast; members keep their insertion order, as
+in `nlohmann::ordered_json`. Measured with `bench/bench_cxx_api.cpp` (AMD Ryzen 9 5900X, one thread,
+the best of 7 runs, milliseconds; nlohmann/json 3.11.3):
+
+| | `neurojson::jdata` | `nlohmann::json` | `nlohmann::ordered_json` |
+|---|---:|---:|---:|
+| an object of 100000 members, `j[key] = i` | 11.7 | 16.3 | 12448 |
+| 1e6 lookups in an object of 1000 members, `j.at(key)` | 37.8 | 73.2 | 1241 |
+| 10000 small documents from initializer lists | 5.8 | 8.0 | 8.6 |
+| `std::vector<double>` of 1e6 to a value | 0.23 | 25.1 | 20.3 |
+| the value back to `std::vector<double>` | 1.1 | 1.3 | 1.3 |
+| the 1e6 doubles to BJData / from BJData | 1.9 / 0.9 | 8.5 / 61.7 | 7.9 / 79.6 |
+| parse `citm_catalog.json` / `canada.json` | 3.2 / 10.4 | 7.9 / 23.2 | 12.0 / 23.1 |
+| dump `citm_catalog.json` / `canada.json` | 1.2 / 7.3 | 1.2 / 6.7 | 1.2 / 7.0 |
+
+The same library is also reachable at a lower level, in namespace `jdi`: the parsers and writers
+with all their options, parsing straight into your own objects (`builder.hpp`), N-D chunk access
+(`jdi::ChunkedArray`) and in-place updates of files (`jdi::update`); `include/jdi/jdi.hpp` documents
+them.
 
 C (`#include "jdi/jdi.h"`):
 
@@ -227,9 +290,10 @@ jdi_save_file("scan.json", root, &o);
 jdi_free(root);
 ```
 
-The headers in `include/jdi` document the rest: `value.hpp` (the tree), `json.hpp` and
-`bjdata.hpp` (the parsers and writers), `jdata.hpp` (the annotations), `codec.hpp` (the codecs),
-`mmap.hpp` (JSON-Mmap tables) and `builder.hpp` (parsing into your own objects).
+The headers in `include/jdi` document the rest: `value.hpp` and `convert.hpp` (the value and
+its conversions), `json.hpp` and `bjdata.hpp` (the parsers and writers), `jdata.hpp` (the
+annotations), `codec.hpp` (the codecs), `mmap.hpp` (JSON-Mmap tables) and `builder.hpp` (parsing
+into your own objects).
 
 ## The jdiconv command line tool
 
@@ -255,7 +319,7 @@ The CMake options are
 | `JDI_BUILD_TOOLS` | `ON` | `jdiconv` |
 | `JDI_BUILD_TESTS` | `ON` | the C++ and C tests (`ctest`), and the Python tests when the module is built |
 | `JDI_BUILD_PYTHON` | `OFF` | the Python module (needs pybind11 and numpy) |
-| `JDI_BUILD_BENCH` | `OFF` | `bench_jdi` |
+| `JDI_BUILD_BENCH` | `OFF` | `bench_jdi`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDI_NLOHMANN_INCLUDE=dir`) |
 
 for example
 
