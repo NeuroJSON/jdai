@@ -659,12 +659,13 @@ struct Writer {
             }
 
             if (!first || first->is_string()) {
-                // text (all null counts as text)
+                // text: a text field has no form for null (it would read back as ""), so a column
+                // holding one keeps the records as objects
                 std::vector<std::string> uniq;
                 std::uint64_t maxlen = 0, total = 0;
 
                 for (std::size_t r = 0; r < col.size(); ++r) {
-                    if (!col[r]->is_null() && !col[r]->is_string()) {
+                    if (!col[r]->is_string()) {
                         return false;
                     }
 

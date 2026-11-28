@@ -531,4 +531,16 @@ TEST(msgpack_reference) {
     }
 }
 
+TEST(soa_text_with_nulls) {
+    // a text field of a structure-of-arrays has no form for null: such records stay objects
+    Value somenull = Value::array({Value::object({{"s", "a"}}), Value::object({{"s", Value()}})});
+    Value allnull = Value::array({Value::object({{"z", Value()}}), Value::object({{"z", Value()}})});
+    for (const Value& v : {somenull, allnull}) {
+        CHECK(!bjdata_soa_eligible(v));
+        const std::string b = dump_bjdata(v);
+        Value back = parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
+        CHECK(back[1].find("s") ? back[1]["s"].is_null() : back[1]["z"].is_null());
+    }
+}
+
 JDI_TEST_MAIN
