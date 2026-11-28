@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <mutex>
+#include <unordered_map>
 
 #include "jdi/value.hpp"
 #include "ndops.hpp"
@@ -338,8 +340,69 @@ struct ArrP {
     std::vector<Value> a;
 };
 
+/** @brief An object's members, and for one of kIndexMin or more members an index of their names:
+ *  built by the first lookup, extended to members appended since (a later duplicate name keeps
+ *  pointing at the first, as a linear search finds it), dropped by members_mut() (whose caller
+ *  may change anything) and not copied. Lookups of a shared object may come from several
+ *  threads (jdi decodes on threads), so the index is built and read under a lock */
 struct ObjP {
+    static const std::size_t kIndexMin = 12;
+    static const std::size_t npos = static_cast<std::size_t>(-1);
+
     Members m;
+    mutable std::unordered_map<std::string, std::size_t> idx;
+    mutable std::size_t nidx = 0;           ///< the first nidx members are indexed
+    mutable std::mutex lock;
+
+    ObjP() {}
+    ObjP(const ObjP& o) : m(o.m) {}
+
+    void drop() {
+        std::lock_guard<std::mutex> g(lock);
+        idx.clear();
+        nidx = 0;
+    }
+
+    /** @brief The position of a member, npos when absent */
+    std::size_t locate(const std::string& key) const {
+        if (m.size() < kIndexMin) {
+            for (std::size_t k = 0; k < m.size(); ++k) {
+                if (m[k].first == key) {
+                    return k;
+                }
+            }
+
+            return npos;
+        }
+
+        std::lock_guard<std::mutex> g(lock);
+
+        for (int pass = 0; pass < 2; ++pass) {
+            if (nidx > m.size()) {          // members removed: start again
+                idx.clear();
+                nidx = 0;
+            }
+
+            for (; nidx < m.size(); ++nidx) {
+                idx.insert(std::make_pair(m[nidx].first, nidx));
+            }
+
+            std::unordered_map<std::string, std::size_t>::const_iterator it = idx.find(key);
+
+            if (it == idx.end()) {
+                return npos;
+            }
+
+            if (it->second < m.size() && m[it->second].first == key) {
+                return it->second;
+            }
+
+            idx.clear();                    // stale (members changed in place): rebuild once
+            nidx = 0;
+        }
+
+        return npos;
+    }
 };
 
 struct NdP {
@@ -355,6 +418,7 @@ struct ExtP {
 #define PS(v) (static_cast<StrP*>((v).get())->s)
 #define PA(v) (static_cast<ArrP*>((v).get())->a)
 #define PM(v) (static_cast<ObjP*>((v).get())->m)
+#define PO(v) (*static_cast<ObjP*>((v).get()))
 #define PN(v) (static_cast<NdP*>((v).get())->nd)
 #define PE(v) (static_cast<ExtP*>((v).get())->ext)
 
@@ -590,6 +654,7 @@ const Members& Value::members() const {
 Members& Value::members_mut() {
     need(Object, "an object");
     detach();
+    PO(p_).drop();                          // the caller may change anything
     return PM(p_);
 }
 
@@ -598,15 +663,8 @@ const Value* Value::find(const std::string& key) const {
         return nullptr;
     }
 
-    const Members& m = PM(p_);
-
-    for (std::size_t k = 0; k < m.size(); ++k) {
-        if (m[k].first == key) {
-            return &m[k].second;
-        }
-    }
-
-    return nullptr;
+    const std::size_t k = PO(p_).locate(key);
+    return k == ObjP::npos ? nullptr : &PM(p_)[k].second;
 }
 
 Value* Value::find_mut(const std::string& key) {
@@ -614,15 +672,9 @@ Value* Value::find_mut(const std::string& key) {
         return nullptr;
     }
 
-    Members& m = members_mut();
-
-    for (std::size_t k = 0; k < m.size(); ++k) {
-        if (m[k].first == key) {
-            return &m[k].second;
-        }
-    }
-
-    return nullptr;
+    detach();
+    const std::size_t k = PO(p_).locate(key);
+    return k == ObjP::npos ? nullptr : &PM(p_)[k].second;
 }
 
 Value& Value::operator[](const std::string& key) {
@@ -630,19 +682,22 @@ Value& Value::operator[](const std::string& key) {
         *this = object();
     }
 
+    need(Object, "an object");
     Value* v = find_mut(key);
 
     if (v) {
         return *v;
     }
 
-    Members& m = members_mut();
+    Members& m = PM(p_);                    // appended: the index takes it in at the next lookup
     m.push_back(std::make_pair(key, Value()));
     return m.back().second;
 }
 
 void Value::append(const std::string& key, Value&& v) {
-    members_mut().push_back(std::make_pair(key, std::move(v)));
+    need(Object, "an object");
+    detach();
+    PM(p_).push_back(std::make_pair(key, std::move(v)));
 }
 
 std::size_t Value::size() const {

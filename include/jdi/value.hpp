@@ -259,6 +259,8 @@ public:
     void push_back(Value&& v);
 
     const Members& members() const;
+    /** @brief The members to change: drops the lookup index of a large object (the next lookup
+     *  builds it again), so do not keep the reference across lookups that are followed by changes */
     Members& members_mut();
     /** @brief A member's value, nullptr when absent (or not an object) */
     const Value* find(const std::string& key) const;
