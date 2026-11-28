@@ -573,4 +573,125 @@ int jdi_decompress(const char* method, const void* data, size_t n, void** out, s
     });
 }
 
+// ---- shorter forms (the members of JData) ----
+
+jdi_value* jdi_load(const char* path) {
+    return guard<jdi_value*>(nullptr, [&]() {
+        if (!path) {
+            throw jdi::Error("no file name");
+        }
+
+        return own(neurojson::jdata::load(path));
+    });
+}
+
+int jdi_save(const char* path, const jdi_value* v) {
+    return jdi_save_with(path, v, nullptr);
+}
+
+int jdi_save_with(const char* path, const jdi_value* v, const jdi_save_options* o) {
+    return guard<int>(-1, [&]() {
+        if (!path) {
+            throw jdi::Error("no file name");
+        }
+
+        V(v)->save(path, save_options(o));  // as jdata saves: lists stay lists
+        return 0;
+    });
+}
+
+jdi_save_options jdi_save_options_default(void) {
+    jdi_save_options o;
+    jdi_save_options_init(&o);
+    return o;
+}
+
+jdi_value* jdi_parse(const char* json) {
+    return guard<jdi_value*>(nullptr, [&]() {
+        if (!json) {
+            throw jdi::Error("no text");
+        }
+
+        return own(neurojson::jdata::parse(json));
+    });
+}
+
+char* jdi_dumps(const jdi_value* v, int indent) {
+    return guard<char*>(nullptr, [&]() {
+        const std::string t = V(v)->dump(indent);
+        char* p = static_cast<char*>(std::malloc(t.size() + 1));
+
+        if (!p) {
+            throw std::bad_alloc();
+        }
+
+        std::memcpy(p, t.c_str(), t.size() + 1);
+        return p;
+    });
+}
+
+void* jdi_to_bjdata(const jdi_value* v, size_t* n) {
+    return guard<void*>(nullptr, [&]() {
+        const std::vector<std::uint8_t> b = neurojson::jdata::to_bjdata(*V(v));
+        void* p = std::malloc(b.size() ? b.size() : 1);
+
+        if (!p) {
+            throw std::bad_alloc();
+        }
+
+        if (!b.empty()) {
+            std::memcpy(p, b.data(), b.size());
+        }
+
+        if (n) {
+            *n = b.size();
+        }
+
+        return p;
+    });
+}
+
+jdi_value* jdi_from_bjdata(const void* data, size_t n) {
+    return guard<jdi_value*>(nullptr, [&]() {
+        if (!data && n) {
+            throw jdi::Error("no data");
+        }
+
+        const std::uint8_t* p = static_cast<const std::uint8_t*>(data);
+        return own(neurojson::jdata::from_bjdata(std::vector<std::uint8_t>(p, p + n)));
+    });
+}
+
+const jdi_value* jdi_get(const jdi_value* v, const char* key_or_path) {
+    return guard<const jdi_value*>(nullptr, [&]() -> const jdi_value* {
+        if (!key_or_path) {
+            throw jdi::Error("no key");
+        }
+
+        const jdi::Value& x = *V(v);
+
+        if (key_or_path[0] == '$' || key_or_path[0] == '/') {
+            return H(&x.at_path(key_or_path));
+        }
+
+        return H(&x.at(key_or_path));
+    });
+}
+
+jdi_value* jdi_new_text(const char* s) {
+    return guard<jdi_value*>(nullptr, [&]() {
+        return own(jdi::Value(s ? s : ""));
+    });
+}
+
+jdi_value* jdi_new_vector(jdi_dtype t, size_t n, const void* data) {
+    const uint64_t dims[1] = {n};
+    return jdi_new_ndarray(t, 1, dims, JDI_ROWMAJOR, 0, data);
+}
+
+jdi_value* jdi_new_matrix(jdi_dtype t, size_t rows, size_t cols, const void* data) {
+    const uint64_t dims[2] = {rows, cols};
+    return jdi_new_ndarray(t, 2, dims, JDI_ROWMAJOR, 0, data);
+}
+
 } // extern "C"

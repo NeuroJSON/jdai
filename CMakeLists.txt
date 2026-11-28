@@ -60,6 +60,7 @@ set(JDI_SRC
     src/api.cpp
     src/capi.cpp
     src/jdata_class.cpp
+    src/capi_struct.c
 )
 
 add_library(jdi_objs OBJECT ${JDI_SRC})
@@ -89,6 +90,12 @@ if(JDI_BUILD_SHARED)
     target_include_directories(jdi_shared PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
     target_link_libraries(jdi_shared PUBLIC Threads::Threads)
+    if(WIN32)
+        # data (the C interface's JData struct) is exported only when marked: functions are
+        # exported by CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS, data needs dllexport here, dllimport in users
+        target_compile_definitions(jdi_objs PRIVATE JDI_SHARED_BUILD)
+        target_compile_definitions(jdi_shared INTERFACE JDI_SHARED)
+    endif()
 endif()
 
 if(JDI_BUILD_TOOLS)

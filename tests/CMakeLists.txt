@@ -17,6 +17,17 @@ if(NOT MSVC)
 endif()
 add_test(NAME test_capi COMMAND test_capi WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+# JData, the C interface as one struct: as C99, and as C11 (JDI_VAL)
+foreach(std 99 11)
+    add_executable(test_capi_jdata_c${std} test_capi_jdata.c)
+    target_link_libraries(test_capi_jdata_c${std} PRIVATE jdi_static)
+    set_target_properties(test_capi_jdata_c${std} PROPERTIES LINKER_LANGUAGE CXX C_STANDARD ${std} C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    if(NOT MSVC)
+        target_compile_options(test_capi_jdata_c${std} PRIVATE -Wall -Wextra -pedantic)
+    endif()
+    add_test(NAME test_capi_jdata_c${std} COMMAND test_capi_jdata_c${std} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endforeach()
+
 # the command line tool
 if(JDI_BUILD_TOOLS)
     set(REF ${CMAKE_CURRENT_SOURCE_DIR}/reference)
