@@ -3,15 +3,21 @@
 
 /**
  * \file    jdi.hpp
- * @brief   jdi's one-call interface: load and save JSON, BJData, UBJSON and MessagePack files,
- *          with the JData annotations decoded and encoded
+ * @brief   jdi's interface: load and save JSON, BJData, UBJSON and MessagePack files and bytes,
+ *          with the JData annotations decoded and encoded; neurojson::jdata (at the end of this
+ *          file) is the nlohmann/json-style value class to use them with
  *
  * \code
- *   jdi::Value v = jdi::load("data.bjd");            // format from the extension, JData decoded
- *   jdi::SaveOptions o;
+ *   using neurojson::jdata;
+ *   jdata v = jdata::load("data.bjd");                 // format from the extension, JData decoded
+ *   v["note"] = "checked";
+ *   neurojson::SaveOptions o;
  *   o.jdata.compression = "zstd";
- *   jdi::save("data.json", v, o);                     // annotated, compressed, base64 in JSON
+ *   v.save("data.json", o);                            // annotated, compressed, base64 in JSON
  * \endcode
+ *
+ * The functions below are the lower layer that jdata's load(), save(), parse() and to_bjdata()
+ * call; they also give partial and in-place access to files (keys, ChunkedArray, update, repack).
  */
 
 #pragma once

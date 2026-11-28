@@ -47,6 +47,10 @@
   decompressing only the tiles it meets.
 - **JSON-Mmap** — `.pmat`/`.jmat` files carry a table of the byte locations of their values, so
   that one member is read, or updated in place, without parsing the rest of the file.
+- **An intuitive C++ interface** — `neurojson::jdata`, written like nlohmann/json
+  (`j["a"]["b"] = 1`, initializer lists, `get<T>()`, `items()`, `parse`/`dump`), with typed
+  N-D arrays from nested braces (`matrix({{1, 2}, {3, 4}})`), your own types as records, and
+  faster than nlohmann/json at building, looking up, parsing and binary I/O.
 - **Python, MATLAB and Octave** — a Python module (numpy arrays in and out, zero-copy views of
   mapped files), and a MEX file that jsonlab's `loadjson`, `loadbj`, `savejson` and `savebj`
   use by themselves when it is on the path.
@@ -54,9 +58,10 @@
 ## Introduction
 
 jdi ("JData I/O") is a fast and compact reader and writer of the JSON-based data formats of the
-NeuroJSON project. A JSON or binary JSON document is read into jdi's tree (`jdi::Value`), or
-straight into the caller's objects (Python dicts and numpy arrays), with the JData annotations
-it holds decoded on the way: an object such as
+NeuroJSON project. A JSON or binary JSON document is read into a value (`neurojson::jdata` in
+C++, a nlohmann/json-style class), or straight into the caller's objects (Python dicts and numpy
+arrays, MATLAB structs and arrays), with the JData annotations it holds decoded on the way: an
+object such as
 
 ```json
 {"_ArrayType_": "single", "_ArraySize_": [181, 217, 181], "_ArrayZipType_": "zstd",
@@ -282,6 +287,11 @@ the best of 7 runs, milliseconds; nlohmann/json 3.11.3):
 | parse `citm_catalog.json` / `canada.json` | 3.2 / 10.4 | 7.9 / 23.2 | 12.0 / 23.1 |
 | dump `citm_catalog.json` / `canada.json` | 1.2 / 7.3 | 1.2 / 6.7 | 1.2 / 7.0 |
 
+More complete programs are in [examples/](examples/README.md): `hello_jdata.cpp` (documents,
+text and BJData), `arrays.cpp` (matrices, volumes, views, compression and tiles, reading single
+members back) and `user_types.cpp` (your own types and standard containers); CMake builds them
+and `ctest` runs them.
+
 The same library is also reachable at a lower level, in namespace `jdi`: the parsers and writers
 with all their options, parsing straight into your own objects (`builder.hpp`), N-D chunk access
 (`jdi::ChunkedArray`) and in-place updates of files (`jdi::update`); `include/jdi/jdi.hpp` documents
@@ -340,6 +350,7 @@ The CMake options are
 | `JDI_BUILD_TOOLS` | `ON` | `jdiconv` |
 | `JDI_BUILD_TESTS` | `ON` | the C++ and C tests (`ctest`), and the Python tests when the module is built |
 | `JDI_BUILD_PYTHON` | `OFF` | the Python module (needs pybind11 and numpy) |
+| `JDI_BUILD_EXAMPLES` | `ON` | the C++ examples (`examples/cpp`), run by `ctest` |
 | `JDI_BUILD_BENCH` | `OFF` | `bench_jdi`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDI_NLOHMANN_INCLUDE=dir`) |
 
 for example
@@ -363,9 +374,10 @@ Windows, and checks the MEX file against jsonlab in MATLAB and Octave. Python wh
 How an array is stored decides what reading it costs. A compressed array is always decoded
 (there is no zero-copy view of compressed data); one compressed as a single payload is decoded
 whole even to read one slice; one stored in N-D tiles is decoded only where a read meets it. The
-options below are those of the Python module; the C++ `jdi::EncodeOptions` has all of them, and
-`jdiconv`, the C `jdi_save_options` and jsonlab's options for the MEX file have most (the C
-interface has no chunk setting yet).
+options below are those of the Python module. In C++ they are members of
+`neurojson::SaveOptions::jdata` (`compression`, `level`, `shuffle`, `chunks`/`chunk_auto`,
+`compress_min`; see the example after the table); `jdiconv`, the C `jdi_save_options` and
+jsonlab's options for the MEX file have most of them (the C interface has no chunk setting yet).
 
 | the data, the need | options | what it gives |
 |---|---|---|
@@ -378,6 +390,20 @@ interface has no chunk setting yet).
 | Many small arrays (a few hundred elements each) | no compression (the default `compress_min=300` leaves arrays of up to 300 elements alone) | 10000 arrays of 100 doubles take 8.7 MB uncompressed and 9.9 MB with zstd, which is 3 to 5 times slower |
 | Documents of many small values | `.pmat` (BJData with a JSON-Mmap table); `load(..., keys=...)` to read members | one member read in a millisecond from a 25 MB document; `update` rewrites it in place |
 | Text that people read or edit | `.jmat`/`.json` with the same options | base64 payloads are a third larger than binary ones, and text is slower to parse |
+
+The recommended default in C++:
+
+```cpp
+neurojson::SaveOptions o;
+o.jdata.compression = "zstd";                 // or "zlib" for files every reader can open
+o.jdata.shuffle = -1;                         // byte-shuffle by the element size
+o.jdata.chunk_auto = true;                    // N-D tiles for arrays of 2 MiB or more
+doc.save("scan.pmat", o);                     // doc: a neurojson::jdata
+
+neurojson::LoadOptions lo;
+lo.keys = {"meta", "n"};                      // only these members, through the file's table
+neurojson::jdata part = neurojson::jdata::load("scan.pmat", lo);
+```
 
 A few rules behind these choices: `chunks` applies only to compressed arrays (without
 `compression` it is ignored); `update_region` needs N-D tiles (`chunks` with a shape or
