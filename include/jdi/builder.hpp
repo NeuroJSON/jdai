@@ -16,7 +16,8 @@
  *
  * DecodingBuilder puts JData annotations back into values on the way: an object whose first member
  * is a JData keyword (_Array..._, _ByteStream_, _Enum..._, with or without jsonlab's prefixes;
- * JData writers put the keywords first) is gathered as a Value, decoded with jdata_decode, and
+ * JData writers put the keywords first), or whose first member is the _DataInfo_ metadata node
+ * the specification puts first and whose second is such a keyword, is gathered as a Value, decoded with jdata_decode, and
  * given to the target as the value it stands for; everything else goes straight through. This is
  * the one difference from jdata_decode, which also takes keywords after an ordinary first member
  * ({"name": .., "_ArrayType_": ..}) as an annotation (and drops the other members); a builder keeps
@@ -176,15 +177,21 @@ private:
     std::vector<Value> deferred_;           ///< annotations held back for decoding together
     std::size_t pending_hint_ = 0;          ///< an object begun whose first member is not read yet
     bool open_pending_ = false;
+    bool inforoot_ = false;                 ///< reading the value of a first _DataInfo_ member
+    bool infowait_ = false;                 ///< read: the next member tells what the object is
+    std::string infokey_;                   ///< that member's name, as written
+    Value infoval_;                         ///< and its value
 
     bool gathering() const {
-        return capdepth_ > 0;
+        return capdepth_ > 0 || inforoot_;
     }
 
     void flush_pending();                   ///< an object begun but not yet given to the target
     void finish_capture();
     void closed();                          ///< a container of the target has ended
     void flush_deferred();
+    void info_done();                       ///< the _DataInfo_ value is read
+    void info_out();                        ///< ... and given to the target, as an ordinary member
 };
 
 /** @brief Whether a member name is a JData keyword (with or without jsonlab's prefixes) */

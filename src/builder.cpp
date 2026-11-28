@@ -212,6 +212,30 @@ bool jdata_keyword(const char* p, std::size_t n) {
     return false;
 }
 
+/** @brief Whether a member name is _DataInfo_ (with or without jsonlab's prefixes) */
+static bool jdata_infokey(const char* p, std::size_t n) {
+    return (n == 10 && std::memcmp(p, "_DataInfo_", 10) == 0) || (n == 11 && std::memcmp(p, "x_DataInfo_", 11) == 0) ||
+           (n == 15 && std::memcmp(p, "x0x5F_DataInfo_", 15) == 0);
+}
+
+void DecodingBuilder::info_done() {
+    inforoot_ = false;
+    infowait_ = true;
+    infoval_ = std::move(cap_.roots().back());
+    cap_.roots().clear();
+}
+
+void DecodingBuilder::info_out() {
+    flush_pending();
+    t_.key(infokey_.data(), infokey_.size());
+    Value d;
+    t_.heavy([&]() {
+        d = jdata_decode(infoval_, o_);
+    });
+    infoval_ = Value();
+    emit(d, t_);
+}
+
 void DecodingBuilder::flush_pending() {
     if (open_pending_) {
         open_pending_ = false;
@@ -263,11 +287,14 @@ void DecodingBuilder::finish_capture() {
     emit(d, t_);
 }
 
-#define JDI_GATHER(call)    \
-    if (gathering()) {      \
-        cap_.call;          \
-        return;             \
-    }                       \
+#define JDI_GATHER(call)                \
+    if (gathering()) {                  \
+        cap_.call;                      \
+        if (inforoot_ && capdepth_ == 0) { \
+            info_done();                \
+        }                               \
+        return;                         \
+    }                                   \
     flush_pending();
 
 void DecodingBuilder::null() {
@@ -341,7 +368,11 @@ void DecodingBuilder::end_array() {
         cap_.end_array();
 
         if (--capdepth_ == 0) {
-            finish_capture();
+            if (inforoot_) {
+                info_done();
+            } else {
+                finish_capture();
+            }
         }
 
         return;
@@ -370,11 +401,38 @@ void DecodingBuilder::key(const char* p, std::size_t n) {
         return;
     }
 
+    if (infowait_) {
+        infowait_ = false;
+
+        if (jdata_keyword(p, n)) {
+            // {"_DataInfo_": .., "_ArrayType_": ..}: an annotation with its metadata
+            open_pending_ = false;
+            capdepth_ = 1;
+            cap_.begin_object(pending_hint_);
+            cap_.key(infokey_.data(), infokey_.size());
+            cap_.value(std::move(infoval_));
+            infoval_ = Value();
+            cap_.key(p, n);
+            return;
+        }
+
+        info_out();
+        t_.key(p, n);
+        return;
+    }
+
     if (open_pending_ && jdata_keyword(p, n)) {
         open_pending_ = false;
         capdepth_ = 1;
         cap_.begin_object(pending_hint_);
         cap_.key(p, n);
+        return;
+    }
+
+    if (open_pending_ && jdata_infokey(p, n)) {
+        // its value is read aside; the next member tells whether this is an annotation
+        infokey_.assign(p, n);
+        inforoot_ = true;
         return;
     }
 
@@ -387,10 +445,19 @@ void DecodingBuilder::end_object() {
         cap_.end_object();
 
         if (--capdepth_ == 0) {
-            finish_capture();
+            if (inforoot_) {
+                info_done();
+            } else {
+                finish_capture();
+            }
         }
 
         return;
+    }
+
+    if (infowait_) {                        // {"_DataInfo_": ..} alone
+        infowait_ = false;
+        info_out();
     }
 
     flush_pending();                        // {}: begun and ended

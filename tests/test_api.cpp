@@ -270,7 +270,13 @@ TEST(builder_same_as_value) {
         "{\"a\":{\"_ArrayType_\":\"double\",\"_ArraySize_\":[2,3],\"_ArrayData_\":[1,2,3,4,5,6]},\"b\":\"_NaN_\",\"c\":[\"-_Inf_\",{}]}",
         "{\"e\":{\"x0x5F_EnumKey_\":[\"lo\",\"hi\"],\"x0x5F_EnumValue_\":[1,2,2,0]},\"s\":\"a\\\"b\\u00e9\",\"k\\n\":[]}",
         "[1,2,3]{\"x\":[{\"y\":null}]} [true,false]",
-        "{\"z\":{\"_ByteStream_\":\"AAEC\"}}"};
+        "{\"z\":{\"_ByteStream_\":\"AAEC\"}}",
+        // the _DataInfo_ metadata node first (as the specification puts it): before an annotation,
+        // before ordinary members, alone, holding an annotation, with jsonlab's prefixes
+        "{\"t\":{\"_DataInfo_\":{\"Class\":\"x\"},\"_ArrayType_\":\"single\",\"_ArraySize_\":[2],\"_ArrayData_\":[1,2]},"
+        "\"m\":{\"_DataInfo_\":{\"Author\":\"q\"},\"a\":1},\"o\":{\"_DataInfo_\":[1,{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[1],"
+        "\"_ArrayData_\":[7]}]},\"s\":{\"x0x5F_DataInfo_\":5,\"x0x5F_ArrayType_\":\"uint8\",\"x0x5F_ArraySize_\":[1],"
+        "\"x0x5F_ArrayData_\":[3]},\"l\":[{\"_DataInfo_\":{},\"_ArrayType_\":\"int8\",\"_ArraySize_\":[1],\"_ArrayData_\":[-1]}]}"};
 
     for (const char* d : docs) {
         for (int dec = 0; dec < 2; ++dec) {
@@ -286,6 +292,12 @@ TEST(builder_same_as_value) {
     const std::string late = "{\"name\":\"x\",\"_ArrayType_\":\"double\",\"_ArraySize_\":[1],\"_ArrayData_\":[1]}";
     const Value lb = built(reinterpret_cast<const std::uint8_t*>(late.data()), late.size(), LoadOptions());
     CHECK(lb.is_object() && lb.find("name") && lb.find("_ArrayData_"));
+
+    // but an annotation with its _DataInfo_ metadata first is one (pyjdata writes torch tensors so)
+    const std::string info = "{\"_DataInfo_\":{\"PythonClass\":\"torch.Tensor\"},\"_ArrayType_\":\"single\",\"_ArraySize_\":[2,3],"
+                             "\"_ArrayData_\":[0,1,2,3,4,5]}";
+    const Value ib = built(reinterpret_cast<const std::uint8_t*>(info.data()), info.size(), LoadOptions());
+    CHECK(ib.is_ndarray() && ib.nd().dims == std::vector<std::uint64_t>({2, 3}) && ib.nd().dtype == DType::Single);
 
     // BJData with typed N-D arrays, records, an inline table, a value moved by an update; UBJSON
     Value v = Value::object();
