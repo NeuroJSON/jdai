@@ -30,6 +30,7 @@ sdist.exclude = ["tests/reference", "build*", "bench/results", "bindings/matlab"
 JDI_BUILD_PYTHON = "ON"
 JDI_BUILD_TESTS = "OFF"
 JDI_BUILD_TOOLS = "OFF"
+JDI_BUILD_EXAMPLES = "OFF"
 JDI_BUILD_SHARED = "OFF"
 
 [tool.cibuildwheel]
