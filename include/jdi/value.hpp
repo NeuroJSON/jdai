@@ -535,11 +535,13 @@ public:
     static Value from_bjdata(const std::vector<std::uint8_t>& bytes);
     static Value from_msgpack(const std::vector<std::uint8_t>& bytes);
     static Value from_ubjson(const std::vector<std::uint8_t>& bytes);
+    /** @brief The binary formats (lists kept as lists, as save() keeps them) */
     static std::vector<std::uint8_t> to_bjdata(const Value& v);
     static std::vector<std::uint8_t> to_bjdata(const Value& v, const SaveOptions& o);
     static std::vector<std::uint8_t> to_msgpack(const Value& v);
     static std::vector<std::uint8_t> to_ubjson(const Value& v);
-    /** @brief jdi::load and jdi::save (format from the file name) */
+    /** @brief jdi::load and jdi::save (format from the file name). The writers here keep lists as
+     *  lists (not typed arrays, whatever the options say), so a value reads back as it was */
     static Value load(const std::string& path);
     static Value load(const std::string& path, const LoadOptions& o);
     void save(const std::string& path) const;

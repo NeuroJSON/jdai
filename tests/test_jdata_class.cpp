@@ -111,6 +111,14 @@ TEST(numbers_keep_their_types) {
     CHECK(back["a"].dtype() == neurojson::DType::Int16 && back["b"].dtype() == neurojson::DType::Single && back["c"].is_unsigned());
     CHECK(back == t);
     CHECK(jdata::parse(t.dump())["c"] == (std::uint64_t(1) << 63));
+
+    // lists of numbers stay lists through every format (typed arrays come from matrix(), vectors)
+    jdata l = {{"v", {1.0, 1.0, 1.5}}, {"n", {1, 2, 3}}};
+    CHECK(jdata::from_bjdata(jdata::to_bjdata(l)) == l);
+    CHECK(jdata::from_bjdata(jdata::to_bjdata(l))["v"][2] == 1.5);
+    CHECK(jdata::from_ubjson(jdata::to_ubjson(l)) == l);
+    jdata mp = jdata::from_msgpack(jdata::to_msgpack(l));   // MessagePack keeps values, not integer types
+    CHECK(mp["n"].is_array() && mp["n"][2] == 3 && mp["v"][2] == 1.5);
 }
 
 TEST(implicit_conversions) {
@@ -446,6 +454,9 @@ TEST(text_and_streams) {
     neurojson::LoadOptions lo;
     lo.keys.push_back("n");
     CHECK(jdata::load(path, lo)["n"] == 3);
+    jdata lists = {{"n", {1, 2, 3}}};
+    lists.save(path, so);                   // with options too, lists stay lists
+    CHECK(jdata::load(path)["n"].is_array() && jdata::load(path) == lists);
     std::remove(path.c_str());
 }
 

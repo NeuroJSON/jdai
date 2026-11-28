@@ -153,7 +153,16 @@ Value plain_lists(const Value& v) {
     return v;
 }
 
+/** @brief Options for writing a jdata: lists stay lists (the BJData and UBJSON writers would
+ *  otherwise store a list of numbers of one type as a typed array, which reads back as an N-D
+ *  array: j["v"][0] would then fail); typed arrays come from matrix(), std::vector, ... */
+SaveOptions jdata_options(SaveOptions o) {
+    o.binary.typed_list_min = 0;
+    return o;
+}
+
 std::vector<std::uint8_t> to_format(const Value& v, Format f, SaveOptions o) {
+    o = jdata_options(o);
     o.format = f;
     const std::string s = save_bytes(v, o);
     return std::vector<std::uint8_t>(s.begin(), s.end());
@@ -489,11 +498,11 @@ Value Value::load(const std::string& path, const LoadOptions& o) {
 }
 
 void Value::save(const std::string& path) const {
-    jdi::save(path, *this);
+    jdi::save(path, *this, jdata_options(SaveOptions()));
 }
 
 void Value::save(const std::string& path, const SaveOptions& o) const {
-    jdi::save(path, *this, o);
+    jdi::save(path, *this, jdata_options(o));
 }
 
 const Value& Value::at_path(const std::string& path) const {
