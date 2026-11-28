@@ -122,9 +122,12 @@ public:
      *        dimensions the box's) holds the new values from blo. Each tile is compressed as stored
      *        (o.chunk_constants: a tile of one value becomes a number) and written into its slot (its
      *        old chunk and the slack after it), the rest of the slot filled with no-ops; tiles whose
-     *        chunk is unchanged are not written. Nothing is written, and false returned, when a new
-     *        chunk does not fit its slot. The file's size, table and index do not change. Reopen
-     *        before reading again. written: the number of chunks written
+     *        chunk is unchanged are not written. A new chunk that does not fit its slot is appended
+     *        after the document as a replacement record (JData _DataReplace_), its slot holding a stub
+     *        that names it, as jdi::update moves members (repack puts them back); nothing is written,
+     *        and false returned, when not even the stub fits a slot. The index does not change, and
+     *        the table only its ReferenceFileBytes. Reopen before reading again. written: the number
+     *        of chunks written
      */
     bool write_tiles(const std::vector<std::uint64_t>& blo, const NDArray& box, const EncodeOptions& o, std::size_t* written = nullptr);
 
