@@ -396,4 +396,16 @@ TEST(bjdata_corpus_json) {
     }
 }
 
+TEST(uint64_of_twenty_digits) {
+    // whole numbers from 10^19 to 2^64 - 1 have 20 digits but fit uint64; beyond, a bignum
+    JsonReadOptions ints;
+    ints.integers = true;
+    CHECK(parse_json("10000000000000000000", ints).as_uint64() == 10000000000000000000ULL);
+    CHECK(parse_json("18446744073709551615", ints).as_uint64() == 18446744073709551615ULL);
+    CHECK(parse_json("18446744073709551615").dtype() == DType::UInt64);
+    CHECK(parse_json("18446744073709551616", ints).kind() == Value::BigNum);
+    CHECK(parse_json("-18446744073709551615", ints).kind() == Value::BigNum);
+    CHECK(parse_json("[18446744073709551615]", ints)[0].as_uint64() == 18446744073709551615ULL);
+}
+
 JDI_TEST_MAIN

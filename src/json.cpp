@@ -242,6 +242,10 @@ struct Reader {
 
         std::uint64_t mant = 0;
         int digits = 0, dropped = 0;           // significant digits kept, integer digits beyond 19
+        // a whole number of 20 digits that still fits 64 bits (10^19 to 2^64 - 1): kept apart, for
+        // the integer results only (the floating-point path keeps 19 digits)
+        std::uint64_t mant20 = 0;
+        bool fits20 = false;
         const bool leading_zero = s[p] == '0';
 
         while (p < n && is_digit(s[p])) {
@@ -251,11 +255,21 @@ struct Reader {
                     ++digits;
                 }
             } else {
+                const std::uint64_t d = static_cast<std::uint64_t>(s[p] - '0');
+
+                fits20 = dropped == 0 && mant <= (std::numeric_limits<std::uint64_t>::max() - d) / 10;
+
+                if (fits20) {
+                    mant20 = mant * 10 + d;
+                }
+
                 ++dropped;
             }
 
             ++p;
         }
+
+        const bool whole20 = fits20 && dropped == 1;   // exactly 20 digits, within 64 bits
 
         if (leading_zero && p - start - (neg ? 1 : 0) > 1) {
             bad(start, "a number with a leading zero");
@@ -317,6 +331,10 @@ struct Reader {
         }
 
         if (integral && o.integers) {
+            if (whole20 && !neg) {
+                return Value::uinteger(mant20, DType::UInt64);   // above 10^19: beyond int64 too
+            }
+
             if (dropped == 0) {
                 if (!neg) {
                     return mant <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
@@ -333,6 +351,10 @@ struct Reader {
         }
 
         // whole numbers that a double cannot hold exactly
+        if (integral && o.big_integers && whole20 && !neg) {
+            return Value::uinteger(mant20, DType::UInt64);
+        }
+
         if (integral && o.big_integers && dropped == 0 && mant > (std::uint64_t(1) << 53)) {
             if (!neg) {
                 return Value::uinteger(mant, DType::UInt64);
