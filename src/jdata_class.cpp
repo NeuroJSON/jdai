@@ -3,6 +3,7 @@
 
 /** \file jdata_class.cpp  @brief jdata's parsing, writing, paths and streams (value.hpp) */
 
+#include <algorithm>
 #include <cstring>
 #include <istream>
 #include <iterator>
@@ -261,7 +262,172 @@ V& path_walk(V& root, const std::string& path) {
     return *cur;
 }
 
+/** @brief What nested braces hold: their shape, their numbers, and the kinds of those */
+struct BraceScan {
+    std::vector<std::uint64_t> dims;
+    std::vector<const Value*> leaves;
+    bool boolean = false, single = false, dbl = false, sgn = false, uns = false;
+    std::size_t sbytes = 0, ubytes = 0;
+};
+
+[[noreturn]] void ragged() {
+    throw Error("ndarray(): the braces are ragged (rows of different lengths, or numbers and lists at one level)");
+}
+
+void scan_braces(const detail::nd_elem& e, std::size_t depth, BraceScan& s) {
+    if (!e.is_list()) {
+        if (depth != s.dims.size()) {
+            ragged();
+        }
+
+        const Value& v = e.number();
+        s.leaves.push_back(&v);
+
+        if (v.is_bool()) {
+            s.boolean = true;
+        } else if (v.dtype() == DType::Double) {
+            s.dbl = true;
+        } else if (dtype_is_float(v.dtype())) {
+            s.single = true;
+        } else if (dtype_is_signed(v.dtype())) {
+            s.sgn = true;
+            s.sbytes = std::max(s.sbytes, dtype_size(v.dtype()));
+        } else {
+            s.uns = true;
+            s.ubytes = std::max(s.ubytes, dtype_size(v.dtype()));
+        }
+
+        return;
+    }
+
+    const std::size_t n = e.items().size();
+
+    if (depth == s.dims.size()) {
+        if (!s.leaves.empty()) {
+            ragged();                       // a list where numbers were
+        }
+
+        s.dims.push_back(n);
+    } else if (depth > s.dims.size() || s.dims[depth] != n) {
+        ragged();
+    }
+
+    for (std::size_t k = 0; k < n; ++k) {
+        scan_braces(e.items()[k], depth + 1, s);
+    }
+}
+
+DType signed_of(std::size_t bytes) {
+    return bytes <= 1 ? DType::Int8 : bytes <= 2 ? DType::Int16 : bytes <= 4 ? DType::Int32 : DType::Int64;
+}
+
+DType unsigned_of(std::size_t bytes) {
+    return bytes <= 1 ? DType::UInt8 : bytes <= 2 ? DType::UInt16 : bytes <= 4 ? DType::UInt32 : DType::UInt64;
+}
+
+/** @brief The common type of the numbers, as numpy promotes them */
+DType promote(const BraceScan& s) {
+    const bool ints = s.sgn || s.uns;
+
+    if (s.leaves.empty()) {
+        return DType::Double;
+    }
+
+    if (s.dbl || (s.single && ints)) {
+        return DType::Double;
+    }
+
+    if (s.single) {
+        return DType::Single;               // floats (and booleans)
+    }
+
+    if (!ints) {
+        return DType::Bool;
+    }
+
+    const std::size_t ub = s.uns ? s.ubytes : (s.boolean ? 1 : 0);   // booleans count as uint8 among integers
+
+    if (!s.sgn) {
+        return unsigned_of(ub);
+    }
+
+    if (ub < s.sbytes) {
+        return signed_of(s.sbytes);
+    }
+
+    return ub >= 8 ? DType::Double : signed_of(2 * ub);   // a signed type that holds the unsigned ones too
+}
+
+template <typename C>
+void put_as(std::uint8_t* p, const Value& v) {
+    const C x = v.get<C>();                 // range-checked (out_of_range)
+    std::memcpy(p, &x, sizeof(C));
+}
+
+void put_number(std::uint8_t* p, DType t, const Value& v) {
+    switch (t) {
+        case DType::Bool:
+            *p = (v.is_bool() ? v.as_bool() : v.as_double() != 0) ? 1 : 0;
+            break;
+        case DType::Int8:
+            put_as<std::int8_t>(p, v);
+            break;
+        case DType::UInt8:
+        case DType::Byte:
+        case DType::Char:
+            put_as<std::uint8_t>(p, v);
+            break;
+        case DType::Int16:
+            put_as<std::int16_t>(p, v);
+            break;
+        case DType::UInt16:
+            put_as<std::uint16_t>(p, v);
+            break;
+        case DType::Int32:
+            put_as<std::int32_t>(p, v);
+            break;
+        case DType::UInt32:
+            put_as<std::uint32_t>(p, v);
+            break;
+        case DType::Int64:
+            put_as<std::int64_t>(p, v);
+            break;
+        case DType::UInt64:
+            put_as<std::uint64_t>(p, v);
+            break;
+        case DType::Half: {
+            const std::uint16_t h = float_to_half(static_cast<float>(v.as_double()));
+            std::memcpy(p, &h, 2);
+            break;
+        }
+        case DType::Single:
+            put_as<float>(p, v);
+            break;
+        case DType::Double:
+            put_as<double>(p, v);
+            break;
+    }
+}
+
 } // namespace
+
+namespace detail {
+
+Value nd_from_braces(const nd_elem& root, bool typed, DType t, Order order) {
+    BraceScan s;
+    scan_braces(root, 0, s);
+    const DType d = typed ? t : promote(s);
+    NDArray a = NDArray::make(d, s.dims, Order::RowMajor, false);
+    const std::size_t es = dtype_size(d);
+
+    for (std::size_t k = 0; k < s.leaves.size(); ++k) {
+        put_number(a.mutable_bytes() + k * es, d, *s.leaves[k]);
+    }
+
+    return Value(order == Order::RowMajor ? a : a.to_order(order));
+}
+
+} // namespace detail
 
 std::string Value::dump(int indent, bool annotate) const {
     SaveOptions o;

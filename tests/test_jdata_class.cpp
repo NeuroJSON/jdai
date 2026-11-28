@@ -290,7 +290,7 @@ TEST(user_types_and_records) {
 }
 
 TEST(ndarrays) {
-    jdata img = neurojson::ndarray<float>({4, 5, 6});
+    jdata img = neurojson::zeros<float>({4, 5, 6});
     CHECK(img.is_ndarray() && img.size() == 120);
     auto v = img.nd<float>();
     CHECK(v.shape().size() == 3 && v.shape()[2] == 6 && v.order() == neurojson::Order::RowMajor);
@@ -329,8 +329,72 @@ TEST(ndarrays) {
     CHECK(doc.dump() == R"({"m":[[1,2],[3,4]],"v":[7,8]})");
     CHECK(doc.dump(-1, true).find("_ArrayType_") != std::string::npos);
     CHECK(jdata::parse(doc.dump(-1, true)) == doc);   // annotated JSON keeps the types
-    jdata cube = neurojson::ndarray<double>({2, 2, 2});
+    jdata cube = neurojson::zeros<double>({2, 2, 2});
     CHECK(cube.dump().find("_ArraySize_") != std::string::npos);   // 3-D: annotated
+}
+
+TEST(arrays_from_braces) {
+    using neurojson::matrix;
+    struct Case {
+        jdata a;
+        neurojson::DType t;
+        std::vector<std::uint64_t> dims;
+    };
+    const unsigned char u8 = 7;
+    const int i = 3;
+    const double d = 0.5;
+    std::vector<Case> cases = {
+        {matrix({1, 2.5}), neurojson::DType::Double, {2}},
+        {matrix({1.f, 2.5}), neurojson::DType::Double, {2}},
+        {matrix({1.f, 2.f}), neurojson::DType::Single, {2}},
+        {matrix({1, 2}), neurojson::DType::Int32, {2}},
+        {matrix({1, 2LL}), neurojson::DType::Int64, {2}},
+        {matrix({u8, u8}), neurojson::DType::UInt8, {2}},
+        {matrix({std::int8_t(1), u8}), neurojson::DType::Int16, {2}},       // signed and unsigned: wide enough for both
+        {matrix({1, 3000000000u}), neurojson::DType::Int64, {2}},
+        {matrix({std::int64_t(1), std::uint64_t(2)}), neurojson::DType::Double, {2}},
+        {matrix({true, false}), neurojson::DType::Bool, {2}},
+        {matrix({i, d}), neurojson::DType::Double, {2}},                     // variables too
+        {matrix({5}), neurojson::DType::Int32, {1}},
+        {matrix({{1, 2}, {3.5, 4}}), neurojson::DType::Double, {2, 2}},
+        {matrix({{1}, {2}}), neurojson::DType::Int32, {2, 1}},               // a column
+        {matrix({{1, 2}}), neurojson::DType::Int32, {1, 2}},                 // a row
+        {matrix({{{1, 2}, {3, 4}}, {{5, 6}, {7, 8.}}}), neurojson::DType::Double, {2, 2, 2}},
+        {neurojson::ndarray({{1, 2, 3}, {4, 5, 6}}), neurojson::DType::Int32, {2, 3}},
+        {matrix<std::uint8_t>({{1, 2}, {3, 4}}), neurojson::DType::UInt8, {2, 2}},
+        {matrix<float>({1, 2.5}), neurojson::DType::Single, {2}},
+        {matrix({{}, {}}), neurojson::DType::Double, {2, 0}},
+    };
+    for (std::size_t k = 0; k < cases.size(); ++k) {
+        const jdata& a = cases[k].a;
+        CHECK(a.is_ndarray() && a.nd().dtype == cases[k].t && a.nd().dims == cases[k].dims && !a.nd().complex);
+        if (!(a.is_ndarray() && a.nd().dtype == cases[k].t && a.nd().dims == cases[k].dims)) {
+            std::printf("  case %u: %s %u dims\n", static_cast<unsigned>(k), a.is_ndarray() ? jdi::dtype_name(a.nd().dtype) : a.type_name(),
+                        static_cast<unsigned>(a.is_ndarray() ? a.nd().dims.size() : 0));
+        }
+    }
+
+    // the values, in row-major order, and exact for 64-bit integers
+    jdata m = matrix({{1, 2, 3}, {4, 5, 6.5}});
+    auto v = static_cast<const jdata&>(m).nd<double>();
+    CHECK(v(0, 2) == 3 && v(1, 0) == 4 && v(1, 2) == 6.5);
+    CHECK(matrix({std::int64_t(9007199254740993LL), std::int64_t(1)}).nd<std::int64_t>()(0) == 9007199254740993LL);
+    jdata c = matrix({{1, 2, 3}, {4, 5, 6}}, neurojson::Order::ColMajor);
+    CHECK(c.nd().order == neurojson::Order::ColMajor && c.nd<int>()(1, 0) == 4 && c.nd<int>()[1] == 4);
+    CHECK(matrix({{1, 2}, {3, 4}}) == neurojson::ndarray<int>({2, 2}, std::vector<int>{1, 2, 3, 4}));
+
+    // errors: ragged braces, numbers that do not fit the asked type
+    CHECK_THROWS(matrix({{1, 2}, {3}}));
+    CHECK_THROWS(matrix({{1, 2}, 3}));
+    CHECK_THROWS(matrix({1, {2, 3}}));
+    CHECK_THROWS(matrix<std::uint8_t>({1, 300}));
+    CHECK_THROWS(matrix<unsigned>({-1}));
+
+    // in a document, and through the formats
+    jdata doc = {{"affine", matrix({{1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}})}, {"labels", matrix<std::uint8_t>({0, 1, 2})}};
+    CHECK(doc.dump() == R"({"affine":[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]],"labels":[0,1,2]})");
+    CHECK(jdata::parse(doc.dump())["affine"][0][0].is_float() && jdata::parse(doc.dump())["labels"][1].is_integer());
+    CHECK(jdata::from_bjdata(jdata::to_bjdata(doc)) == doc);
 }
 
 TEST(paths) {
@@ -386,7 +450,7 @@ TEST(text_and_streams) {
 }
 
 TEST(neurojson_names) {
-    jdata j = {{"name", "scan"}, {"img", neurojson::ndarray<float>({2, 3})}};
+    jdata j = {{"name", "scan"}, {"img", neurojson::zeros<float>({2, 3})}};
     CHECK(j["img"].nd<float>().size() == 6);
     jdata k = R"({"a": [1, 2]})"_jdata;
     CHECK(k["a"][1] == 2);

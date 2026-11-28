@@ -198,7 +198,8 @@ using namespace neurojson::literals;
 jdata j = {
     {"name", "scan"},
     {"tags", {"a", "b"}},                                    // a list
-    {"img", neurojson::ndarray<float>({181, 217, 181})},     // a typed N-D array
+    {"affine", neurojson::matrix({{1., 0.}, {0., 1.}})},     // a typed 2x2 double array
+    {"img", neurojson::zeros<float>({181, 217, 181})},       // a typed N-D array of zeros
     {"spectrum", std::vector<double>(1024)}                  // a typed 1-D array
 };
 j["meta"]["subject"] = "s01";                                // members are created on assignment
@@ -222,6 +223,26 @@ o.jdata.chunk_auto = true;                                   // N-D tiles for la
 j.save("scan.pmat", o);                                      // format from the file name
 jdata back = jdata::load("scan.pmat");
 ```
+
+Numeric arrays and matrices are written as nested braces. `matrix` (the same function as
+`ndarray`) takes the shape from the nesting and the element type from the numbers, promoting
+them as numpy does:
+
+```cpp
+using neurojson::matrix;
+
+jdata v = matrix({1, 2, 3});                          // int32, 3
+jdata m = matrix({{1, 2.5}, {3, 4}});                 // double, 2x2 (any double makes it double)
+jdata f = matrix({{1.f, 2.f}, {3.f, 4.f}});           // single, 2x2
+jdata c = matrix({{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}); // int32, 2x2x2
+jdata u = matrix<std::uint8_t>({{1, 2}, {3, 4}});     // the type given: each number checked to fit
+jdata z = neurojson::zeros<float>({64, 64, 64});      // a shape, zero-filled
+```
+
+Any `double`, or `float`s mixed with integers, give `double`; `float`s alone `single`; integers
+the widest of their types (signed when any is signed, wide enough for the unsigned ones);
+booleans `logical`. Variables work as literals do, `{{1}, {2}}` is a 2x1 column, and ragged
+braces are an error.
 
 User types convert with a macro, or with `to_jdata`/`from_jdata` functions in their namespace,
 as nlohmann/json's `to_json`/`from_json`; a list of them is stored as records (a structure of

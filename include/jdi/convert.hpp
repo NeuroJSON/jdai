@@ -9,7 +9,8 @@
  * \code
  *   neurojson::jdata j = {{"name", "scan"}, {"spectrum", std::vector<double>(1024)}};
  *   std::vector<double> s = j["spectrum"].get<std::vector<double>>();   // a list or a typed array
- *   neurojson::jdata img = neurojson::ndarray<float>({181, 217, 181});
+ *   neurojson::jdata m = neurojson::matrix({{1., 2.}, {3., 4.}});         // a 2x2 double array
+ *   neurojson::jdata img = neurojson::zeros<float>({181, 217, 181});
  *   auto v = img.nd<float>();                                             // v(i, j, k), v.shape()
  *
  *   struct Point { double x, y; };
@@ -645,9 +646,71 @@ ndview<const T> Value::nd() const {
     return ndview<const T>(reinterpret_cast<const T*>(a.bytes()), a.dims, a.order);
 }
 
-/** @brief A zero-filled N-D array of T (a number type, bool or std::complex<float/double>) */
+namespace detail {
+
+/** @brief An element of ndarray()'s nested braces: a number of any arithmetic type (kept with its
+ *  type) or a list of elements; the inner braces of {{1, 2}, {3, 4}} are lists */
+class nd_elem {
+public:
+    template <typename T, typename std::enable_if<std::is_arithmetic<T>::value, int>::type = 0>
+    nd_elem(T x) : list_(false), num_(x) {}
+    nd_elem(std::initializer_list<nd_elem> items) : list_(true), sub_(items) {}
+
+    bool is_list() const {
+        return list_;
+    }
+    const Value& number() const {
+        return num_;
+    }
+    const std::vector<nd_elem>& items() const {
+        return sub_;
+    }
+
+private:
+    bool list_;
+    Value num_;
+    std::vector<nd_elem> sub_;
+};
+
+/** @brief The array of nested braces: of their common element type (typed false; numpy's
+ *  promotion, see ndarray()), or of type t, every number checked to fit (out_of_range) */
+Value nd_from_braces(const nd_elem& root, bool typed, DType t, Order order);
+
+} // namespace detail
+
+/**
+ * @brief An N-D array from nested braces, its shape from their nesting and its element type the
+ *        common type of the numbers (as numpy promotes them): ndarray({{1, 2}, {3, 4}}) is a 2x2
+ *        int32 array, ndarray({1, 2.5}) a double one. Any double, or floats mixed with integers:
+ *        double; floats only: single; integers only: the widest type (signed when any is signed,
+ *        wide enough for the unsigned ones; int64 with uint64: double); booleans only: logical.
+ *        Ragged braces are an Error. matrix() is the same function
+ */
+inline Value ndarray(std::initializer_list<detail::nd_elem> data, Order order = Order::RowMajor) {
+    return detail::nd_from_braces(detail::nd_elem(data), false, DType::Double, order);
+}
+
+/** @brief The same array with elements of type T (out_of_range when a number does not fit):
+ *  ndarray<std::uint8_t>({{1, 2}, {3, 4}}) */
 template <typename T>
-Value ndarray(const std::vector<std::uint64_t>& dims, Order order = Order::RowMajor) {
+Value ndarray(std::initializer_list<detail::nd_elem> data, Order order = Order::RowMajor) {
+    static_assert(detail::nd_traits<T>::ok && !detail::nd_traits<T>::complex, "braces give real numbers or booleans");
+    return detail::nd_from_braces(detail::nd_elem(data), true, detail::nd_traits<T>::dtype(), order);
+}
+
+/** @brief ndarray() under the name people reach for first: matrix({{1, 2}, {3, 4}}) */
+inline Value matrix(std::initializer_list<detail::nd_elem> data, Order order = Order::RowMajor) {
+    return ndarray(data, order);
+}
+template <typename T>
+Value matrix(std::initializer_list<detail::nd_elem> data, Order order = Order::RowMajor) {
+    return ndarray<T>(data, order);
+}
+
+/** @brief A zero-filled N-D array of T (a number type, bool or std::complex<float/double>) of this
+ *  shape: zeros<float>({181, 217, 181}) */
+template <typename T>
+Value zeros(const std::vector<std::uint64_t>& dims, Order order = Order::RowMajor) {
     static_assert(detail::nd_traits<T>::ok, "an N-D array holds numbers, booleans or complex numbers");
     NDArray a = NDArray::make(detail::nd_traits<T>::dtype(), dims, order, detail::nd_traits<T>::complex);
     if (a.nbytes()) {
@@ -656,11 +719,11 @@ Value ndarray(const std::vector<std::uint64_t>& dims, Order order = Order::RowMa
     return Value(std::move(a));
 }
 
-/** @brief An N-D array of these elements (in the given memory order; out_of_range when their
- *  number is not the product of dims) */
+/** @brief An N-D array of this shape from a flat buffer of its elements (in the given memory order;
+ *  out_of_range when their number is not the product of dims) */
 template <typename T>
 Value ndarray(const std::vector<std::uint64_t>& dims, const std::vector<T>& data, Order order = Order::RowMajor) {
-    Value v = ndarray<T>(dims, order);
+    Value v = zeros<T>(dims, order);
     NDArray& a = v.nd_mut();
     if (a.numel() != data.size()) {
         throw out_of_range("ndarray(): " + std::to_string(static_cast<unsigned long long>(data.size())) + " elements for " +

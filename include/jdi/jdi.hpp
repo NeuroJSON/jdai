@@ -192,7 +192,8 @@ double moved_fraction(const std::string& path);
  *   using neurojson::jdata;
  *   using namespace neurojson::literals;
  *
- *   jdata j = {{"name", "scan"}, {"img", neurojson::ndarray<float>({64, 64, 64})}};
+ *   jdata j = {{"name", "scan"}, {"affine", neurojson::matrix({{1., 0.}, {0., 1.}})},
+ *              {"img", neurojson::zeros<float>({64, 64, 64})}};
  *   jdata k = R"({"a": 1})"_jdata;
  * \endcode
  *
@@ -204,6 +205,8 @@ namespace neurojson {
 typedef jdi::Value jdata;
 using jdi::ndview;
 using jdi::ndarray;
+using jdi::matrix;
+using jdi::zeros;
 using jdi::wrap;
 using jdi::Error;
 using jdi::type_error;
