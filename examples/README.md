@@ -1,6 +1,6 @@
 # jdi examples
 
-The same tasks from C++ and from Python: documents, numeric arrays, and records.
+The same tasks from C++, Python and C: documents, numeric arrays, and records.
 
 ## C++: `neurojson::jdata`
 
@@ -25,8 +25,20 @@ The same ground in Python (numpy arrays in and out). `ctest` runs them when the 
 | [`python/arrays.py`](python/arrays.py) | numpy arrays of any type and order; zstd, byte shuffling and N-D tiles; a slice, a line and a block read without the rest (`load_region`), a block written back in place (`update_region`); zero-copy views of an uncompressed file |
 | [`python/tables.py`](python/tables.py) | a list of dicts as a structure of arrays, read back as records or columns; repeated strings as an enumeration; bytes, complex arrays, `Decimal` and BJData extensions |
 
+## C: `JData`
+
+| example | shows |
+|---|---|
+| [`c/hello_jdata.c`](c/hello_jdata.c) | the C interface as one struct: a document built with `JData.object()`, `JData.set`, `JData.matrix` and `JData.ndarray`; values read by member name, JSON-Mmap path or JSON Pointer; JSON text; a compressed `.pmat` file and back; errors. Built as C99 and as C11 (where `JDI_VAL(x)` makes a value of `x`'s type) |
+
 To build a C++ example by hand against an installed jdi:
 
 ```sh
 c++ -std=c++11 -I/path/to/jdi/include hello_jdata.cpp /path/to/libjdi.a -lpthread -o hello_jdata
+```
+
+and a C one (`-lstdc++`: the library is C++):
+
+```sh
+cc -std=c99 -I/path/to/jdi/include hello_jdata.c /path/to/libjdi.a -lstdc++ -lpthread -lm -o hello_jdata
 ```

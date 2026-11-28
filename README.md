@@ -302,29 +302,39 @@ with all their options, parsing straight into your own objects (`builder.hpp`), 
 (`jdi::ChunkedArray`) and in-place updates of files (`jdi::update`); `include/jdi/jdi.hpp` documents
 them.
 
-C (`#include "jdi/jdi.h"`):
+C (`#include "jdi/jdi.h"`, C99) has the same interface as one constant struct, `JData`, so that
+calls read as they do in the other languages:
 
 ```c
 #include "jdi/jdi.h"
 
-jdi_value* root = jdi_load_file("scan.bjd", JDI_AUTO, 0);
-if (!root) {
-    fprintf(stderr, "%s\n", jdi_last_error());
-}
-const jdi_value* img = jdi_object_find(root, "image");
-if (img && jdi_kind_of(img) == JDI_NDARRAY) {
-    uint64_t dims[8];
-    size_t nbytes;
-    jdi_nd_dims(img, dims);                      /* jdi_nd_ndim(img) of them */
-    const void* data = jdi_nd_data(img, &nbytes);
-}
+double affine[4][4] = {{1, 0, 0, -90}, {0, 1, 0, -126}, {0, 0, 1, -72}, {0, 0, 0, 1}};
 
-jdi_save_options o;
-jdi_save_options_init(&o);
-o.compression = "zlib";
-jdi_save_file("scan.json", root, &o);
-jdi_free(root);
+jdi_value* doc = JData.object();
+JData.set(doc, "name", JData.string("scan"));             /* set and append take ownership */
+JData.set(doc, "age", JData.integer(31));
+JData.set(doc, "affine", JData.matrix(JDI_DOUBLE, 4, 4, affine));   /* a typed 4x4 */
+JData.set(doc, "subject", JData.parse("{\"id\": \"s01\"}"));
+
+jdi_save_options o = JData.options();
+o.compression = "zstd";
+JData.save_with("scan.pmat", doc, &o);                    /* or JData.save(path, doc) */
+
+jdi_value* back = JData.load("scan.pmat");
+printf("%s %s\n", JData.as_string(JData.get(back, "name"), NULL),
+                  JData.as_string(JData.get(back, "$.subject.id"), NULL));   /* or "/subject/id" */
+char* text = JData.dumps(back, 2);                        /* JSON text */
+JData.release_buffer(text);
+JData.release(back);
+JData.release(doc);
 ```
+
+Functions return NULL, or a negative number, on failure, and `JData.error()` says why. With C11,
+`JDI_VAL(x)` makes a value of `x`'s C type: `JDI_VAL(31)` an int32, `JDI_VAL(2.5)` a double,
+`JDI_VAL("text")` a string. Every member of `JData` is also a plain function (`jdi_load`,
+`jdi_get`, `jdi_new_matrix`, ...), and C++ code uses `neurojson::jdata` instead (in C++, `jdi` is a
+namespace, so the `JData` object is declared for C only). See
+[examples/c/hello_jdata.c](examples/c/hello_jdata.c).
 
 The headers in `include/jdi` document the rest: `value.hpp` and `convert.hpp` (the value and
 its conversions), `json.hpp` and `bjdata.hpp` (the parsers and writers), `jdata.hpp` (the
