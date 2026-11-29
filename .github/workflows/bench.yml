@@ -1,6 +1,6 @@
 name: bench
 
-# bench/compare.sh on every push and pull request: jdi in C++ and against numpy .npz, HDF5 (h5py,
+# bench/compare.sh on every push and pull request: jdai in C++ and against numpy .npz, HDF5 (h5py,
 # hdf5plugin), Arrow IPC and Parquet (pyarrow), Blosc2, pyjdata and bjdata. The tables go to the
 # run's summary page, the CSV files to an artifact. Shared runners are noisy (a few cores, other
 # jobs on the host): compare rows within one run, not runs with each other.
@@ -39,7 +39,7 @@ jobs:
       - name: Run bench/compare.sh
         env:
           OUT: ${{ github.workspace }}/bench-results
-          WORK: ${{ runner.os == 'Linux' && '/dev/shm/jdibench' || format('{0}/jdibench', runner.temp) }}
+          WORK: ${{ runner.os == 'Linux' && '/dev/shm/jdaibench' || format('{0}/jdaibench', runner.temp) }}
           PYTHON: python
         run: sh bench/compare.sh ${{ inputs.repeats || '3' }} ${{ inputs.full && '--full' || '' }}
       - name: Summary

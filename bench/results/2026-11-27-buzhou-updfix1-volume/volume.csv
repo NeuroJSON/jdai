@@ -1,45 +1,45 @@
-# volume colin27_t1_tal_lin_clean.bnii 181x217x181 float32 (28.4 MB); jdi 0.1.0, blosc2 4.3.3, h5py 3.16.0; 8 threads; best of 7
+# volume colin27_t1_tal_lin_clean.bnii 181x217x181 float32 (28.4 MB); jdai 0.1.0, blosc2 4.3.3, h5py 3.16.0; 8 threads; best of 7
 family,engine,operation,seconds,bytes
-jdi,jdi zstd one stream,save,0.094859,12478248
-jdi,jdi zstd one stream,whole,0.008412,12478248
-jdi,jdi zstd one stream,slice axis 0,0.006945,12478248
-jdi,jdi zstd one stream,slice axis 1,0.006995,12478248
-jdi,jdi zstd one stream,slice axis 2,0.007322,12478248
-jdi,jdi zstd one stream,line axis 0,0.007143,12478248
-jdi,jdi zstd one stream,line axis 1,0.007053,12478248
-jdi,jdi zstd one stream,line axis 2,0.006908,12478248
-jdi,jdi zstd one stream,block 32^3,0.007418,12478248
-jdi,jdi zstd one stream,voxel,0.007055,12478248
-jdi,jdi zstd 32x32x32,save,0.027639,12651023
-jdi,jdi zstd 32x32x32,whole,0.007700,12651023
-jdi,jdi zstd 32x32x32,slice axis 0,0.001162,12651023
-jdi,jdi zstd 32x32x32,slice axis 1,0.001115,12651023
-jdi,jdi zstd 32x32x32,slice axis 2,0.001259,12651023
-jdi,jdi zstd 32x32x32,line axis 0,0.000774,12651023
-jdi,jdi zstd 32x32x32,line axis 1,0.000792,12651023
-jdi,jdi zstd 32x32x32,line axis 2,0.000732,12651023
-jdi,jdi zstd 32x32x32,block 32^3,0.000866,12651023
-jdi,jdi zstd 32x32x32,voxel,0.000605,12651023
-jdi,jdi zstd 32x32x32,update slice axis 0,0.007893,14874184
-jdi,jdi zstd 32x32x32,update line axis 2,0.003347,14874184
-jdi,jdi zstd 32x32x32,update block 32^3,0.003801,14976248
-jdi,jdi zstd 32x32x32,update voxel,0.002501,14976248
-jdi,jdi zstd 32x32x32,update whole, 1 voxel changed,0.020173,14976248
-jdi,jdi zstd 32x32x32 +index+slack+const,save,0.028025,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,whole,0.007903,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,slice axis 0,0.000690,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,slice axis 1,0.000655,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,slice axis 2,0.000896,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,line axis 0,0.000262,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,line axis 1,0.000281,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,line axis 2,0.000230,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,block 32^3,0.000397,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,voxel,0.000102,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,update slice axis 0,0.006303,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,update line axis 2,0.001703,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,update block 32^3,0.002191,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,update voxel,0.000861,13447236
-jdi,jdi zstd 32x32x32 +index+slack+const,update whole, 1 voxel changed,0.018337,13447236
+jdai,jdai zstd one stream,save,0.094859,12478248
+jdai,jdai zstd one stream,whole,0.008412,12478248
+jdai,jdai zstd one stream,slice axis 0,0.006945,12478248
+jdai,jdai zstd one stream,slice axis 1,0.006995,12478248
+jdai,jdai zstd one stream,slice axis 2,0.007322,12478248
+jdai,jdai zstd one stream,line axis 0,0.007143,12478248
+jdai,jdai zstd one stream,line axis 1,0.007053,12478248
+jdai,jdai zstd one stream,line axis 2,0.006908,12478248
+jdai,jdai zstd one stream,block 32^3,0.007418,12478248
+jdai,jdai zstd one stream,voxel,0.007055,12478248
+jdai,jdai zstd 32x32x32,save,0.027639,12651023
+jdai,jdai zstd 32x32x32,whole,0.007700,12651023
+jdai,jdai zstd 32x32x32,slice axis 0,0.001162,12651023
+jdai,jdai zstd 32x32x32,slice axis 1,0.001115,12651023
+jdai,jdai zstd 32x32x32,slice axis 2,0.001259,12651023
+jdai,jdai zstd 32x32x32,line axis 0,0.000774,12651023
+jdai,jdai zstd 32x32x32,line axis 1,0.000792,12651023
+jdai,jdai zstd 32x32x32,line axis 2,0.000732,12651023
+jdai,jdai zstd 32x32x32,block 32^3,0.000866,12651023
+jdai,jdai zstd 32x32x32,voxel,0.000605,12651023
+jdai,jdai zstd 32x32x32,update slice axis 0,0.007893,14874184
+jdai,jdai zstd 32x32x32,update line axis 2,0.003347,14874184
+jdai,jdai zstd 32x32x32,update block 32^3,0.003801,14976248
+jdai,jdai zstd 32x32x32,update voxel,0.002501,14976248
+jdai,jdai zstd 32x32x32,update whole, 1 voxel changed,0.020173,14976248
+jdai,jdai zstd 32x32x32 +index+slack+const,save,0.028025,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,whole,0.007903,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,slice axis 0,0.000690,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,slice axis 1,0.000655,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,slice axis 2,0.000896,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,line axis 0,0.000262,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,line axis 1,0.000281,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,line axis 2,0.000230,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,block 32^3,0.000397,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,voxel,0.000102,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,update slice axis 0,0.006303,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,update line axis 2,0.001703,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,update block 32^3,0.002191,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,update voxel,0.000861,13447236
+jdai,jdai zstd 32x32x32 +index+slack+const,update whole, 1 voxel changed,0.018337,13447236
 blosc2,blosc2 zstd5 32x32x32,save,0.230063,12254758
 blosc2,blosc2 zstd5 32x32x32,whole,0.012385,12254758
 blosc2,blosc2 zstd5 32x32x32,slice axis 0,0.001963,12254758
@@ -85,36 +85,36 @@ hdf5,hdf5 zstd 32x32x32,update line axis 2,0.001773,14785398
 hdf5,hdf5 zstd 32x32x32,update block 32^3,0.002276,15772043
 hdf5,hdf5 zstd 32x32x32,update voxel,0.000488,15772043
 hdf5,hdf5 zstd 32x32x32,update whole, 1 voxel changed,0.045621,15772043
-jdi,jdi lz4 32x32x32,save,0.013402,13406037
-jdi,jdi lz4 32x32x32,whole,0.006353,13406037
-jdi,jdi lz4 32x32x32,slice axis 0,0.000890,13406037
-jdi,jdi lz4 32x32x32,slice axis 1,0.000853,13406037
-jdi,jdi lz4 32x32x32,slice axis 2,0.000887,13406037
-jdi,jdi lz4 32x32x32,line axis 0,0.000697,13406037
-jdi,jdi lz4 32x32x32,line axis 1,0.000715,13406037
-jdi,jdi lz4 32x32x32,line axis 2,0.000701,13406037
-jdi,jdi lz4 32x32x32,block 32^3,0.000764,13406037
-jdi,jdi lz4 32x32x32,voxel,0.000590,13406037
-jdi,jdi lz4 32x32x32,update slice axis 0,0.004792,15851036
-jdi,jdi lz4 32x32x32,update line axis 2,0.002582,15851036
-jdi,jdi lz4 32x32x32,update block 32^3,0.002785,15851036
-jdi,jdi lz4 32x32x32,update voxel,0.001946,15851036
-jdi,jdi lz4 32x32x32,update whole, 1 voxel changed,0.009034,15851036
-jdi,jdi lz4 32x32x32 +index+slack+const,save,0.013264,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,whole,0.006449,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,slice axis 0,0.000462,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,slice axis 1,0.000405,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,slice axis 2,0.000520,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,line axis 0,0.000190,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,line axis 1,0.000218,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,line axis 2,0.000175,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,block 32^3,0.000237,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,voxel,0.000067,14232008
-jdi,jdi lz4 32x32x32 +index+slack+const,update slice axis 0,0.003276,14233459
-jdi,jdi lz4 32x32x32 +index+slack+const,update line axis 2,0.000864,14233459
-jdi,jdi lz4 32x32x32 +index+slack+const,update block 32^3,0.001088,14233459
-jdi,jdi lz4 32x32x32 +index+slack+const,update voxel,0.000228,14233459
-jdi,jdi lz4 32x32x32 +index+slack+const,update whole, 1 voxel changed,0.007513,14233459
+jdai,jdai lz4 32x32x32,save,0.013402,13406037
+jdai,jdai lz4 32x32x32,whole,0.006353,13406037
+jdai,jdai lz4 32x32x32,slice axis 0,0.000890,13406037
+jdai,jdai lz4 32x32x32,slice axis 1,0.000853,13406037
+jdai,jdai lz4 32x32x32,slice axis 2,0.000887,13406037
+jdai,jdai lz4 32x32x32,line axis 0,0.000697,13406037
+jdai,jdai lz4 32x32x32,line axis 1,0.000715,13406037
+jdai,jdai lz4 32x32x32,line axis 2,0.000701,13406037
+jdai,jdai lz4 32x32x32,block 32^3,0.000764,13406037
+jdai,jdai lz4 32x32x32,voxel,0.000590,13406037
+jdai,jdai lz4 32x32x32,update slice axis 0,0.004792,15851036
+jdai,jdai lz4 32x32x32,update line axis 2,0.002582,15851036
+jdai,jdai lz4 32x32x32,update block 32^3,0.002785,15851036
+jdai,jdai lz4 32x32x32,update voxel,0.001946,15851036
+jdai,jdai lz4 32x32x32,update whole, 1 voxel changed,0.009034,15851036
+jdai,jdai lz4 32x32x32 +index+slack+const,save,0.013264,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,whole,0.006449,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,slice axis 0,0.000462,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,slice axis 1,0.000405,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,slice axis 2,0.000520,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,line axis 0,0.000190,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,line axis 1,0.000218,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,line axis 2,0.000175,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,block 32^3,0.000237,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,voxel,0.000067,14232008
+jdai,jdai lz4 32x32x32 +index+slack+const,update slice axis 0,0.003276,14233459
+jdai,jdai lz4 32x32x32 +index+slack+const,update line axis 2,0.000864,14233459
+jdai,jdai lz4 32x32x32 +index+slack+const,update block 32^3,0.001088,14233459
+jdai,jdai lz4 32x32x32 +index+slack+const,update voxel,0.000228,14233459
+jdai,jdai lz4 32x32x32 +index+slack+const,update whole, 1 voxel changed,0.007513,14233459
 blosc2,blosc2 lz45 32x32x32,save,0.119589,13530183
 blosc2,blosc2 lz45 32x32x32,whole,0.008793,13530183
 blosc2,blosc2 lz45 32x32x32,slice axis 0,0.001133,13530183
@@ -145,36 +145,36 @@ hdf5,hdf5 lz4 32x32x32,update line axis 2,0.001076,15730295
 hdf5,hdf5 lz4 32x32x32,update block 32^3,0.001282,16741162
 hdf5,hdf5 lz4 32x32x32,update voxel,0.000396,16741162
 hdf5,hdf5 lz4 32x32x32,update whole, 1 voxel changed,0.027206,16741162
-jdi,jdi zstd 64x64x64,save,0.040443,12443453
-jdi,jdi zstd 64x64x64,whole,0.008917,12443453
-jdi,jdi zstd 64x64x64,slice axis 0,0.002218,12443453
-jdi,jdi zstd 64x64x64,slice axis 1,0.001866,12443453
-jdi,jdi zstd 64x64x64,slice axis 2,0.002154,12443453
-jdi,jdi zstd 64x64x64,line axis 0,0.001267,12443453
-jdi,jdi zstd 64x64x64,line axis 1,0.001273,12443453
-jdi,jdi zstd 64x64x64,line axis 2,0.001158,12443453
-jdi,jdi zstd 64x64x64,block 32^3,0.001048,12443453
-jdi,jdi zstd 64x64x64,voxel,0.001034,12443453
-jdi,jdi zstd 64x64x64,update slice axis 0,0.024701,16541274
-jdi,jdi zstd 64x64x64,update line axis 2,0.022069,16541274
-jdi,jdi zstd 64x64x64,update block 32^3,0.014341,16541274
-jdi,jdi zstd 64x64x64,update voxel,0.013603,16541274
-jdi,jdi zstd 64x64x64,update whole, 1 voxel changed,0.037021,16541274
-jdi,jdi zstd 64x64x64 +index+slack+const,save,0.041213,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,whole,0.008936,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,slice axis 0,0.001962,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,slice axis 1,0.001921,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,slice axis 2,0.002487,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,line axis 0,0.001265,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,line axis 1,0.001391,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,line axis 2,0.001107,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,block 32^3,0.000973,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,voxel,0.001010,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,update slice axis 0,0.023943,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,update line axis 2,0.020139,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,update block 32^3,0.011937,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,update voxel,0.011765,13221658
-jdi,jdi zstd 64x64x64 +index+slack+const,update whole, 1 voxel changed,0.034662,13221658
+jdai,jdai zstd 64x64x64,save,0.040443,12443453
+jdai,jdai zstd 64x64x64,whole,0.008917,12443453
+jdai,jdai zstd 64x64x64,slice axis 0,0.002218,12443453
+jdai,jdai zstd 64x64x64,slice axis 1,0.001866,12443453
+jdai,jdai zstd 64x64x64,slice axis 2,0.002154,12443453
+jdai,jdai zstd 64x64x64,line axis 0,0.001267,12443453
+jdai,jdai zstd 64x64x64,line axis 1,0.001273,12443453
+jdai,jdai zstd 64x64x64,line axis 2,0.001158,12443453
+jdai,jdai zstd 64x64x64,block 32^3,0.001048,12443453
+jdai,jdai zstd 64x64x64,voxel,0.001034,12443453
+jdai,jdai zstd 64x64x64,update slice axis 0,0.024701,16541274
+jdai,jdai zstd 64x64x64,update line axis 2,0.022069,16541274
+jdai,jdai zstd 64x64x64,update block 32^3,0.014341,16541274
+jdai,jdai zstd 64x64x64,update voxel,0.013603,16541274
+jdai,jdai zstd 64x64x64,update whole, 1 voxel changed,0.037021,16541274
+jdai,jdai zstd 64x64x64 +index+slack+const,save,0.041213,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,whole,0.008936,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,slice axis 0,0.001962,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,slice axis 1,0.001921,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,slice axis 2,0.002487,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,line axis 0,0.001265,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,line axis 1,0.001391,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,line axis 2,0.001107,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,block 32^3,0.000973,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,voxel,0.001010,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,update slice axis 0,0.023943,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,update line axis 2,0.020139,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,update block 32^3,0.011937,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,update voxel,0.011765,13221658
+jdai,jdai zstd 64x64x64 +index+slack+const,update whole, 1 voxel changed,0.034662,13221658
 blosc2,blosc2 zstd5 64x64x64,save,0.078907,12324666
 blosc2,blosc2 zstd5 64x64x64,whole,0.010432,12324666
 blosc2,blosc2 zstd5 64x64x64,slice axis 0,0.001789,12324666
@@ -220,36 +220,36 @@ hdf5,hdf5 zstd 64x64x64,update line axis 2,0.009094,24408922
 hdf5,hdf5 zstd 64x64x64,update block 32^3,0.002853,24410353
 hdf5,hdf5 zstd 64x64x64,update voxel,0.002833,24410353
 hdf5,hdf5 zstd 64x64x64,update whole, 1 voxel changed,0.064829,24410353
-jdi,jdi lz4 64x64x64,save,0.014619,13569633
-jdi,jdi lz4 64x64x64,whole,0.006500,13569633
-jdi,jdi lz4 64x64x64,slice axis 0,0.001185,13569633
-jdi,jdi lz4 64x64x64,slice axis 1,0.000908,13569633
-jdi,jdi lz4 64x64x64,slice axis 2,0.000980,13569633
-jdi,jdi lz4 64x64x64,line axis 0,0.000459,13569633
-jdi,jdi lz4 64x64x64,line axis 1,0.000460,13569633
-jdi,jdi lz4 64x64x64,line axis 2,0.000520,13569633
-jdi,jdi lz4 64x64x64,block 32^3,0.000321,13569633
-jdi,jdi lz4 64x64x64,voxel,0.000308,13569633
-jdi,jdi lz4 64x64x64,update slice axis 0,0.010001,17797896
-jdi,jdi lz4 64x64x64,update line axis 2,0.006455,17797896
-jdi,jdi lz4 64x64x64,update block 32^3,0.004047,17797896
-jdi,jdi lz4 64x64x64,update voxel,0.004028,17797896
-jdi,jdi lz4 64x64x64,update whole, 1 voxel changed,0.010152,17797896
-jdi,jdi lz4 64x64x64 +index+slack+const,save,0.016524,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,whole,0.008097,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,slice axis 0,0.001110,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,slice axis 1,0.000794,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,slice axis 2,0.000856,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,line axis 0,0.000322,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,line axis 1,0.000360,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,line axis 2,0.000405,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,block 32^3,0.000198,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,voxel,0.000192,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,update slice axis 0,0.008537,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,update line axis 2,0.004764,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,update block 32^3,0.001943,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,update voxel,0.001912,14415660
-jdi,jdi lz4 64x64x64 +index+slack+const,update whole, 1 voxel changed,0.007705,14415660
+jdai,jdai lz4 64x64x64,save,0.014619,13569633
+jdai,jdai lz4 64x64x64,whole,0.006500,13569633
+jdai,jdai lz4 64x64x64,slice axis 0,0.001185,13569633
+jdai,jdai lz4 64x64x64,slice axis 1,0.000908,13569633
+jdai,jdai lz4 64x64x64,slice axis 2,0.000980,13569633
+jdai,jdai lz4 64x64x64,line axis 0,0.000459,13569633
+jdai,jdai lz4 64x64x64,line axis 1,0.000460,13569633
+jdai,jdai lz4 64x64x64,line axis 2,0.000520,13569633
+jdai,jdai lz4 64x64x64,block 32^3,0.000321,13569633
+jdai,jdai lz4 64x64x64,voxel,0.000308,13569633
+jdai,jdai lz4 64x64x64,update slice axis 0,0.010001,17797896
+jdai,jdai lz4 64x64x64,update line axis 2,0.006455,17797896
+jdai,jdai lz4 64x64x64,update block 32^3,0.004047,17797896
+jdai,jdai lz4 64x64x64,update voxel,0.004028,17797896
+jdai,jdai lz4 64x64x64,update whole, 1 voxel changed,0.010152,17797896
+jdai,jdai lz4 64x64x64 +index+slack+const,save,0.016524,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,whole,0.008097,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,slice axis 0,0.001110,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,slice axis 1,0.000794,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,slice axis 2,0.000856,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,line axis 0,0.000322,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,line axis 1,0.000360,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,line axis 2,0.000405,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,block 32^3,0.000198,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,voxel,0.000192,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,update slice axis 0,0.008537,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,update line axis 2,0.004764,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,update block 32^3,0.001943,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,update voxel,0.001912,14415660
+jdai,jdai lz4 64x64x64 +index+slack+const,update whole, 1 voxel changed,0.007705,14415660
 blosc2,blosc2 lz45 64x64x64,save,0.034265,13714532
 blosc2,blosc2 lz45 64x64x64,whole,0.009066,13714532
 blosc2,blosc2 lz45 64x64x64,slice axis 0,0.000915,13714532

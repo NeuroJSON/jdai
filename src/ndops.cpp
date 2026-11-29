@@ -5,7 +5,7 @@
 
 #include "ndops.hpp"
 
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -14,7 +14,7 @@
 #include <limits>
 #include <thread>
 
-namespace jdi {
+namespace jdai {
 namespace nd {
 
 namespace {
@@ -107,11 +107,11 @@ void tile_any(const std::uint8_t* src, std::uint8_t* dst, std::size_t sstride, s
 } // namespace
 
 int threads() {
-    return jdi::threads();
+    return jdai::threads();
 }
 
 void set_threads(int n) {
-    jdi::set_threads(n);
+    jdai::set_threads(n);
 }
 
 void rowmajor_to_colmajor(const std::uint8_t* src, std::uint8_t* dst, const std::vector<std::uint64_t>& dims0, std::size_t es) {
@@ -376,4 +376,4 @@ void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, 
 }
 
 } // namespace nd
-} // namespace jdi
+} // namespace jdai

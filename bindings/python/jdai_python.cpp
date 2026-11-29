@@ -2,26 +2,26 @@
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
 /**
- * \file    jdi_python.cpp
- * @brief   jdi for Python: JSON / BJData / UBJSON / MessagePack with JData annotations (pybind11)
+ * \file    jdai_python.cpp
+ * @brief   jdai for Python: JSON / BJData / UBJSON / MessagePack with JData annotations (pybind11)
  *
- *   import jdi
- *   obj = jdi.load('data.bjd')              # or .json, .ubj, .msgpack; a file object works too
- *   jdi.save(obj, 'out.json', compression='zlib')
- *   b = jdi.dumps(obj)                      # BJData bytes (format='json' gives str)
- *   obj = jdi.loads(b)
- *   ann = jdi.encode(obj); obj = jdi.decode(ann)
+ *   import jdai
+ *   obj = jdai.load('data.bjd')              # or .json, .ubj, .msgpack; a file object works too
+ *   jdai.save(obj, 'out.json', compression='zlib')
+ *   b = jdai.dumps(obj)                      # BJData bytes (format='json' gives str)
+ *   obj = jdai.loads(b)
+ *   ann = jdai.encode(obj); obj = jdai.decode(ann)
  *
  * Values map as JSON does in Python (None, bool, int, float, str, list, dict), with:
- *  - typed N-D arrays (and decoded JData arrays) as numpy arrays that use jdi's buffers without
+ *  - typed N-D arrays (and decoded JData arrays) as numpy arrays that use jdai's buffers without
  *    a copy; column-major data keeps its memory and gets Fortran strides; complex arrays are
  *    complex64/complex128
  *  - byte arrays (BJData 'B', _ByteStream_) as bytes; char arrays ('C') as str
  *  - numbers beyond 64 bits (BJData 'H') as int, or decimal.Decimal when not whole
- *  - extensions (BJData 'E') as jdi.Extension(type, data)
+ *  - extensions (BJData 'E') as jdai.Extension(type, data)
  *  - text as str; bytes that are not UTF-8 survive as surrogate escapes (and are written back)
  * numpy arrays and scalars keep their element type when saved; Python ints take the smallest
- * integer type that holds them. The GIL is released while jdi parses, compresses and writes.
+ * integer type that holds them. The GIL is released while jdai parses, compresses and writes.
  */
 
 #include <algorithm>
@@ -37,11 +37,11 @@
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 
-#include "jdi/jdi.hpp"
-#include "jdi/stream.hpp"
+#include "jdai/jdai.hpp"
+#include "jdai/stream.hpp"
 
 namespace py = pybind11;
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -54,7 +54,7 @@ struct PyExtension {
 const int kMaxDepth = 1024;
 
 // ----------------------------------------------------------------------
-// jdi values to Python
+// jdai values to Python
 // ----------------------------------------------------------------------
 
 py::object steal(PyObject* o) {
@@ -367,7 +367,7 @@ public:
 
         const py::dtype& dt = dtype_of(a.dtype, a.complex);
 
-        // small arrays: copied into numpy's own memory (cheaper than sharing jdi's buffer with a capsule)
+        // small arrays: copied into numpy's own memory (cheaper than sharing jdai's buffer with a capsule)
         if (!a.buf.owner || n == 0 || (a.nbytes() <= (std::size_t(64) << 10) && !zero_copy_)) {
             py::array out(dt, shape, strides);
 
@@ -378,7 +378,7 @@ public:
             return out;
         }
 
-        // the numpy array holds a share of jdi's buffer
+        // the numpy array holds a share of jdai's buffer
         std::shared_ptr<void>* keep = new std::shared_ptr<void>(a.buf.owner);
         py::capsule owner(keep, [](void* p) {
             delete static_cast<std::shared_ptr<void>*>(p);
@@ -388,7 +388,7 @@ public:
 };
 
 // ----------------------------------------------------------------------
-// documents straight to Python objects (a jdi::Builder): no jdi::Value tree in between
+// documents straight to Python objects (a jdai::Builder): no jdai::Value tree in between
 // ----------------------------------------------------------------------
 
 class PyBuilder : public Builder {
@@ -693,7 +693,7 @@ private:
 };
 
 // ----------------------------------------------------------------------
-// Python objects to jdi values
+// Python objects to jdai values
 // ----------------------------------------------------------------------
 
 class PyBjdataWriter;
@@ -808,7 +808,7 @@ public:
             return (*this)(o.attr("tolist")(), depth);
         }
 
-        throw py::type_error(std::string("jdi cannot store values of type ") + Py_TYPE(p)->tp_name);
+        throw py::type_error(std::string("jdai cannot store values of type ") + Py_TYPE(p)->tp_name);
     }
 
 private:
@@ -1272,14 +1272,14 @@ py::object py_load(py::object path, const std::string& format, bool decode, cons
     if (o.keys.empty()) {
         PyBuilder pb;
         pb.views(view);
-        jdi::load(p, pb, o);
+        jdai::load(p, pb, o);
         return pb.result();
     }
 
     Value v;
     {
         py::gil_scoped_release nogil;
-        v = jdi::load(p, o);
+        v = jdai::load(p, o);
     }
     ToPython tp;
     tp.zero_copy_ = view;
@@ -1291,8 +1291,8 @@ void repack_over(const std::string& p, double share) {
     if (share > 0) {
         py::gil_scoped_release nogil;
 
-        if (jdi::moved_fraction(p) > share) {
-            jdi::repack(p);
+        if (jdai::moved_fraction(p) > share) {
+            jdai::repack(p);
         }
     }
 }
@@ -1366,7 +1366,7 @@ py::object py_update_region_once(py::object path, const std::string& key, py::ob
     }
 
     if (!tiled) {
-        throw py::value_error(key + " is not an array stored in N-D tiles (save it with chunks=[...]); use jdi.update");
+        throw py::value_error(key + " is not an array stored in N-D tiles (save it with chunks=[...]); use jdai.update");
     }
 
     std::vector<std::uint64_t> lo, hi, blo, bhi;
@@ -1431,7 +1431,7 @@ py::object py_update_region_once(py::object path, const std::string& key, py::ob
         py::gil_scoped_release nogil;
 
         if (!again.open(p, key, o)) {
-            throw Error("jdi: the member changed during the update");
+            throw Error("jdai: the member changed during the update");
         }
 
         zero.assign(again.size().size(), 0);
@@ -1453,7 +1453,7 @@ py::object py_update_region_once(py::object path, const std::string& key, py::ob
     Value nv = conv(a);
     {
         py::gil_scoped_release nogil;
-        jdi::update(p, key, nv, so);
+        jdai::update(p, key, nv, so);
     }
     return py::bool_(false);
 }
@@ -1482,7 +1482,7 @@ py::object py_load_region(py::object path, const std::string& key, py::object re
     } else {
         {
             py::gil_scoped_release nogil;
-            v = jdi::load(p, o);
+            v = jdai::load(p, o);
         }
         m = v.is_object() ? v.find(key) : nullptr;
 
@@ -1526,11 +1526,11 @@ py::object py_load_region(py::object path, const std::string& key, py::object re
             py::gil_scoped_release nogil;
 
             if (!m) {
-                v = jdi::load(p, o);
+                v = jdai::load(p, o);
                 m = v.is_object() ? v.find(key) : nullptr;
 
                 if (!m) {
-                    throw Error("jdi: the member disappeared");
+                    throw Error("jdai: the member disappeared");
                 }
             }
 
@@ -1585,15 +1585,15 @@ py::object py_mmap(py::object path, bool scan) {
     return ToPython()(t.to_value());
 }
 
-#define JDI_SAVE_ARGS                                                                                                    \
+#define JDAI_SAVE_ARGS                                                                                                    \
     py::object compression, int level, std::uint64_t compress_min, bool annotate, int shuffle, py::object chunks,       \
         py::object indent, int float_digits, const std::string &nonfinite, py::object soa, double soa_threshold, bool compact, \
         py::object mmap, bool enums
 
-#define JDI_SAVE_PASS compression, level, compress_min, annotate, shuffle, chunks, indent, float_digits, nonfinite, soa, soa_threshold, compact, mmap, enums
+#define JDAI_SAVE_PASS compression, level, compress_min, annotate, shuffle, chunks, indent, float_digits, nonfinite, soa, soa_threshold, compact, mmap, enums
 
 // ----------------------------------------------------------------------
-// Python objects straight to BJData (a jdi::BjdataStream): no jdi::Value tree for plain values
+// Python objects straight to BJData (a jdai::BjdataStream): no jdai::Value tree for plain values
 // ----------------------------------------------------------------------
 
 /** @brief Writes dicts, lists, str, int, float, bool and None directly, as the Value path would write
@@ -2153,7 +2153,7 @@ private:
 
 /** @brief Whether a save goes through PyBjdataWriter: BJData with the options it writes as the Value
  *  path does */
-bool g_direct = true;                       ///< jdi._set_direct(False): the Value path (for tests)
+bool g_direct = true;                       ///< jdai._set_direct(False): the Value path (for tests)
 
 bool direct_bjdata(const SaveOptions& o) {
     return g_direct && o.format == Format::BJData && !o.binary.compact && !o.binary.ubjson && !o.binary.typed_objects && o.binary.typed_list_min == 0;
@@ -2170,8 +2170,8 @@ bool wants_table(const SaveOptions& o, const std::string& path) {
     return e == "pmat" || e == "jmat" || e == "bmmap" || e == "jmmap";
 }
 
-py::object py_dumps(py::object obj, const std::string& format, bool encode, JDI_SAVE_ARGS) {
-    SaveOptions o = save_options(format, encode, JDI_SAVE_PASS);
+py::object py_dumps(py::object obj, const std::string& format, bool encode, JDAI_SAVE_ARGS) {
+    SaveOptions o = save_options(format, encode, JDAI_SAVE_PASS);
 
     if (o.format == Format::Auto) {
         o.format = Format::BJData;
@@ -2205,7 +2205,7 @@ py::object py_dumps(py::object obj, const std::string& format, bool encode, JDI_
     return py::bytes(out);
 }
 
-void py_save(py::object obj, py::object path, const std::string& format, bool encode, JDI_SAVE_ARGS) {
+void py_save(py::object obj, py::object path, const std::string& format, bool encode, JDAI_SAVE_ARGS) {
     if (py::hasattr(path, "write") && !py::isinstance<py::str>(path)) {
         std::string fmt = format;
 
@@ -2215,12 +2215,12 @@ void py_save(py::object obj, py::object path, const std::string& format, bool en
             fmt = textmode ? "json" : "bjdata";
         }
 
-        path.attr("write")(py_dumps(obj, fmt, encode, JDI_SAVE_PASS));
+        path.attr("write")(py_dumps(obj, fmt, encode, JDAI_SAVE_PASS));
         return;
     }
 
     const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
-    SaveOptions o = save_options(format, encode, JDI_SAVE_PASS);
+    SaveOptions o = save_options(format, encode, JDAI_SAVE_PASS);
 
     if (o.format == Format::Auto) {
         o.format = format_of_path(p);
@@ -2244,20 +2244,20 @@ void py_save(py::object obj, py::object path, const std::string& format, bool en
     Value v = conv(obj);
     {
         py::gil_scoped_release nogil;
-        jdi::save(p, v, o);
+        jdai::save(p, v, o);
         v = Value();
     }
 }
 
-void py_update(py::object path, const std::string& key, py::object obj, const std::string& format, bool encode, JDI_SAVE_ARGS,
+void py_update(py::object path, const std::string& key, py::object obj, const std::string& format, bool encode, JDAI_SAVE_ARGS,
                double repack_share) {
     const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
-    SaveOptions o = save_options(format, encode, JDI_SAVE_PASS);
+    SaveOptions o = save_options(format, encode, JDAI_SAVE_PASS);
     FromPython conv;
     Value v = conv(obj);
     {
         py::gil_scoped_release nogil;
-        jdi::update(p, key, v, o);
+        jdai::update(p, key, v, o);
         v = Value();
     }
     repack_over(p, repack_share);
@@ -2269,7 +2269,7 @@ py::tuple py_repack(py::object path, py::object out, std::size_t slack) {
     std::pair<std::uint64_t, std::uint64_t> r;
     {
         py::gil_scoped_release nogil;
-        r = jdi::repack(p, q, slack);
+        r = jdai::repack(p, q, slack);
     }
     return py::make_tuple(r.first, r.second);
 }
@@ -2304,11 +2304,11 @@ py::object py_decode(py::object obj, const std::string& order) {
 
 } // namespace
 
-PYBIND11_MODULE(jdi, m) {
-    m.doc() = "jdi: fast JSON, BJData, UBJSON and MessagePack I/O with JData annotations (numpy arrays, compression)";
+PYBIND11_MODULE(jdai, m) {
+    m.doc() = "jdai: fast JSON, BJData, UBJSON and MessagePack I/O with JData annotations (numpy arrays, compression)";
     m.attr("__version__") = version();
 
-    static py::exception<Error> err(m, "JdiError", PyExc_ValueError);
+    static py::exception<Error> err(m, "JdaiError", PyExc_ValueError);
     py::register_exception_translator([](std::exception_ptr p) {
         try {
             if (p) {
@@ -2333,7 +2333,7 @@ PYBIND11_MODULE(jdi, m) {
             return a.type == b.type && std::string(a.data) == std::string(b.data);
         })
         .def("__repr__", [](const PyExtension& e) {
-            return "jdi.Extension(type=" + std::to_string(e.type) + ", data=" + py::repr(e.data).cast<std::string>() + ")";
+            return "jdai.Extension(type=" + std::to_string(e.type) + ", data=" + py::repr(e.data).cast<std::string>() + ")";
         });
 
     const char* load_doc =
@@ -2355,13 +2355,13 @@ PYBIND11_MODULE(jdi, m) {
           py::arg("format") = "auto", py::arg("decode") = true, py::arg("order") = "keep", py::arg("soa") = "records",
           py::arg("keys") = py::none(), py::arg("mmap") = true);
     m.def("load_region", &py_load_region,
-          "One region of an array member, numpy-style: jdi.load_region(path, 'img', (slice(None), 90, slice(10, 20))).\n"
+          "One region of an array member, numpy-style: jdai.load_region(path, 'img', (slice(None), 90, slice(10, 20))).\n"
           "Reads the member through the file's JSON-Mmap table and, for an array stored in N-D tiles (chunks=[...]),\n"
           "decompresses only the tiles the region meets; other arrays are decoded whole and indexed.",
           py::arg("path"), py::arg("key"), py::arg("region"), py::arg("order") = "keep");
     m.def("update_region", &py_update_region,
           "Write values into a region of an array member stored in N-D tiles, numpy-style:\n"
-          "jdi.update_region(path, 'img', (slice(None), 90), new_slice). Only the tiles the region meets are\n"
+          "jdai.update_region(path, 'img', (slice(None), 90), new_slice). Only the tiles the region meets are\n"
           "decoded, changed, recompressed and written back, each into its slot (its old chunk and the slack after\n"
           "it). When a chunk no longer fits, the member is rewritten whole with the same layout. constants: store\n"
           "a tile of one value as that number. Returns True when the update was done in place.",
@@ -2374,7 +2374,7 @@ PYBIND11_MODULE(jdi, m) {
           py::arg("path"), py::arg("out") = py::none(), py::arg("slack") = 16);
     m.def("moved_fraction", &moved_fraction,
           "The share of a file's bytes after its document: values and chunks moved by updates, and what they left\n"
-          "behind (0: nothing moved). jdi.update(..., repack=0.25) repacks the file when this passes 0.25.",
+          "behind (0: nothing moved). jdai.update(..., repack=0.25) repacks the file when this passes 0.25.",
           py::arg("path"));
     m.def("mmap", &py_mmap,
           "The JSON-Mmap table of a file, inline ([table]{document}) or standalone (file.jmmap / file.bmmap):\n"
@@ -2397,10 +2397,10 @@ PYBIND11_MODULE(jdi, m) {
         "compression: None, 'zlib', 'gzip', 'zstd', 'lz4', 'lz4hc', 'lzma', 'lzip', 'xz'; level; compress_min: compress\n"
         "arrays of more elements than this. annotate: annotate every array. shuffle: byte-shuffle before compressing.\n"
         "chunks: compress in chunks of this shape; 'auto': N-D tiles of about 256 KiB-1 MiB for arrays of 2 MiB or more\n"
-        "(jdi's auto_chunks), one payload for the rest; or a dict {'shape': 'auto' or [...], 'index', 'slack', 'constants'}. JSON: indent (int or str), float_digits (0: shortest round trip),\n"
+        "(jdai's auto_chunks), one payload for the rest; or a dict {'shape': 'auto' or [...], 'index', 'slack', 'constants'}. JSON: indent (int or str), float_digits (0: shortest round trip),\n"
         "nonfinite ('jdata': \"_NaN_\"/\"_Inf_\", 'null', 'literal'). BJData: soa ('col', 'row' or None) for lists of\n"
         "same-shaped dicts, soa_threshold, compact (smallest integer types). mmap: a JSON-Mmap table before the\n"
-        "document (None: for .pmat, .jmat, .bmmap and .jmmap files; JSON and BJData), for jdi.update and keys=.\n"
+        "document (None: for .pmat, .jmat, .bmmap and .jmmap files; JSON and BJData), for jdai.update and keys=.\n"
         "enum: lists of 16 or more strings with at most half as many distinct ones are stored as JData\n"
         "enumerations (_EnumKey_ / _EnumValue_: each distinct string once, and integer codes); read back as lists.";
 
@@ -2425,8 +2425,8 @@ PYBIND11_MODULE(jdi, m) {
     m.def("decode", &py_decode, "Turn the JData annotations in a value back into numpy arrays (order: 'keep', 'C' or 'F')",
           py::arg("obj"), py::arg("order") = "keep");
 
-    m.def("_set_direct", [](bool on) { g_direct = on; }, "Testing: save BJData straight from Python objects (True, the default) or through a jdi tree");
-    m.def("threads", []() { return threads(); }, "The number of threads jdi uses (compression, array decoding)");
-    m.def("set_threads", [](int n) { set_threads(n); }, "Set the number of threads jdi uses (0: the default, at most 8)",
+    m.def("_set_direct", [](bool on) { g_direct = on; }, "Testing: save BJData straight from Python objects (True, the default) or through a jdai tree");
+    m.def("threads", []() { return threads(); }, "The number of threads jdai uses (compression, array decoding)");
+    m.def("set_threads", [](int n) { set_threads(n); }, "Set the number of threads jdai uses (0: the default, at most 8)",
           py::arg("n"));
 }

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Qianqian Fang. All rights reserved.
 # Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
-"""save/load timings of the jdi Python module and of other formats, run as black boxes
+"""save/load timings of the jdai Python module and of other formats, run as black boxes
 (bench/README.md): numpy .npz (np.savez, np.savez_compressed), HDF5 (h5py, raw and gzip), Apache
 Arrow IPC files (Feather v2: raw, lz4, zstd) and Parquet (snappy, zstd) through pyarrow, pyjdata
 (jdata.save/load, BJData), and for tree documents the json module, orjson, msgpack and bjdata.
@@ -12,14 +12,14 @@ Arrow and Parquet hold tables: an array case is stored as one flattened column p
 in the schema metadata) and read back into numpy arrays of that shape. The `table` case (1 million
 rows: int64, two float64, int32 and bool columns, a 20-value category and a string column) is the
 kind of data Parquet is made for; there every format's load gives numpy columns and Python lists of
-strings (as jdi returns them), and the `*_arrow` rows time Arrow's own read alone, without that
+strings (as jdai returns them), and the `*_arrow` rows time Arrow's own read alone, without that
 conversion.
 
     python bench_python.py [folder] [repeats] [--docs-only] [document.json ...]
 
 Each save and load is the best of `repeats` warm runs (default 3); files go to folder (default: a
 temporary one; a RAM disk such as /dev/shm gives numbers that are not the disk's). Prints CSV:
-case,format,save_s,load_s,bytes. The array cases are those of bench_jdi.cpp."""
+case,format,save_s,load_s,bytes. The array cases are those of bench_jdai.cpp."""
 
 import importlib
 import json
@@ -30,7 +30,7 @@ import time
 
 import numpy as np
 
-import jdi
+import jdai
 
 
 def optional(name):
@@ -118,7 +118,7 @@ def to_arrow(d):
 
 
 def from_arrow(t):
-    """numpy arrays (and Python lists for text), as jdi returns them"""
+    """numpy arrays (and Python lists for text), as jdai returns them"""
     meta = {k.decode(): json.loads(v) for k, v in (t.schema.metadata or {}).items()}
     out = {}
     for name in t.column_names:
@@ -151,18 +151,18 @@ def arrow_formats(table_case):
 
 def table_formats():
     f = {}
-    for name, zip_ in (("jdi_bjd", None), ("jdi_bjd_zstd", "zstd"), ("jdi_bjd_lz4", "lz4")):
-        f[name] = ("bjd", lambda d, p, z=zip_: jdi.save(d, p, compression=z, compress_min=0), jdi.load)
-    f["jdi_json_zstd"] = ("json", lambda d, p: jdi.save(d, p, compression="zstd", compress_min=0), jdi.load)
+    for name, zip_ in (("jdai_bjd", None), ("jdai_bjd_zstd", "zstd"), ("jdai_bjd_lz4", "lz4")):
+        f[name] = ("bjd", lambda d, p, z=zip_: jdai.save(d, p, compression=z, compress_min=0), jdai.load)
+    f["jdai_json_zstd"] = ("json", lambda d, p: jdai.save(d, p, compression="zstd", compress_min=0), jdai.load)
     f.update(arrow_formats(True))
     return f
 
 
 def array_formats():
     f = {}
-    for name, zip_ in (("jdi_bjd", None), ("jdi_bjd_zlib", "zlib"), ("jdi_bjd_zstd", "zstd"), ("jdi_bjd_lz4", "lz4")):
-        f[name] = ("bjd", lambda d, p, z=zip_: jdi.save(d, p, compression=z, compress_min=0), jdi.load)
-    f["jdi_json_zstd"] = ("json", lambda d, p: jdi.save(d, p, compression="zstd", compress_min=0), jdi.load)
+    for name, zip_ in (("jdai_bjd", None), ("jdai_bjd_zlib", "zlib"), ("jdai_bjd_zstd", "zstd"), ("jdai_bjd_lz4", "lz4")):
+        f[name] = ("bjd", lambda d, p, z=zip_: jdai.save(d, p, compression=z, compress_min=0), jdai.load)
+    f["jdai_json_zstd"] = ("json", lambda d, p: jdai.save(d, p, compression="zstd", compress_min=0), jdai.load)
     f["npz"] = ("npz", lambda d, p: np.savez(p, **{k.replace("/", "."): v for k, v in flat(d).items()}),
                 lambda p: dict(np.load(p)))
     f["npz_zip"] = ("npz", lambda d, p: np.savez_compressed(p, **{k.replace("/", "."): v for k, v in flat(d).items()}),
@@ -190,9 +190,9 @@ def array_formats():
 
 def tree_formats():
     f = {
-        "jdi_json": ("json", lambda d, p: jdi.save(d, p), jdi.load),
-        "jdi_bjd": ("bjd", lambda d, p: jdi.save(d, p), jdi.load),
-        "jdi_msgpack": ("msgpack", lambda d, p: jdi.save(d, p), jdi.load),
+        "jdai_json": ("json", lambda d, p: jdai.save(d, p), jdai.load),
+        "jdai_bjd": ("bjd", lambda d, p: jdai.save(d, p), jdai.load),
+        "jdai_msgpack": ("msgpack", lambda d, p: jdai.save(d, p), jdai.load),
         "json": ("json", lambda d, p: open(p, "w").write(json.dumps(d, separators=(",", ":"))),
                  lambda p: json.loads(open(p, "rb").read())),
     }
@@ -221,8 +221,8 @@ def run(name, value, formats):
         os.remove(path)
 
 
-print("# jdi %s, %d threads, numpy %s%s%s, best of %d, files in %s" % (
-    jdi.__version__, jdi.threads(), np.__version__, ", h5py %s" % h5py.__version__ if h5py else "",
+print("# jdai %s, %d threads, numpy %s%s%s, best of %d, files in %s" % (
+    jdai.__version__, jdai.threads(), np.__version__, ", h5py %s" % h5py.__version__ if h5py else "",
     ", pyarrow %s" % pa.__version__ if pa else "", repeats, folder))
 print("case,format,save_s,load_s,bytes")
 if pa:

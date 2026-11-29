@@ -15,7 +15,7 @@
 #include <intrin.h>
 #endif
 
-namespace jdi {
+namespace jdai {
 namespace bits {
 
 inline int ctz64(std::uint64_t x) {
@@ -49,4 +49,4 @@ inline int highbit32(std::uint32_t x) {
 }
 
 } // namespace bits
-} // namespace jdi
+} // namespace jdai

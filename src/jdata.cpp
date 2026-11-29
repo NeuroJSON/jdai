@@ -6,7 +6,7 @@
  * @brief   JData annotations: decoding (jdata_decode) and encoding (jdata_encode)
  *
  * Ported from mimagen's jdatadecode/jdataencode (mima_jdata.cpp) and the array decoder of its
- * native files (mima_native.cpp: decode_array, decode_numeric_pure), onto jdi values. As there,
+ * native files (mima_native.cpp: decode_array, decode_numeric_pure), onto jdai values. As there,
  * compressed payloads are inflated straight into the result's memory (unshuffled on the way);
  * unlike there, arrays keep the memory order they were stored in (row-major unless _ArrayOrder_
  * says otherwise) instead of being permuted to column-major, so a row-major payload needs no
@@ -21,13 +21,13 @@
 #include <memory>
 #include <unordered_map>
 
-#include "jdi/codec.hpp"
-#include "jdi/jdata.hpp"
+#include "jdai/codec.hpp"
+#include "jdai/jdata.hpp"
 #include "chunks.hpp"
 #include "ndops.hpp"
 #include "threads.hpp"
 
-namespace jdi {
+namespace jdai {
 
 const Value* jdata_field(const Value& obj, const char* keyword) {
     if (!obj.is_object()) {
@@ -519,7 +519,7 @@ struct Decoder {
 
         const Value* fill = jdata_field(a, "_ArrayFillValue_");
         const std::size_t sh = static_cast<std::size_t>(shuffle);
-        // the tiles, each on its own (on jdi's threads); a tile that is a range of the whole array is
+        // the tiles, each on its own (on jdai's threads); a tile that is a range of the whole array is
         // decoded in place, any other through a buffer
         parallel_jobs(static_cast<std::size_t>(g->ntiles), [&](std::size_t c) {
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
@@ -1311,7 +1311,7 @@ struct Encoder {
     /** @brief The annotation m of array a, finished with its chunks: flat chunks of the pre-processed
      *  buffer pre (one-element cs), else N-D tiles of a's own dimensions (in _ArraySize_
      *  coordinates; missing trailing entries the full extent), each tile compressed on its own, on
-     *  jdi's threads. With o.chunk_constants a tile of one value is that number; with o.chunk_index
+     *  jdai's threads. With o.chunk_constants a tile of one value is that number; with o.chunk_index
      *  an _ArrayChunkIndex_ (filled in by the BJData writer) comes before _ArrayZipData_ */
     Value chunked(const NDArray& a, const NDArray& pre, bool colmajor, std::size_t es, const std::vector<std::uint64_t>& zs, Members m,
                   std::vector<std::uint64_t> cs) const {
@@ -1849,4 +1849,4 @@ bool sparse_view(const Value& v, SparseView& s) {
     return true;
 }
 
-} // namespace jdi
+} // namespace jdai

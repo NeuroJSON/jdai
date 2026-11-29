@@ -2,10 +2,10 @@
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
 /**
- * \file    bench_jdi.cpp
- * @brief   save/load timings of jdi in every format and codec (bench/README.md)
+ * \file    bench_jdai.cpp
+ * @brief   save/load timings of jdai in every format and codec (bench/README.md)
  *
- *   bench_jdi [folder] [repeats] [document.json ...]
+ *   bench_jdai [folder] [repeats] [document.json ...]
  *
  * Writes files to folder (default: the current one; use a RAM disk such as /dev/shm for numbers
  * that are not the disk's), each save and load timed as the best of `repeats` runs (default 3),
@@ -23,9 +23,9 @@
 #include <string>
 #include <vector>
 
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -174,7 +174,7 @@ void run(const std::string& name, const Value& v, const std::string& dir, int re
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : ".";
     const int repeats = argc > 2 ? std::max(1, std::atoi(argv[2])) : 3;
-    std::printf("# jdi %s, %d threads, best of %d, files in %s\n", version(), threads(), repeats, dir.c_str());
+    std::printf("# jdai %s, %d threads, best of %d, files in %s\n", version(), threads(), repeats, dir.c_str());
     std::printf("case,format,save_s,load_s,bytes\n");
 
     std::vector<std::pair<std::string, Value> > all = cases();

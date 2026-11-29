@@ -17,7 +17,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace jdi {
+namespace jdai {
 namespace chunks {
 
 struct Grid {
@@ -58,4 +58,4 @@ struct Grid {
 };
 
 } // namespace chunks
-} // namespace jdi
+} // namespace jdai

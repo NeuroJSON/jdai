@@ -2,8 +2,8 @@
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
 /**
- * \file    jdi/codec.hpp
- * @brief   DEFLATE, zlib and gzip streams (RFC 1950, 1951, 1952), written for jdi
+ * \file    jdai/codec.hpp
+ * @brief   DEFLATE, zlib and gzip streams (RFC 1950, 1951, 1952), written for jdai
  *
  * A table-driven inflater and an LZ77 + Huffman deflater with zlib-style
  * levels, plus the block-parallel "zlibmt" layout of the holder's zmat and
@@ -19,9 +19,9 @@
 #include <stdexcept>
 #include <vector>
 
-namespace jdi {
+namespace jdai {
 
-/** @brief Threads jdi's parallel work uses (compression, decompression, transposes, large copies
+/** @brief Threads jdai's parallel work uses (compression, decompression, transposes, large copies
  *  and record filling): set_threads(n) for n > 0, else 8 (or the machine's hardware threads
  *  when fewer). Per-call options that name a thread count override it. Thread-safe. */
 int threads();
@@ -164,4 +164,4 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
 Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const CodecOptions& o = CodecOptions());
 
 } // namespace codec
-} // namespace jdi
+} // namespace jdai

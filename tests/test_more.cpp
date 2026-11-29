@@ -15,20 +15,20 @@
 #include <unordered_set>
 
 #include "check.hpp"
-#include "jdi/jdi.h"
-#include "jdi/jdi.hpp"
-#include "jdi/builder.hpp"
-#include "jdi/mmap.hpp"
-#include "jdi/json.hpp"
-#include "jdi/bjdata.hpp"
+#include "jdai/jdai.h"
+#include "jdai/jdai.hpp"
+#include "jdai/builder.hpp"
+#include "jdai/mmap.hpp"
+#include "jdai/json.hpp"
+#include "jdai/bjdata.hpp"
 
-using namespace jdi;
+using namespace jdai;
 using namespace neurojson::literals;
 
 namespace {
 
 std::string out(const std::string& name) {
-    return std::string(JDI_TEST_OUT) + "/more_" + name;
+    return std::string(JDAI_TEST_OUT) + "/more_" + name;
 }
 
 std::string slurp(const std::string& path) {
@@ -564,52 +564,52 @@ TEST(convert_corners) {
 
 TEST(c_interface_errors) {
     // NULLs and out-of-range indices: NULL or a negative result, and an error message
-    CHECK(jdi_get_double(nullptr) == 0 && jdi_get_int64(nullptr) == 0);   // scalar getters take NULL quietly
-    CHECK(jdi_nd_data(nullptr, nullptr) == nullptr && std::strlen(jdi_last_error()) > 0);
-    CHECK(jdi_load_file(nullptr, JDI_AUTO, 0) == nullptr && jdi_load_buffer(nullptr, 5, JDI_AUTO, 0) == nullptr);
-    CHECK(jdi_save_file(nullptr, nullptr, nullptr) < 0 && jdi_save_buffer(nullptr, nullptr, nullptr) == nullptr);
-    jdi_save_options_init(nullptr);
-    jdi_value* nv = jdi_copy(nullptr);
-    CHECK(nv && jdi_kind_of(nv) == JDI_NULL);
-    jdi_free(nv);
-    CHECK(jdi_get_string(nullptr, nullptr) == nullptr);
-    jdi_value* doc = jdi_parse("{\"a\": [1, 2], \"s\": \"text\"}");
-    jdi_value* dc = jdi_copy(doc);
-    CHECK(jdi_equal(doc, dc));
-    jdi_free(dc);
-    CHECK(jdi_array_get(jdi_get(doc, "a"), 9) == nullptr && jdi_object_key(doc, 9, nullptr) == nullptr && jdi_object_value(doc, 9) == nullptr);
+    CHECK(jdai_get_double(nullptr) == 0 && jdai_get_int64(nullptr) == 0);   // scalar getters take NULL quietly
+    CHECK(jdai_nd_data(nullptr, nullptr) == nullptr && std::strlen(jdai_last_error()) > 0);
+    CHECK(jdai_load_file(nullptr, JDAI_AUTO, 0) == nullptr && jdai_load_buffer(nullptr, 5, JDAI_AUTO, 0) == nullptr);
+    CHECK(jdai_save_file(nullptr, nullptr, nullptr) < 0 && jdai_save_buffer(nullptr, nullptr, nullptr) == nullptr);
+    jdai_save_options_init(nullptr);
+    jdai_value* nv = jdai_copy(nullptr);
+    CHECK(nv && jdai_kind_of(nv) == JDAI_NULL);
+    jdai_free(nv);
+    CHECK(jdai_get_string(nullptr, nullptr) == nullptr);
+    jdai_value* doc = jdai_parse("{\"a\": [1, 2], \"s\": \"text\"}");
+    jdai_value* dc = jdai_copy(doc);
+    CHECK(jdai_equal(doc, dc));
+    jdai_free(dc);
+    CHECK(jdai_array_get(jdai_get(doc, "a"), 9) == nullptr && jdai_object_key(doc, 9, nullptr) == nullptr && jdai_object_value(doc, 9) == nullptr);
     std::size_t len = 0;
-    CHECK(std::string(jdi_object_key(doc, 1, &len)) == "s" && len == 1);
-    CHECK(jdi_nd_mutable_data(nullptr) == nullptr && jdi_get(doc, nullptr) == nullptr);
-    CHECK(jdi_load(nullptr) == nullptr && jdi_save_with(nullptr, doc, nullptr) < 0 && jdi_parse(nullptr) == nullptr);
-    CHECK(jdi_from_bjdata(nullptr, 5) == nullptr && jdi_dumps(nullptr, 0) == nullptr && jdi_to_bjdata(nullptr, nullptr) == nullptr);
-    CHECK(jdi_new_number(JDI_LOGICAL, 1) == nullptr || true);
-    jdi_value* scalar = jdi_new_ndarray(JDI_DOUBLE, 0, nullptr, JDI_ROWMAJOR, 0, nullptr);   // 0-D: allowed
+    CHECK(std::string(jdai_object_key(doc, 1, &len)) == "s" && len == 1);
+    CHECK(jdai_nd_mutable_data(nullptr) == nullptr && jdai_get(doc, nullptr) == nullptr);
+    CHECK(jdai_load(nullptr) == nullptr && jdai_save_with(nullptr, doc, nullptr) < 0 && jdai_parse(nullptr) == nullptr);
+    CHECK(jdai_from_bjdata(nullptr, 5) == nullptr && jdai_dumps(nullptr, 0) == nullptr && jdai_to_bjdata(nullptr, nullptr) == nullptr);
+    CHECK(jdai_new_number(JDAI_LOGICAL, 1) == nullptr || true);
+    jdai_value* scalar = jdai_new_ndarray(JDAI_DOUBLE, 0, nullptr, JDAI_ROWMAJOR, 0, nullptr);   // 0-D: allowed
     CHECK(scalar != nullptr);
-    jdi_free(scalar);
-    CHECK(jdi_new_ndarray(JDI_DOUBLE, 2, nullptr, JDI_ROWMAJOR, 0, nullptr) == nullptr);
+    jdai_free(scalar);
+    CHECK(jdai_new_ndarray(JDAI_DOUBLE, 2, nullptr, JDAI_ROWMAJOR, 0, nullptr) == nullptr);
     void* o = nullptr;
     std::size_t on = 0;
-    CHECK(jdi_compress(nullptr, "x", 1, 0, &o, &on) < 0 && jdi_decompress("zlib", nullptr, 1, &o, &on) < 0);
+    CHECK(jdai_compress(nullptr, "x", 1, 0, &o, &on) < 0 && jdai_decompress("zlib", nullptr, 1, &o, &on) < 0);
 
     // an extension value, and sparse arrays (real and complex)
     const char ext[] = {'E', 'U', 7, 'U', 3, 'a', 'b', 'c'};
-    jdi_value* e = jdi_load_buffer(ext, sizeof(ext), JDI_BJDATA, 0);
+    jdai_value* e = jdai_load_buffer(ext, sizeof(ext), JDAI_BJDATA, 0);
     std::size_t en = 0;
-    CHECK(e && jdi_ext_type(e) == 7 && std::memcmp(jdi_ext_data(e, &en), "abc", 3) == 0 && en == 3);
-    jdi_free(e);
-    CHECK(jdi_sparse_info(doc, nullptr, nullptr, nullptr, nullptr) == 0);
+    CHECK(e && jdai_ext_type(e) == 7 && std::memcmp(jdai_ext_data(e, &en), "abc", 3) == 0 && en == 3);
+    jdai_free(e);
+    CHECK(jdai_sparse_info(doc, nullptr, nullptr, nullptr, nullptr) == 0);
     std::uint64_t si[1], sj[1];
     double sre[1], sim[1];
-    CHECK(jdi_sparse_get(doc, si, sj, sre, sim) < 0);
-    jdi_value* sp = jdi_parse("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[2,2],\"_ArrayIsSparse_\":true,\"_ArrayIsComplex_\":true,"
+    CHECK(jdai_sparse_get(doc, si, sj, sre, sim) < 0);
+    jdai_value* sp = jdai_parse("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[2,2],\"_ArrayIsSparse_\":true,\"_ArrayIsComplex_\":true,"
                               "\"_ArrayData_\":[[2],[1],[3.5],[-1]]}");
     std::uint64_t rows = 0, cols = 0, nnz = 0;
     int cplx = 0;
-    CHECK(sp && jdi_sparse_info(sp, &rows, &cols, &nnz, &cplx) == 1 && rows == 2 && nnz == 1 && cplx == 1);
-    CHECK(jdi_sparse_get(sp, si, sj, sre, sim) == 0 && si[0] == 1 && sj[0] == 0 && sre[0] == 3.5 && sim[0] == -1);
-    jdi_free(sp);
-    jdi_free(doc);
+    CHECK(sp && jdai_sparse_info(sp, &rows, &cols, &nnz, &cplx) == 1 && rows == 2 && nnz == 1 && cplx == 1);
+    CHECK(jdai_sparse_get(sp, si, sj, sre, sim) == 0 && si[0] == 1 && sj[0] == 0 && sre[0] == 3.5 && sim[0] == -1);
+    jdai_free(sp);
+    jdai_free(doc);
 }
 
 namespace {
@@ -1151,4 +1151,4 @@ TEST(json_and_msgpack_corners) {
     CHECK_THROWS(parse_msgpack(reinterpret_cast<const std::uint8_t*>(""), 0));
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

@@ -2,8 +2,8 @@
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
 /**
- * \file    jdiconv.cpp
- * @brief   jdiconv: convert, validate and summarize JSON, BJData, UBJSON and MessagePack files
+ * \file    jdaiconv.cpp
+ * @brief   jdaiconv: convert, validate and summarize JSON, BJData, UBJSON and MessagePack files
  */
 
 #include <cstdio>
@@ -13,16 +13,16 @@
 #include <iterator>
 #include <string>
 
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
 void usage(std::FILE* f) {
     std::fprintf(f,
-                 "jdiconv %s - convert JSON, BJData, UBJSON and MessagePack (JData annotations decoded and encoded)\n\n"
-                 "usage: jdiconv [options] INPUT [OUTPUT]\n\n"
+                 "jdaiconv %s - convert JSON, BJData, UBJSON and MessagePack (JData annotations decoded and encoded)\n\n"
+                 "usage: jdaiconv [options] INPUT [OUTPUT]\n\n"
                  "  INPUT, OUTPUT          file names; '-' for standard input/output\n"
                  "  -f, --from FMT         input format: json, bjdata, ubjson, msgpack (default: from the\n"
                  "                         file name, else the content)\n"
@@ -132,7 +132,7 @@ void print_tree(const Value& v, const std::string& name, int level, int maxlevel
 
 bool need_arg(int k, int argc, const char* opt) {
     if (k + 1 >= argc) {
-        std::fprintf(stderr, "jdiconv: %s needs a value\n", opt);
+        std::fprintf(stderr, "jdaiconv: %s needs a value\n", opt);
         return false;
     }
 
@@ -155,7 +155,7 @@ int main(int argc, char** argv) {
             usage(stdout);
             return 0;
         } else if (a == "-V" || a == "--version") {
-            std::printf("jdiconv %s\n", version());
+            std::printf("jdaiconv %s\n", version());
             return 0;
         } else if (a == "-f" || a == "--from" || a == "-t" || a == "--to") {
             if (!need_arg(k, argc, a.c_str())) {
@@ -165,7 +165,7 @@ int main(int argc, char** argv) {
             Format f;
 
             if (!format_from_name(argv[++k], f)) {
-                std::fprintf(stderr, "jdiconv: unknown format '%s'\n", argv[k]);
+                std::fprintf(stderr, "jdaiconv: unknown format '%s'\n", argv[k]);
                 return 2;
             }
 
@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
             so.jdata.compression = argv[++k];
 
             if (!codec::has_method(so.jdata.compression.c_str()) || so.jdata.compression == "base64") {
-                std::fprintf(stderr, "jdiconv: unknown compression method '%s'\n", argv[k]);
+                std::fprintf(stderr, "jdaiconv: unknown compression method '%s'\n", argv[k]);
                 return 2;
             }
         } else if (a == "-l" || a == "--level") {
@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
                 const unsigned long long n = std::strtoull(part.c_str(), &stop, 10);
 
                 if (part.empty() || *stop || n == 0) {
-                    std::fprintf(stderr, "jdiconv: --chunks takes 'auto' or a shape such as 64,64,64\n");
+                    std::fprintf(stderr, "jdaiconv: --chunks takes 'auto' or a shape such as 64,64,64\n");
                     return 2;
                 }
 
@@ -247,14 +247,14 @@ int main(int argc, char** argv) {
         } else if (a == "-p" || a == "--print") {
             print = true;
         } else if (a.size() > 1 && a[0] == '-' && a != "-") {
-            std::fprintf(stderr, "jdiconv: unknown option '%s' (see --help)\n", a.c_str());
+            std::fprintf(stderr, "jdaiconv: unknown option '%s' (see --help)\n", a.c_str());
             return 2;
         } else if (in.empty()) {
             in = a;
         } else if (out.empty()) {
             out = a;
         } else {
-            std::fprintf(stderr, "jdiconv: too many file names\n");
+            std::fprintf(stderr, "jdaiconv: too many file names\n");
             return 2;
         }
     }
@@ -307,7 +307,7 @@ int main(int argc, char** argv) {
             }
         }
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "jdiconv: %s\n", e.what());
+        std::fprintf(stderr, "jdaiconv: %s\n", e.what());
         return 1;
     }
 

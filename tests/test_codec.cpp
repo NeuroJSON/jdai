@@ -10,9 +10,9 @@
 #include <stdexcept>
 
 #include "check.hpp"
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 
-using namespace jdi;
+using namespace jdai;
 using codec::Bytes;
 using jdtest::file;
 using jdtest::exists;
@@ -415,4 +415,4 @@ TEST(parallel_inflate_chance_marks) {
     CHECK(y == x);
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

@@ -14,9 +14,9 @@
 #include <string>
 
 #include "check.hpp"
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
-using namespace jdi;
+using namespace jdai;
 using codec::Bytes;
 
 namespace {
@@ -308,7 +308,7 @@ TEST(zstd_bad_frames) {
 }
 
 TEST(zstd_parallel_frames) {
-    jdi::set_threads(4);
+    jdai::set_threads(4);
     const Bytes data = mixed(3 << 20, 11);                   // level 1: frames of 1 MiB
     const Bytes z = codec::zstd_compress(data.data(), data.size(), 1);
     CHECK(codec::zstd_decompress(z.data(), z.size()) == data);
@@ -342,7 +342,7 @@ TEST(zstd_parallel_frames) {
     Bytes bad = z;
     bad[second - 1] ^= 0x55;
     CHECK(zbad(bad));
-    jdi::set_threads(0);
+    jdai::set_threads(0);
 }
 
 // ----------------------------------------------------------------------
@@ -617,7 +617,7 @@ TEST(zlib_gzip_containers) {
 }
 
 TEST(deflate_parallel_paths) {
-    jdi::set_threads(4);
+    jdai::set_threads(4);
     CHECK(codec::zlibmt_block_bytes(0) == std::size_t(256) << 10);
     CHECK(codec::zlibmt_block_bytes(std::size_t(16) << 20) == std::size_t(1) << 20);
     CHECK(codec::zlibmt_block_bytes(std::size_t(1) << 30) == std::size_t(4) << 20);
@@ -654,7 +654,7 @@ TEST(deflate_parallel_paths) {
     CHECK(y == x);
 
     codec::set_parallel_inflate_min(old);
-    jdi::set_threads(0);
+    jdai::set_threads(0);
 }
 
 // ----------------------------------------------------------------------
@@ -736,4 +736,4 @@ TEST(lz_family_errors) {
     }));
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

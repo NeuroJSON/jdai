@@ -1,4 +1,4 @@
-# jdi 0.1.0, 8 threads, best of 5, files in /dev/shm/jdibench_fangq
+# jdai 0.1.0, 8 threads, best of 5, files in /dev/shm/jdaibench_fangq
 case,format,save_s,load_s,bytes
 rand_big,bjd,0.0029,0.0054,33554446
 rand_big,bjd_zlib,0.0448,0.0181,32181320

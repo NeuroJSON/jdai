@@ -1,4 +1,4 @@
-# jdi 0.1.0 (8 threads), h5py 3.14.0, pyarrow 25.0.1, scipy 1.15.3, numpy 2.2.6; best of 3 (best of two runs), files in /dev/shm/jdibench_fangq
+# jdai 0.1.0 (8 threads), h5py 3.14.0, pyarrow 25.0.1, scipy 1.15.3, numpy 2.2.6; best of 3 (best of two runs), files in /dev/shm/jdaibench_fangq
 case,format,operation,seconds,bytes
 workspace,pmat,save,0.045170,268436150
 workspace,pmat,load_all,0.055331,268436150

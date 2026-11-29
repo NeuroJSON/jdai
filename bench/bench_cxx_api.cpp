@@ -7,8 +7,8 @@
  *
  *     bench_cxx_api [repeats] [document.json ...]
  *
- * Built with -DJDI_BUILD_BENCH=ON; nlohmann/json is compared when CMake finds its header
- * (nlohmann/json.hpp on the include path, or -DJDI_NLOHMANN_INCLUDE=dir). Prints CSV:
+ * Built with -DJDAI_BUILD_BENCH=ON; nlohmann/json is compared when CMake finds its header
+ * (nlohmann/json.hpp on the include path, or -DJDAI_NLOHMANN_INCLUDE=dir). Prints CSV:
  * case,library,ms (the best of the repeats).
  */
 
@@ -23,9 +23,9 @@
 #include <string>
 #include <vector>
 
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
-#ifdef JDI_WITH_NLOHMANN
+#ifdef JDAI_WITH_NLOHMANN
 #include <nlohmann/json.hpp>
 #endif
 
@@ -162,13 +162,13 @@ int main(int argc, char** argv) {
     }
 
     std::vector<std::string> docs(argv + std::min(argc, 2), argv + argc);
-    std::printf("# jdi %s", jdi::version());
-#ifdef JDI_WITH_NLOHMANN
+    std::printf("# jdai %s", jdai::version());
+#ifdef JDAI_WITH_NLOHMANN
     std::printf(", nlohmann/json %d.%d.%d", NLOHMANN_JSON_VERSION_MAJOR, NLOHMANN_JSON_VERSION_MINOR, NLOHMANN_JSON_VERSION_PATCH);
 #endif
     std::printf("; best of %d; ms\ncase,library,ms\n", repeats);
     run<neurojson::jdata>("neurojson::jdata", docs);
-#ifdef JDI_WITH_NLOHMANN
+#ifdef JDAI_WITH_NLOHMANN
     run<nlohmann::json>("nlohmann::json", docs);
     run<nlohmann::ordered_json>("nlohmann::ordered_json", docs);
 #endif

@@ -1,25 +1,25 @@
-# jdi for Python
+# jdai for Python
 
 Fast reading and writing of JSON, BJData (Binary JData, Draft 4), UBJSON and MessagePack, with
 [JData](https://neurojson.org/jdata) annotations: numpy arrays of any element type, shape and memory
 order, complex and compressed arrays (zlib, gzip, zstd, lz4, lzma, lzip, xz), structure-of-arrays
-records. The work is done in C++ (the jdi library), with the GIL released and up to 8 threads.
+records. The work is done in C++ (the jdai library), with the GIL released and up to 8 threads.
 
 ```python
 import numpy as np
-import jdi
+import jdai
 
 obj = {"name": "scan", "image": np.zeros((256, 256, 64), np.uint16), "tags": ["a", "b"]}
 
-jdi.save(obj, "scan.bjd", compression="zstd")   # format from the file name: .bjd/.jdb, .json/.jdt, .ubj, .msgpack
-back = jdi.load("scan.bjd")                     # numpy arrays come back with their dtype and shape
+jdai.save(obj, "scan.bjd", compression="zstd")   # format from the file name: .bjd/.jdb, .json/.jdt, .ubj, .msgpack
+back = jdai.load("scan.bjd")                     # numpy arrays come back with their dtype and shape
 
-b = jdi.dumps(obj)                              # BJData bytes
-t = jdi.dumps(obj, format="json", indent=2)     # JSON text (arrays as JData annotations)
-obj = jdi.loads(b)                              # bytes; a str is read as JSON
+b = jdai.dumps(obj)                              # BJData bytes
+t = jdai.dumps(obj, format="json", indent=2)     # JSON text (arrays as JData annotations)
+obj = jdai.loads(b)                              # bytes; a str is read as JSON
 
-ann = jdi.encode(obj, compression="zlib")       # the JData-annotated form (dicts)
-obj = jdi.decode(ann)
+ann = jdai.encode(obj, compression="zlib")       # the JData-annotated form (dicts)
+obj = jdai.decode(ann)
 ```
 
 `load` and `save` also take file objects (binary or text) and `os.PathLike` paths.
@@ -37,9 +37,9 @@ obj = jdi.decode(ann)
 | numpy scalars                  | a number of that type                                   | `int`/`float`/`bool`          |
 | `bytes`, `bytearray`           | BJData byte array (`B`)                                 | `bytes` (JSON etc.: `uint8` array) |
 | `decimal.Decimal`              | high-precision number (`H`)                             | `decimal.Decimal`             |
-| `jdi.Extension(type, data)`    | BJData extension (`E`)                                  | `jdi.Extension`               |
+| `jdai.Extension(type, data)`    | BJData extension (`E`)                                  | `jdai.Extension`               |
 
-Arrays read from a file share jdi's memory (no copy). Column-major data keeps its layout and gets
+Arrays read from a file share jdai's memory (no copy). Column-major data keeps its layout and gets
 Fortran strides (`order="C"` or `"F"` on load asks for one layout). Text that is not valid UTF-8 is
 kept with surrogate escapes and written back unchanged.
 
@@ -69,29 +69,29 @@ compact=False)`
 - `enum` (default on): a list of 16 or more strings with at most half as many distinct ones is
   stored as a JData enumeration (`_EnumKey_`: each distinct string once; `_EnumValue_`: 1-based
   integer codes, 0 for `None`), much smaller and faster to read; it loads back as the same list.
-- `jdi.threads()`, `jdi.set_threads(n)`: the number of threads (default: up to 8).
+- `jdai.threads()`, `jdai.set_threads(n)`: the number of threads (default: up to 8).
 
-Errors in the input raise `jdi.JdiError`, a `ValueError`.
+Errors in the input raise `jdai.JdaiError`, a `ValueError`.
 
 ## JSON-Mmap: reading and updating one member
 
 A file can carry a [JSON-Mmap](https://neurojson.org/jsonmmap/draft1) table, the byte locators of its
-values, before the document. jdi writes one by default for `.pmat`, `.jmat`, `.bmmap` and `.jmmap`
+values, before the document. jdai writes one by default for `.pmat`, `.jmat`, `.bmmap` and `.jmmap`
 files (`mmap=True` for any JSON or BJData file, `mmap=False` for none), and reads tables written by
 jsonlab (inline or embedded) and mimagen.
 
 ```python
-jdi.save({"meta": {...}, "image": big_array, "n": 7}, "scan.pmat")   # with a table
-jdi.load("scan.pmat", keys="n")              # 7: only those bytes are parsed
-jdi.load("scan.pmat", keys=["meta", "n"])    # a dict of the members asked for
-jdi.load("scan.pmat", keys="$.meta.date")    # a JSON-Mmap path
-jdi.update("scan.pmat", "n", 8)              # in place (moved to the end of the file when it does not fit)
-jdi.mmap("scan.pmat")                        # the table: [[name, value], ..., [path, [start, length, before, after]]]
-jdi.mmap("data.json", scan=True)             # a table made from any file's content
+jdai.save({"meta": {...}, "image": big_array, "n": 7}, "scan.pmat")   # with a table
+jdai.load("scan.pmat", keys="n")              # 7: only those bytes are parsed
+jdai.load("scan.pmat", keys=["meta", "n"])    # a dict of the members asked for
+jdai.load("scan.pmat", keys="$.meta.date")    # a JSON-Mmap path
+jdai.update("scan.pmat", "n", 8)              # in place (moved to the end of the file when it does not fit)
+jdai.mmap("scan.pmat")                        # the table: [[name, value], ..., [path, [start, length, before, after]]]
+jdai.mmap("data.json", scan=True)             # a table made from any file's content
 ```
 
 A table that no longer matches its file (its `ReferenceFileBytes` or a value's position) is not
-trusted: the file is parsed as a whole instead. `jdi.load` of a file with a table returns the
+trusted: the file is parsed as a whole instead. `jdai.load` of a file with a table returns the
 document after it, with values moved by updates put back.
 
 ## Building
@@ -99,7 +99,7 @@ document after it, with values moved by updates put back.
 ```sh
 pip install .                                   # scikit-build-core, from the top of the repository
 # or with CMake:
-cmake -S . -B build -DJDI_BUILD_PYTHON=ON && cmake --build build
+cmake -S . -B build -DJDAI_BUILD_PYTHON=ON && cmake --build build
 PYTHONPATH=build/bindings/python python -m pytest tests/python
 ```
 

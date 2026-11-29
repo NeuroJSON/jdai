@@ -2,8 +2,8 @@
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
 /**
- * \file    jdi.hpp
- * @brief   jdi's interface: load and save JSON, BJData, UBJSON and MessagePack files and bytes,
+ * \file    jdai.hpp
+ * @brief   jdai's interface: load and save JSON, BJData, UBJSON and MessagePack files and bytes,
  *          with the JData annotations decoded and encoded; neurojson::jdata (at the end of this
  *          file) is the nlohmann/json-style value class to use them with
  *
@@ -25,18 +25,18 @@
 #include <memory>
 #include <string>
 
-#include "jdi/bjdata.hpp"
-#include "jdi/builder.hpp"
-#include "jdi/codec.hpp"
-#include "jdi/convert.hpp"
-#include "jdi/jdata.hpp"
-#include "jdi/json.hpp"
-#include "jdi/mmap.hpp"
-#include "jdi/value.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/builder.hpp"
+#include "jdai/codec.hpp"
+#include "jdai/convert.hpp"
+#include "jdai/jdata.hpp"
+#include "jdai/json.hpp"
+#include "jdai/mmap.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
-#define JDI_VERSION_STRING "0.1.0"
+#define JDAI_VERSION_STRING "0.1.0"
 
 /** @brief The library version ("major.minor.patch") */
 const char* version();
@@ -124,7 +124,7 @@ public:
      *        old chunk and the slack after it), the rest of the slot filled with no-ops; tiles whose
      *        chunk is unchanged are not written. A new chunk that does not fit its slot is appended
      *        after the document as a replacement record (JData _DataReplace_), its slot holding a stub
-     *        that names it, as jdi::update moves members (repack puts them back); nothing is written,
+     *        that names it, as jdai::update moves members (repack puts them back); nothing is written,
      *        and false returned, when not even the stub fits a slot. The index does not change, and
      *        the table only its ReferenceFileBytes. Reopen before reading again. written: the number
      *        of chunks written
@@ -157,7 +157,7 @@ void save(const std::string& path, const Value& v, const SaveOptions& o = SaveOp
 
 /**
  * @brief Replace one member of the top-level object of a file with a JSON-Mmap table (written by
- * jdi, or of the same fixed-width form), without rewriting the file: the new value goes where the
+ * jdai, or of the same fixed-width form), without rewriting the file: the new value goes where the
  * old one was when it fits there (with its white space or no-op bytes; the rest padded), else it
  * is appended as a new root and the old place holds the reference "$k" (JSON-Mmap). The table and
  * its ReferenceFileBytes are updated in place. When that cannot be done (no room even for the
@@ -171,7 +171,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
  *        table and JData replacement records follow the document, the _DataReplace_ stubs in the
  *        document are replaced by the values of the records they name (each checked to name the
  *        stub's path back; an error otherwise) and the records dropped. For bindings that parse
- *        whole files themselves; jdi::load does this on its own. Returns whether anything was done
+ *        whole files themselves; jdai::load does this on its own. Returns whether anything was done
  */
 bool jdata_replace(Value& roots);
 
@@ -190,14 +190,14 @@ std::pair<std::uint64_t, std::uint64_t> repack(const std::string& path, const st
  *  what they left behind): 0 for a file without a JSON-Mmap table or with nothing moved */
 double moved_fraction(const std::string& path);
 
-} // namespace jdi
+} // namespace jdai
 
 /**
- * @brief The nlohmann/json-style interface: neurojson::jdata, a JSON/BJData value (jdi's Value),
+ * @brief The nlohmann/json-style interface: neurojson::jdata, a JSON/BJData value (jdai's Value),
  *        with the factories and views of N-D arrays, the errors, the options and the _jdata literal
  *
  * \code
- *   #include "jdi/jdi.hpp"
+ *   #include "jdai/jdai.hpp"
  *   using neurojson::jdata;
  *   using namespace neurojson::literals;
  *
@@ -207,27 +207,27 @@ double moved_fraction(const std::string& path);
  * \endcode
  *
  * User types are converted by to_jdata(jdata&, const T&) and from_jdata(const jdata&, T&) in their
- * own namespace, or with JDI_DEFINE_TYPE (convert.hpp)
+ * own namespace, or with JDAI_DEFINE_TYPE (convert.hpp)
  */
 namespace neurojson {
 
-typedef jdi::Value jdata;
-using jdi::ndview;
-using jdi::ndarray;
-using jdi::matrix;
-using jdi::zeros;
-using jdi::wrap;
-using jdi::Error;
-using jdi::type_error;
-using jdi::out_of_range;
-using jdi::LoadOptions;
-using jdi::SaveOptions;
-using jdi::Order;
-using jdi::DType;
-using jdi::NDArray;
+typedef jdai::Value jdata;
+using jdai::ndview;
+using jdai::ndarray;
+using jdai::matrix;
+using jdai::zeros;
+using jdai::wrap;
+using jdai::Error;
+using jdai::type_error;
+using jdai::out_of_range;
+using jdai::LoadOptions;
+using jdai::SaveOptions;
+using jdai::Order;
+using jdai::DType;
+using jdai::NDArray;
 
 inline namespace literals {
-using jdi::literals::operator"" _jdata;
+using jdai::literals::operator"" _jdata;
 } // namespace literals
 
 } // namespace neurojson

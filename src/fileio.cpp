@@ -9,10 +9,10 @@
 #include <memory>
 
 #include "fileio.hpp"
-#include "jdi/bjdata.hpp"
+#include "jdai/bjdata.hpp"
 
 #if defined(__unix__) || defined(__APPLE__)
-#define JDI_HAVE_MMAP 1
+#define JDAI_HAVE_MMAP 1
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -29,7 +29,7 @@
 #include <windows.h>
 #endif
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -49,7 +49,7 @@ bool replace_file(const std::string& from, const std::string& to) {
 
 MappedFile map_file(const std::string& path) {
     MappedFile m;
-#ifdef JDI_HAVE_MMAP
+#ifdef JDAI_HAVE_MMAP
     const int fd = ::open(path.c_str(), O_RDONLY);
 
     if (fd < 0) {
@@ -155,4 +155,4 @@ Value load_bjdata(const std::string& path, const ReadOptions& o) {
     return parse_bjdata(m.data, m.size, z);
 }
 
-} // namespace jdi
+} // namespace jdai

@@ -1,12 +1,12 @@
-<title>jdi Format Benchmarks</title>
+<title>jdai Format Benchmarks</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a benchmark report for engineers
    IDEA the results page of a performance lab: findings first, each measurement a ranked bar chart
-   PICTURE small multiples of ranked log-scale bars, jdi's rows in the accent, every other format quiet
-   COLOUR ice ground, ink text, hot pink for jdi, slate for the rest; night: deep teal ground
+   PICTURE small multiples of ranked log-scale bars, jdai's rows in the accent, every other format quiet
+   COLOUR ice ground, ink text, hot pink for jdai, slate for the rest; night: deep teal ground
    TYPE Space Grotesk for titles and figures, Inter for text
    LAYOUT laptop: title and finding across, four figures in a row, then a grid of charts; phone: one column */
 :root{color-scheme:light dark;--bg:light-dark(#eef7fa,#0b2530);--panel:light-dark(#ffffff,#0f2f3b);--ink:light-dark(#06222e,#e8f4f8);--muted:light-dark(#4a6470,#9fb6c0);--rule:light-dark(#cfe0e7,#1f4554);--grid:light-dark(#e2edf1,#173a47);--acc:light-dark(#e0115f,#ff5c95);--neu:light-dark(#93aab4,#4f6c78);--tip:light-dark(#06222e,#e8f4f8);--tipink:light-dark(#ffffff,#06222e)}
@@ -33,11 +33,11 @@ h2{font-size:clamp(24px,2.6vw,32px);margin:0 0 6px;line-height:1.1}
 .card .sub{font-size:13px;color:var(--muted);margin:3px 0 10px}
 .row{display:grid;grid-template-columns:minmax(7.5em,40%) minmax(0,1fr) 4.6em;align-items:center;gap:8px;height:24px;cursor:default}
 .row .lab{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.row.jdi .lab{font-weight:600}
+.row.jdai .lab{font-weight:600}
 .track{position:relative;height:14px}
 .track i{position:absolute;top:-5px;bottom:-5px;width:1px;background:var(--grid)}
 .bar{position:absolute;left:0;top:0;height:14px;border-radius:0 4px 4px 0;background:var(--neu)}
-.row.jdi .bar{background:var(--acc)}
+.row.jdai .bar{background:var(--acc)}
 .row:hover .bar{filter:brightness(1.12)}
 .val{font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .axis{display:grid;grid-template-columns:minmax(7.5em,40%) minmax(0,1fr) 4.6em;gap:8px;margin-top:4px}
@@ -77,20 +77,20 @@ footer p{max-width:85ch;margin:0 0 8px}
 </style>
 
 <div class="band"><div class="wrap">
-  <h1>jdi format benchmarks</h1>
-  <p class="lede" id="lede">Arrays and tables: a jdi <b>.pmat</b> file is the fastest to load and to read one member, and the smallest on disk; HDF5 updates in place faster. JSON-like documents: msgspec, orjson and ormsgpack save 7 to 11 times faster and load up to twice as fast; jdi is ahead only when one record of a big document is read or changed.</p>
+  <h1>jdai format benchmarks</h1>
+  <p class="lede" id="lede">Arrays and tables: a jdai <b>.pmat</b> file is the fastest to load and to read one member, and the smallest on disk; HDF5 updates in place faster. JSON-like documents: msgspec, orjson and ormsgpack save 7 to 11 times faster and load up to twice as fast; jdai is ahead only when one record of a big document is read or changed.</p>
   <div class="figs" id="figs"></div>
 </div></div>
 
 <div class="band sec" id="best"><div class="wrap">
-  <h2>jdi at its best against the best of each format</h2>
-  <p>Every format with everything it has. jdi: <b>.pmat</b> (BJData) and <b>.jmat</b> (JSON) files with a JSON-Mmap table, members and paths read through it, zero-copy views of the mapped file, 8-thread zlib, zstd and lz4 with byte shuffling, in-place updates of members and paths, enumerated string columns. The others: npz; HDF5 with gzip, zstd, lz4 and 8-thread Blosc2; Arrow IPC memory-mapped and Parquet; MessagePack by msgpack, ormsgpack and msgspec (arrays as raw bytes); JSON by orjson (with its numpy support for arrays), msgspec, pysimdjson (lazy reads) and the json module; the bjdata C extension. Each cell is the fastest engine of that family for the operation; a format that cannot hold the payload says why. Python on a quiet machine (buzhou, AMD Ryzen 9 5900X); milliseconds; shorter is faster.</p>
+  <h2>jdai at its best against the best of each format</h2>
+  <p>Every format with everything it has. jdai: <b>.pmat</b> (BJData) and <b>.jmat</b> (JSON) files with a JSON-Mmap table, members and paths read through it, zero-copy views of the mapped file, 8-thread zlib, zstd and lz4 with byte shuffling, in-place updates of members and paths, enumerated string columns. The others: npz; HDF5 with gzip, zstd, lz4 and 8-thread Blosc2; Arrow IPC memory-mapped and Parquet; MessagePack by msgpack, ormsgpack and msgspec (arrays as raw bytes); JSON by orjson (with its numpy support for arrays), msgspec, pysimdjson (lazy reads) and the json module; the bjdata C extension. Each cell is the fastest engine of that family for the operation; a format that cannot hold the payload says why. Python on a quiet machine (buzhou, AMD Ryzen 9 5900X); milliseconds; shorter is faster.</p>
   <div class="controls" id="best-ops" role="group" aria-label="Operation"></div>
   <div class="scroll"><div id="best-matrix"></div></div>
-  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">The bar on a cell's left marks the fastest family in the row. <span class="tag">whole file</span>: the format has no partial read or no in-place update, so the time is for parsing or writing the whole file. Ratios are against jdi's best engine for the same payload and operation. “Load all” with views returns before the data is read; “+ use” sums every array, so those pages are read too.</p>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">The bar on a cell's left marks the fastest family in the row. <span class="tag">whole file</span>: the format has no partial read or no in-place update, so the time is for parsing or writing the whole file. Ratios are against jdai's best engine for the same payload and operation. “Load all” with views returns before the data is read; “+ use” sums every array, so those pages are read too.</p>
   <h3 style="margin:28px 0 10px;font-size:20px">Every engine, one payload</h3>
   <div class="controls" id="best-pay" role="group" aria-label="Payload"></div>
-  <div class="legend"><span><b style="background:var(--acc)"></b>jdi</span><span><b style="background:var(--neu)"></b>other formats</span></div>
+  <div class="legend"><span><b style="background:var(--acc)"></b>jdai</span><span><b style="background:var(--neu)"></b>other formats</span></div>
   <div class="grid" id="best-charts"></div>
   <details><summary>Numbers</summary><div class="scroll" id="best-table"></div></details>
 </div></div>
@@ -98,15 +98,15 @@ footer p{max-width:85ch;margin:0 0 8px}
 <div class="band sec" id="ws"><div class="wrap">
   <p class="old">The sections below are earlier runs on another machine (AMD Ryzen 7 9800X3D), each format as a black box.</p>
   <h2>One file, one member</h2>
-  <p>A workspace of 8 arrays of 2048 × 2048 doubles (256 MiB) and a short string. Each format reads or replaces one member its best way: jdi through the file's JSON-Mmap table, HDF5 one dataset, Arrow (memory-mapped) and Parquet one column, .mat with <code>variable_names</code>. Arrow, Parquet and .mat have no in-place update: they write the whole file again. jdi runs with its default 8 threads; its zlib is block-parallel (zlibmt): one standard zlib stream, deflated and inflated in parallel. Python; milliseconds, log scale; shorter is faster.</p>
-  <div class="legend"><span><b style="background:var(--acc)"></b>jdi</span><span><b style="background:var(--neu)"></b>other formats</span></div>
+  <p>A workspace of 8 arrays of 2048 × 2048 doubles (256 MiB) and a short string. Each format reads or replaces one member its best way: jdai through the file's JSON-Mmap table, HDF5 one dataset, Arrow (memory-mapped) and Parquet one column, .mat with <code>variable_names</code>. Arrow, Parquet and .mat have no in-place update: they write the whole file again. jdai runs with its default 8 threads; its zlib is block-parallel (zlibmt): one standard zlib stream, deflated and inflated in parallel. Python; milliseconds, log scale; shorter is faster.</p>
+  <div class="legend"><span><b style="background:var(--acc)"></b>jdai</span><span><b style="background:var(--neu)"></b>other formats</span></div>
   <div class="grid" id="ws-charts"></div>
   <details><summary>Numbers</summary><div class="scroll" id="ws-table"></div></details>
 </div></div>
 
 <div class="band sec" id="tb"><div class="wrap">
   <h2>A table of 1 million rows</h2>
-  <p>Seven columns: int64, two float64, int32, bool, a 20-value category and 50 000 distinct names. jdi stores the string columns as JData enumerations; load times include turning the data into numpy arrays and Python strings (the “table only” rows: Arrow's own read, without that).</p>
+  <p>Seven columns: int64, two float64, int32, bool, a 20-value category and 50 000 distinct names. jdai stores the string columns as JData enumerations; load times include turning the data into numpy arrays and Python strings (the “table only” rows: Arrow's own read, without that).</p>
   <div class="grid" id="tb-charts"></div>
   <details><summary>Numbers</summary><div class="scroll" id="tb-table"></div></details>
 </div></div>
@@ -121,7 +121,7 @@ footer p{max-width:85ch;margin:0 0 8px}
 
 <div class="band sec" id="ml"><div class="wrap">
   <h2>MATLAB and Octave</h2>
-  <p>jsonlab's savebj/loadbj and savejson/loadjson through the jdi MEX file, against jsonlab's own .m code and the engines' own save formats (.mat -v7 and -v7.3 in MATLAB; -binary, -v7 and -hdf5 in Octave). The .m code is only timed on cases it finishes in reasonable time; on largebj, .m runs over 20 s were timed once. largebj compares the two paths uncompressed: savebj/loadbj and savejson/loadjson.</p>
+  <p>jsonlab's savebj/loadbj and savejson/loadjson through the jdai MEX file, against jsonlab's own .m code and the engines' own save formats (.mat -v7 and -v7.3 in MATLAB; -binary, -v7 and -hdf5 in Octave). The .m code is only timed on cases it finishes in reasonable time; on largebj, .m runs over 20 s were timed once. largebj compares the two paths uncompressed: savebj/loadbj and savejson/loadjson.</p>
   <div class="controls" id="ml-controls" role="group" aria-label="Engine and data"></div>
   <div class="grid" id="ml-charts"></div>
   <details><summary>Numbers</summary><div class="scroll" id="ml-table"></div></details>
@@ -129,7 +129,7 @@ footer p{max-width:85ch;margin:0 0 8px}
 
 <footer class="band"><div class="wrap">
   <p id="meta"></p>
-  <p>Every time is the best of 3 to 5 warm runs, files on a RAM disk (/dev/shm) so the numbers are the codecs' and parsers', not the disk's. Machines: the best-of-each section on buzhou (AMD Ryzen 9 5900X, 12 cores, 31 GB RAM, Ubuntu 22.04; quiet, <code>bench/bench_best.py</code> through <code>bench/run_best.sh</code>, results in <code>bench/results/2026-11-25-buzhou/</code>); the other sections on an AMD Ryzen 7 9800X3D (8 cores, 16 threads), 30 GB RAM, Ubuntu 22.04. Harnesses: <code>bench/bench_mmap.py</code>, <code>bench/bench_python.py</code>, <code>bench/bench_matlab.m</code> in the jdi repository; raw results in <code>bench/results/2026-11-25-builder/</code> (Python parsing straight into Python objects); the “one file, one member” rows are from <code>bench/results/2026-11-25/</code>, as the machine was short of memory during the later run.</p>
+  <p>Every time is the best of 3 to 5 warm runs, files on a RAM disk (/dev/shm) so the numbers are the codecs' and parsers', not the disk's. Machines: the best-of-each section on buzhou (AMD Ryzen 9 5900X, 12 cores, 31 GB RAM, Ubuntu 22.04; quiet, <code>bench/bench_best.py</code> through <code>bench/run_best.sh</code>, results in <code>bench/results/2026-11-25-buzhou/</code>); the other sections on an AMD Ryzen 7 9800X3D (8 cores, 16 threads), 30 GB RAM, Ubuntu 22.04. Harnesses: <code>bench/bench_mmap.py</code>, <code>bench/bench_python.py</code>, <code>bench/bench_matlab.m</code> in the jdai repository; raw results in <code>bench/results/2026-11-25-builder/</code> (Python parsing straight into Python objects); the “one file, one member” rows are from <code>bench/results/2026-11-25/</code>, as the machine was short of memory during the later run.</p>
 </div></footer>
 <div id="tip" hidden></div>
 
@@ -139,20 +139,20 @@ footer p{max-width:85ch;margin:0 0 8px}
 const D = JSON.parse(document.getElementById('data').textContent);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const NAMES = {
-  pmat:'jdi .pmat uncompressed', pmat_zlib:'jdi .pmat zlib', pmat_zstd:'jdi .pmat zstd', pmat_lz4:'jdi .pmat lz4', hdf5:'HDF5', hdf5_gzip:'HDF5 gzip',
+  pmat:'jdai .pmat uncompressed', pmat_zlib:'jdai .pmat zlib', pmat_zstd:'jdai .pmat zstd', pmat_lz4:'jdai .pmat lz4', hdf5:'HDF5', hdf5_gzip:'HDF5 gzip',
   arrow_ipc:'Arrow IPC', arrow_ipc_lz4:'Arrow IPC lz4', arrow_ipc_zstd:'Arrow IPC zstd', parquet_snappy:'Parquet snappy',
   parquet_zstd:'Parquet zstd', parquet:'Parquet snappy', mat_v5:'.mat v5', mat_v5_zip:'.mat v5 compressed',
-  jdi_bjd:'jdi BJData uncompressed', jdi_bjd_zlib:'jdi BJData zlib', jdi_bjd_zstd:'jdi BJData zstd', jdi_bjd_lz4:'jdi BJData lz4',
-  jdi_json_zstd:'jdi JSON zstd', jdi_json:'jdi JSON', jdi_msgpack:'jdi MessagePack', npz:'npz', npz_zip:'npz compressed',
+  jdai_bjd:'jdai BJData uncompressed', jdai_bjd_zlib:'jdai BJData zlib', jdai_bjd_zstd:'jdai BJData zstd', jdai_bjd_lz4:'jdai BJData lz4',
+  jdai_json_zstd:'jdai JSON zstd', jdai_json:'jdai JSON', jdai_msgpack:'jdai MessagePack', npz:'npz', npz_zip:'npz compressed',
   h5:'HDF5', h5_gzip:'HDF5 gzip', pyjdata_bjd:'pyjdata', pyjdata_bjd_zlib:'pyjdata zlib', pyjdata_json:'pyjdata JSON',
   arrow_ipc_lz4_arrow:'Arrow lz4 (table only)', parquet_zstd_arrow:'Parquet zstd (table only)', json:'json (stdlib)',
   orjson:'orjson', msgpack:'msgpack', bjdata:'bjdata',
-  jdi_bj:'jdi savebj', jdi_bj_zlib:'jdi savebj zlib', jdi_bj_zstd:'jdi savebj zstd', jdi_json_zlib:'jdi savejson zlib',
+  jdai_bj:'jdai savebj', jdai_bj_zlib:'jdai savebj zlib', jdai_bj_zstd:'jdai savebj zstd', jdai_json_zlib:'jdai savejson zlib',
   m_bj_zlib:'jsonlab .m savebj zlib', m_bj:'jsonlab .m savebj/loadbj', m_json:'jsonlab .m savejson/loadjson', m_json_zlib:'jsonlab .m savejson zlib', mat_v7:'MATLAB -v7', mat_v7_raw:'MATLAB -v7 uncompr.',
   mat_v73:'MATLAB -v7.3', oct_binary:'Octave -binary', oct_v7:'Octave -v7', oct_hdf5:'Octave -hdf5'
 };
 const name = f => NAMES[f] || f.replace(/_/g, ' ');
-const isJdi = f => /^(pmat|jdi)/.test(f);
+const isJdai = f => /^(pmat|jdai)/.test(f);
 const fmtT = ms => ms >= 1000 ? (ms / 1000).toPrecision(3) + ' s' : ms >= 1 ? ms.toPrecision(3) + ' ms' : ms >= 0.001 ? (ms * 1000).toPrecision(3) + ' µs' : '<1 µs';
 const fmtMB = b => (b / 1e6).toFixed(b < 1e7 ? 2 : 1) + ' MB';
 const tip = document.getElementById('tip');
@@ -170,10 +170,10 @@ function chart(title, rows, opt) {
   if (log) { for (let t = lo; t <= hi * 1.0001; t *= 10) ticks.push(t); }
   else { const step = Math.pow(10, Math.floor(Math.log10(hi / 2))); for (let t = 0; t <= hi; t += step) ticks.push(t); }
   const every = ticks.length > 6 ? 2 : 1;
-  const ref = rows.find(r => isJdi(r.f));
+  const ref = rows.find(r => isJdai(r.f));
   const best = rows[0];
   const sub = opt.size ? `smallest: ${esc(name(best.f))}, ${fmtMB(best.v)}`
-    : `fastest: ${esc(name(best.f))}, ${fmtT(best.v)}` + (ref && ref !== best ? ` · best jdi: ${fmtT(ref.v)}` : '');
+    : `fastest: ${esc(name(best.f))}, ${fmtT(best.v)}` + (ref && ref !== best ? ` · best jdai: ${fmtT(ref.v)}` : '');
   const grid = ticks.map(t => `<i style="left:${pos(t)}%"></i>`).join('');
   const body = rows.map(r => {
     const w = Math.max(pos(r.v), 0.8);
@@ -181,7 +181,7 @@ function chart(title, rows, opt) {
     if (!opt.size && r.bytes) info.push('file ' + fmtMB(r.bytes));
     if (r.note) info.push(r.note);
     if (ref && r !== ref) { const x = r.v / ref.v; info.push(x >= 1 ? x.toFixed(x < 10 ? 1 : 0) + '× ' + (opt.size ? 'larger' : 'slower') + ' than ' + name(ref.f) : (1 / x).toFixed(1 / x < 10 ? 1 : 0) + '× ' + (opt.size ? 'smaller' : 'faster') + ' than ' + name(ref.f)); }
-    return `<div class="row${isJdi(r.f) ? ' jdi' : ''}" data-tip="${esc(info.join('\n'))}"><span class="lab">${esc(name(r.f))}</span><span class="track">${grid}<span class="bar" style="width:${w}%"></span></span><span class="val">${opt.size ? fmtMB(r.v) : fmtT(r.v)}</span></div>`;
+    return `<div class="row${isJdai(r.f) ? ' jdai' : ''}" data-tip="${esc(info.join('\n'))}"><span class="lab">${esc(name(r.f))}</span><span class="track">${grid}<span class="bar" style="width:${w}%"></span></span><span class="val">${opt.size ? fmtMB(r.v) : fmtT(r.v)}</span></div>`;
   }).join('');
   const tl = ticks.map((t, k) => k % every ? '' : `<span style="left:${pos(t)}%">${opt.size ? (t / 1e6).toFixed(0) : fmtT(t).replace(' ', '')}</span>`).join('');
   return `<div class="card"><h3>${esc(title)}</h3><p class="sub">${sub}</p>${body}<div class="axis"><span></span><span class="ticks">${tl}</span><span class="unit">${opt.size ? 'MB' : 'log'}</span></div></div>`;
@@ -210,7 +210,7 @@ document.getElementById('tb-table').innerHTML = mmTable('table');
 
 // ---- key figures, from the data ----
 const get = (c, f, op) => (M.find(r => r[0] === c && r[1] === f && r[2] === op) || [])[3];
-const others = (c, op) => M.filter(r => r[0] === c && r[2] === op && !isJdi(r[1]));
+const others = (c, op) => M.filter(r => r[0] === c && r[2] === op && !isJdai(r[1]));
 const minOther = (c, op) => others(c, op).reduce((a, r) => r[3] < a[3] ? r : a);
 const rs = get('workspace', 'pmat', 'read_small'), ro = minOther('workspace', 'read_small');
 const us = get('workspace', 'pmat', 'update_small'), ua = get('workspace', 'arrow_ipc', 'update_small');
@@ -219,12 +219,12 @@ const cz = get('workspace', 'pmat_zstd', 'save'), ch = get('workspace', 'hdf5_gz
 const BR = (D.best || {rows: []}).rows;
 const bestOf = (pay, fam, op) => BR.filter(r => r[0] === pay && r[1] === fam && r[3] === op && r[4] != null).sort((x, y) => x[4] - y[4])[0];
 const sizeOf = (pay, fam) => BR.filter(r => r[0] === pay && r[1] === fam && r[3] === 'save' && r[4] != null).sort((x, y) => x[5] - y[5])[0];
-const otherBest = (pay, op) => BR.filter(r => r[0] === pay && r[1] !== 'jdi' && r[3] === op && r[4] != null).sort((x, y) => x[4] - y[4])[0];
+const otherBest = (pay, op) => BR.filter(r => r[0] === pay && r[1] !== 'jdai' && r[3] === op && r[4] != null).sort((x, y) => x[4] - y[4])[0];
 const ENGN = e => ({hdf5: 'HDF5', arrow_ipc: 'Arrow IPC', simdjson: 'pysimdjson', parquet_zstd: 'Parquet zstd'})[e] || e.replace(/_/g, ' ');
-const f1 = bestOf('float_arrays', 'jdi', 'read_one+use'), o1 = otherBest('float_arrays', 'read_one+use');
-const f2 = bestOf('table', 'jdi', 'read_one'), o2 = otherBest('table', 'read_one');
-const f3 = sizeOf('table', 'jdi'), o3 = sizeOf('table', 'parquet');
-const f4 = bestOf('largebj', 'jdi', 'read_one'), o4 = otherBest('largebj', 'read_one');
+const f1 = bestOf('float_arrays', 'jdai', 'read_one+use'), o1 = otherBest('float_arrays', 'read_one+use');
+const f2 = bestOf('table', 'jdai', 'read_one'), o2 = otherBest('table', 'read_one');
+const f3 = sizeOf('table', 'jdai'), o3 = sizeOf('table', 'parquet');
+const f4 = bestOf('largebj', 'jdai', 'read_one'), o4 = otherBest('largebj', 'read_one');
 const FIGS = f1 && f2 && f3 && f4 ? [
   [fmtT(f1[4]), `to read one 32 MiB array and use it (a view of the mapped file); the fastest other format, ${ENGN(o1[2])}, takes ${fmtT(o1[4])}`],
   [fmtT(f2[4]), `to read one column of a 1M-row table; ${ENGN(o2[2])}: ${fmtT(o2[4])}`],
@@ -267,15 +267,15 @@ if (D.best) {
     ['complex_arrays', 'Complex arrays', '4 × 1024² complex128'], ['many_small', 'Many small arrays', '10 000 × 100 float64'],
     ['table', 'Table', '1M rows, 7 columns'], ['citm_catalog', 'citm.json', 'a tree, 0.5 MB'], ['canada', 'canada.json', 'a tree of numbers, 2 MB'],
     ['largebj', 'largebj', '11 351 records, 25 MB']].filter(p => B.some(r => r[0] === p[0]));
-  const FAM = [['jdi', 'jdi'], ['npz', 'npz'], ['hdf5', 'HDF5'], ['arrow', 'Arrow IPC'], ['parquet', 'Parquet'], ['msgpack', 'MessagePack'], ['json', 'JSON parsers'], ['bjdata', 'bjdata']];
+  const FAM = [['jdai', 'jdai'], ['npz', 'npz'], ['hdf5', 'HDF5'], ['arrow', 'Arrow IPC'], ['parquet', 'Parquet'], ['msgpack', 'MessagePack'], ['json', 'JSON parsers'], ['bjdata', 'bjdata']];
   const OPS = [['load_all+use', 'Load all + use'], ['load_all', 'Load all (lazy where offered)'], ['read_one+use', 'Read one + use'], ['read_one', 'Read one'],
     ['read_small', 'Read the small member'], ['update_one', 'Update one'], ['update_small', 'Update the small member'], ['save', 'Save'], ['size', 'File size']];
   const OPDESC = {load_all: 'the whole file into numpy arrays and Python objects (views where the format makes them)', 'load_all+use': 'loaded, then every array summed, so a view\'s pages are read too (table and documents: the load alone)',
     read_one: 'one array, column or document path (citm: $.performances[121]; canada: $.features[0].geometry.coordinates[240]; largebj: $[5675])', 'read_one+use': 'one array, then summed (table and documents: the read alone)', read_small: 'the short string stored beside the arrays',
     update_one: 'one array, column or path replaced by a new value of the same shape', update_small: 'the short string replaced', save: 'the whole payload written', size: 'bytes on disk after saving (the smallest engine of each family)'};
-  const ENG = {jdi_pmat: 'jdi .pmat', jdi_pmat_view: 'jdi .pmat, views', jdi_pmat_lz4: 'jdi .pmat lz4', jdi_pmat_lz4_shuffle: 'jdi .pmat lz4+shuffle',
-    jdi_pmat_zstd: 'jdi .pmat zstd', jdi_pmat_zstd_shuffle: 'jdi .pmat zstd+shuffle', jdi_pmat_zlib_shuffle: 'jdi .pmat zlib+shuffle', jdi_jmat_zstd_shuffle: 'jdi .jmat zstd+shuffle',
-    jdi_jmat: 'jdi .jmat', jdi_msgpack: 'jdi MessagePack', npz: 'npz', npz_compressed: 'npz compressed', hdf5: 'HDF5', hdf5_gzip: 'HDF5 gzip', hdf5_lz4: 'HDF5 lz4',
+  const ENG = {jdai_pmat: 'jdai .pmat', jdai_pmat_view: 'jdai .pmat, views', jdai_pmat_lz4: 'jdai .pmat lz4', jdai_pmat_lz4_shuffle: 'jdai .pmat lz4+shuffle',
+    jdai_pmat_zstd: 'jdai .pmat zstd', jdai_pmat_zstd_shuffle: 'jdai .pmat zstd+shuffle', jdai_pmat_zlib_shuffle: 'jdai .pmat zlib+shuffle', jdai_jmat_zstd_shuffle: 'jdai .jmat zstd+shuffle',
+    jdai_jmat: 'jdai .jmat', jdai_msgpack: 'jdai MessagePack', npz: 'npz', npz_compressed: 'npz compressed', hdf5: 'HDF5', hdf5_gzip: 'HDF5 gzip', hdf5_lz4: 'HDF5 lz4',
     hdf5_zstd: 'HDF5 zstd', hdf5_blosc2_lz4: 'HDF5 Blosc2 lz4', hdf5_blosc2_zstd: 'HDF5 Blosc2 zstd', arrow_ipc: 'Arrow IPC', arrow_ipc_lz4: 'Arrow IPC lz4',
     arrow_ipc_zstd: 'Arrow IPC zstd', parquet_snappy: 'Parquet snappy', parquet_zstd: 'Parquet zstd', msgpack: 'msgpack', ormsgpack_msgpack: 'ormsgpack',
     msgspec_msgpack: 'msgspec msgpack', orjson_numpy: 'orjson (numpy)', orjson: 'orjson', msgspec: 'msgspec JSON', simdjson: 'pysimdjson', json: 'json (stdlib)', bjdata: 'bjdata'};
@@ -287,25 +287,25 @@ if (D.best) {
     : B.filter(r => r[0] === pay && r[3] === op && r[4] != null).map(r => ({fam: r[1], e: r[2], v: r[4], st: r[6]}));
   const fmtV = (v, op) => op === 'size' ? fmtMB(v) : fmtT(v);
   const ratio = (v, j, op) => { if (!j) return ''; const x = v / j; const w = op === 'size' ? ['larger', 'smaller'] : ['slower', 'faster'];
-    return x >= 1 ? `${x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString('en')}× ${w[0]} than jdi` : `${1 / x < 10 ? (1 / x).toFixed(1) : Math.round(1 / x)}× ${w[1]} than jdi`; };
+    return x >= 1 ? `${x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString('en')}× ${w[0]} than jdai` : `${1 / x < 10 ? (1 / x).toFixed(1) : Math.round(1 / x)}× ${w[1]} than jdai`; };
   const naWhy = (pay, fam) => { const r = B.find(x => x[0] === pay && x[1] === fam && x[3] === 'save' && x[6].startsWith('n/a')); return r ? r[6].slice(5) : ''; };
   const matrix = op => {
     const head = `<tr><th>payload</th>${FAM.map(([, t]) => `<th>${esc(t)}</th>`).join('')}</tr>`;
     const body = PAY.map(([pay, t, sub]) => {
       const cs = cells(pay, op);
       const bestIn = fam => cs.filter(c => c.fam === fam).sort((a, b) => a.v - b.v)[0];
-      const j = bestIn('jdi');
+      const j = bestIn('jdai');
       const all = FAM.map(([f]) => bestIn(f)).filter(Boolean);
       const top = all.length ? all.reduce((a, b) => b.v < a.v ? b : a) : null;
       const tds = FAM.map(([f]) => {
         const c = bestIn(f);
         if (!c) {
           const why = naWhy(pay, f);
-          return `<td class="na${f === 'jdi' ? ' jc' : ''}">${why ? 'n/a: ' + esc(why) : '—'}</td>`;
+          return `<td class="na${f === 'jdai' ? ' jc' : ''}">${why ? 'n/a: ' + esc(why) : '—'}</td>`;
         }
         const whole = /whole file/.test(c.st) ? '<span class="tag">whole file</span>' : '';
-        const r = f === 'jdi' || !j ? '' : `<span class="r${c.v < j.v ? ' ahead' : ''}">${esc(ratio(c.v, j.v, op))}</span>`;
-        return `<td class="${f === 'jdi' ? 'jc' : ''}${c === top ? ' fast' : ''}" title="${esc(en(c.e) + (c.st ? ' · ' + c.st : ''))}"><span class="t">${esc(fmtV(c.v, op))}</span><span class="e">${esc(en(c.e))}</span>${r}${whole}</td>`;
+        const r = f === 'jdai' || !j ? '' : `<span class="r${c.v < j.v ? ' ahead' : ''}">${esc(ratio(c.v, j.v, op))}</span>`;
+        return `<td class="${f === 'jdai' ? 'jc' : ''}${c === top ? ' fast' : ''}" title="${esc(en(c.e) + (c.st ? ' · ' + c.st : ''))}"><span class="t">${esc(fmtV(c.v, op))}</span><span class="e">${esc(en(c.e))}</span>${r}${whole}</td>`;
       }).join('');
       return `<tr><td>${esc(t)}<span class="e" style="font-weight:400">${esc(sub)}</span></td>${tds}</tr>`;
     }).join('');

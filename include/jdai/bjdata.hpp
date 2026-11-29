@@ -19,9 +19,9 @@
 #include <string>
 #include <vector>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 struct MmapTable;
 
@@ -117,4 +117,4 @@ std::string read_file(const std::string& path);
 /** @brief Write bytes to a file */
 void write_file(const std::string& path, const std::string& bytes);
 
-} // namespace jdi
+} // namespace jdai

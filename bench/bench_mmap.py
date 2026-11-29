@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Qianqian Fang. All rights reserved.
 # Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
-"""Whole files and single members: jdi's .pmat (BJData with a JSON-Mmap table) against Apache Arrow
+"""Whole files and single members: jdai's .pmat (BJData with a JSON-Mmap table) against Apache Arrow
 IPC (Feather v2), Parquet, HDF5 (h5py) and MATLAB .mat (v5, scipy.io; a v7.3 .mat file is HDF5), run
 as black boxes (bench/README.md).
 
@@ -10,13 +10,13 @@ as black boxes (bench/README.md).
 
 Workspace: 8 arrays of 2048 x 2048 doubles (256 MiB; a smooth signal plus noise) and a short string.
 Each format: save, load all, read the string, read one array, update the string, update one array
-(same shape). Every format reads one member the best way it has: jdi through the table
+(same shape). Every format reads one member the best way it has: jdai through the table
 (load(keys=...)), h5py one dataset, Arrow and Parquet one column (the string in the schema
-metadata), scipy loadmat(variable_names=...). Updates: jdi.update (in place when the new value fits),
+metadata), scipy loadmat(variable_names=...). Updates: jdai.update (in place when the new value fits),
 h5py writes into the dataset; Arrow, Parquet and .mat write the file again.
 
 Table: 1 million rows, 7 columns (int64, two float64, int32, bool, a 20-value category, 50000 names),
-as bench_python.py; save, load all, read one numeric column, read the text column. jdi keeps the
+as bench_python.py; save, load all, read one numeric column, read the text column. jdai keeps the
 columns as members of an object (the text a list of strings).
 
 Each time is the best of `repeats` warm runs (default 3), files in folder (default: a temporary one;
@@ -30,7 +30,7 @@ import time
 
 import numpy as np
 
-import jdi
+import jdai
 
 try:
     import h5py
@@ -89,23 +89,23 @@ def table(n):
 # the formats: save(path, data), load_all(path), member(path, name), update(path, name, value)
 # ----------------------------------------------------------------------
 
-class Jdi:
+class Jdai:
     ext = "pmat"
 
     def __init__(self, compression=None):
         self.zip = compression
 
     def save(self, p, d):
-        jdi.save(d, p, compression=self.zip, compress_min=0)
+        jdai.save(d, p, compression=self.zip, compress_min=0)
 
     def load_all(self, p):
-        return jdi.load(p)
+        return jdai.load(p)
 
     def member(self, p, name):
-        return jdi.load(p, keys=name)
+        return jdai.load(p, keys=name)
 
     def update(self, p, name, v):
-        jdi.update(p, name, v, compression=self.zip, compress_min=0)
+        jdai.update(p, name, v, compression=self.zip, compress_min=0)
 
 
 class H5:
@@ -231,7 +231,7 @@ class Mat:
 
 
 def formats(table_case):
-    f = [("pmat", Jdi()), ("pmat_zlib", Jdi("zlib")), ("pmat_zstd", Jdi("zstd")), ("pmat_lz4", Jdi("lz4"))]   # zlib: block-parallel (zlibmt)
+    f = [("pmat", Jdai()), ("pmat_zlib", Jdai("zlib")), ("pmat_zstd", Jdai("zstd")), ("pmat_lz4", Jdai("lz4"))]   # zlib: block-parallel (zlibmt)
     if h5py and not table_case:
         f += [("hdf5", H5()), ("hdf5_gzip", H5(True))]
     if pa:
@@ -285,8 +285,8 @@ def run_table():
             os.remove(p)
 
 
-print("# jdi %s (%d threads)%s%s%s, numpy %s; best of %d, files in %s" % (
-    jdi.__version__, jdi.threads(), ", h5py %s" % h5py.__version__ if h5py else "",
+print("# jdai %s (%d threads)%s%s%s, numpy %s; best of %d, files in %s" % (
+    jdai.__version__, jdai.threads(), ", h5py %s" % h5py.__version__ if h5py else "",
     ", pyarrow %s" % pa.__version__ if pa else "", ", scipy %s" % __import__("scipy").__version__ if sio else "",
     np.__version__, repeats, folder))
 print("case,format,operation,seconds,bytes")

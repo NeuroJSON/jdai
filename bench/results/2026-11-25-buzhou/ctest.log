@@ -1,4 +1,4 @@
-Test project /home/users/fangq/space/git/Project/github/jdi/build-buzhou
+Test project /home/users/fangq/space/git/Project/github/jdai/build-buzhou
       Start  1: test_codec
  1/13 Test  #1: test_codec .......................   Passed    3.11 sec
       Start  2: test_value
@@ -15,16 +15,16 @@ Test project /home/users/fangq/space/git/Project/github/jdi/build-buzhou
  7/13 Test  #7: test_mmap ........................   Passed    0.11 sec
       Start  8: test_capi
  8/13 Test  #8: test_capi ........................   Passed    0.01 sec
-      Start  9: jdiconv_validate
- 9/13 Test  #9: jdiconv_validate .................   Passed    0.00 sec
-      Start 10: jdiconv_to_json
-10/13 Test #10: jdiconv_to_json ..................   Passed    0.00 sec
-      Start 11: jdiconv_back
-11/13 Test #11: jdiconv_back .....................   Passed    0.00 sec
-      Start 12: jdiconv_bad
-12/13 Test #12: jdiconv_bad ......................   Passed    0.00 sec
-      Start 13: python_jdi
-13/13 Test #13: python_jdi .......................   Passed    0.95 sec
+      Start  9: jdaiconv_validate
+ 9/13 Test  #9: jdaiconv_validate .................   Passed    0.00 sec
+      Start 10: jdaiconv_to_json
+10/13 Test #10: jdaiconv_to_json ..................   Passed    0.00 sec
+      Start 11: jdaiconv_back
+11/13 Test #11: jdaiconv_back .....................   Passed    0.00 sec
+      Start 12: jdaiconv_bad
+12/13 Test #12: jdaiconv_bad ......................   Passed    0.00 sec
+      Start 13: python_jdai
+13/13 Test #13: python_jdai .......................   Passed    0.95 sec
 
 100% tests passed, 0 tests failed out of 13
 

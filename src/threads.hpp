@@ -8,15 +8,15 @@
 #include <cstddef>
 #include <functional>
 
-namespace jdi {
+namespace jdai {
 
 /**
- * @brief Run job(k) for k in [0, n) on up to jdi::threads() workers. While a worker runs a job,
- * jdi::threads() on that thread returns its share of the threads (threads / workers, at least
+ * @brief Run job(k) for k in [0, n) on up to jdai::threads() workers. While a worker runs a job,
+ * jdai::threads() on that thread returns its share of the threads (threads / workers, at least
  * 1), so a job's own parallel steps do not oversubscribe the machine. A single job runs on the
  * calling thread with all threads. The first exception a job throws is rethrown here, after all
  * jobs have stopped.
  */
 void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
 
-} // namespace jdi
+} // namespace jdai

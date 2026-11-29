@@ -9,7 +9,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace jdi {
+namespace jdai {
 namespace chunks {
 
 Grid::Grid(const std::vector<std::uint64_t>& f, std::vector<std::uint64_t> shape, std::size_t e, std::size_t p)
@@ -290,4 +290,4 @@ void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::v
 }
 
 } // namespace chunks
-} // namespace jdi
+} // namespace jdai

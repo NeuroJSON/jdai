@@ -2,15 +2,15 @@
 # Copyright (c) 2026 Qianqian Fang. All rights reserved.
 # Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
-"""jdi at its best against the best Python formats and parsers, payload type by payload type
+"""jdai at its best against the best Python formats and parsers, payload type by payload type
 (bench/README.md).
 
     python bench_best.py [folder] [repeats] [document.json ...]
 
-jdi uses what it has: .pmat files (BJData with a JSON-Mmap table) and .jmat (JSON with one), members
+jdai uses what it has: .pmat files (BJData with a JSON-Mmap table) and .jmat (JSON with one), members
 and paths read through the table (load(keys=...)), zero-copy views of the mapped file (view=True),
 block-parallel zlib, zstd and lz4 on 8 threads with or without byte shuffling, in-place updates of
-members and paths (jdi.update), and enumerations for string columns. Every other format is given its
+members and paths (jdai.update), and enumerations for string columns. Every other format is given its
 own best: numpy's npz; HDF5 (h5py) with gzip and, through hdf5plugin, zstd, lz4 and Blosc2 (8
 threads, shuffled); Apache Arrow IPC memory-mapped (zero-copy columns) and Parquet; MessagePack by
 msgpack, ormsgpack and msgspec (arrays as raw bytes, as msgpack-numpy does); JSON by orjson, msgspec,
@@ -41,11 +41,11 @@ import sys
 import tempfile
 import time
 
-os.environ.setdefault("BLOSC_NTHREADS", "8")    # Blosc2 in HDF5 on as many threads as jdi
+os.environ.setdefault("BLOSC_NTHREADS", "8")    # Blosc2 in HDF5 on as many threads as jdai
 
 import numpy as np
 
-import jdi
+import jdai
 
 
 def optional(name):
@@ -71,7 +71,7 @@ folder = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()
 repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 documents = sys.argv[3:]
 NOTE = "the small member"
-SMALL = bool(os.environ.get("JDI_BENCH_SMALL"))   # tiny payloads: a quick check of the harness
+SMALL = bool(os.environ.get("JDAI_BENCH_SMALL"))   # tiny payloads: a quick check of the harness
 N2, N1, NS, NT = (64, 32, 100, 2000) if SMALL else (2048, 1024, 10000, 10**6)
 
 
@@ -240,39 +240,39 @@ class Engine:
         raise NotAvailable("no update: the whole file is written again")
 
 
-class Jdi(Engine):
-    family = "jdi"
+class Jdai(Engine):
+    family = "jdai"
 
     def __init__(self, name, ext="pmat", compression=None, shuffle=0, view=False, kinds=("arrays", "small", "table")):
         self.name, self.ext, self.zip, self.shuffle, self.view, self.kinds = name, ext, compression, shuffle, view, kinds
 
     def save(self, p, d):
-        jdi.save(d, p, compression=self.zip, compress_min=0, shuffle=self.shuffle)
+        jdai.save(d, p, compression=self.zip, compress_min=0, shuffle=self.shuffle)
 
     def load(self, p):
-        return jdi.load(p, view=self.view)
+        return jdai.load(p, view=self.view)
 
     def read(self, p, key):
-        return jdi.load(p, keys=key, view=self.view)
+        return jdai.load(p, keys=key, view=self.view)
 
     def update(self, p, key, v):
-        jdi.update(p, key, v, compression=self.zip, compress_min=0, shuffle=self.shuffle)
+        jdai.update(p, key, v, compression=self.zip, compress_min=0, shuffle=self.shuffle)
 
 
-class JdiDoc(Jdi):
+class JdaiDoc(Jdai):
     def __init__(self, name, ext):
-        Jdi.__init__(self, name, ext, kinds=("tree",))
+        Jdai.__init__(self, name, ext, kinds=("tree",))
 
     def save(self, p, d):
-        jdi.save(d, p)
+        jdai.save(d, p)
 
     def load(self, p):
-        return jdi.load(p)
+        return jdai.load(p)
 
     def update(self, p, key, v):
         if self.ext == "msgpack":
             raise NotAvailable("no JSON-Mmap table in MessagePack: the whole file is written again")
-        jdi.update(p, key, v)
+        jdai.update(p, key, v)
 
 
 class Npz(Engine):
@@ -541,12 +541,12 @@ class Bjdata(Engine):
 
 
 def engines():
-    e = [Jdi("jdi_pmat"), Jdi("jdi_pmat_view", view=True),
-         Jdi("jdi_pmat_lz4", compression="lz4"), Jdi("jdi_pmat_lz4_shuffle", compression="lz4", shuffle=-1),
-         Jdi("jdi_pmat_zstd", compression="zstd"), Jdi("jdi_pmat_zstd_shuffle", compression="zstd", shuffle=-1),
-         Jdi("jdi_pmat_zlib_shuffle", compression="zlib", shuffle=-1),
-         Jdi("jdi_jmat_zstd_shuffle", ext="jmat", compression="zstd", shuffle=-1),
-         JdiDoc("jdi_pmat", "pmat"), JdiDoc("jdi_jmat", "jmat"), JdiDoc("jdi_msgpack", "msgpack"),
+    e = [Jdai("jdai_pmat"), Jdai("jdai_pmat_view", view=True),
+         Jdai("jdai_pmat_lz4", compression="lz4"), Jdai("jdai_pmat_lz4_shuffle", compression="lz4", shuffle=-1),
+         Jdai("jdai_pmat_zstd", compression="zstd"), Jdai("jdai_pmat_zstd_shuffle", compression="zstd", shuffle=-1),
+         Jdai("jdai_pmat_zlib_shuffle", compression="zlib", shuffle=-1),
+         Jdai("jdai_jmat_zstd_shuffle", ext="jmat", compression="zstd", shuffle=-1),
+         JdaiDoc("jdai_pmat", "pmat"), JdaiDoc("jdai_jmat", "jmat"), JdaiDoc("jdai_msgpack", "msgpack"),
          Npz("npz", False), Npz("npz_compressed", True)]
     if h5py:
         e += [H5("hdf5"), H5("hdf5_gzip", "gzip")]
@@ -576,11 +576,11 @@ def engines():
 
 def partial(eng):
     """Whether the format reads one value without parsing the whole file"""
-    return isinstance(eng, (Npz, H5, Arrow)) or (isinstance(eng, Jdi) and eng.ext != "msgpack") or eng.name == "simdjson"
+    return isinstance(eng, (Npz, H5, Arrow)) or (isinstance(eng, Jdai) and eng.ext != "msgpack") or eng.name == "simdjson"
 
 
 def in_place(eng):
-    return isinstance(eng, H5) or (isinstance(eng, Jdi) and eng.ext != "msgpack")
+    return isinstance(eng, H5) or (isinstance(eng, Jdai) and eng.ext != "msgpack")
 
 
 def report(payload, eng, op, t, path, status=""):
@@ -623,8 +623,8 @@ def timed(payload, eng, op, f, path):
 
 def run(payload, kind, data, one, newone):
     for eng in engines():
-        if eng.family == "jdi" and kind not in eng.kinds and not (kind == "complex" and "arrays" in eng.kinds):
-            continue                            # jdi's engines for the other kinds of data
+        if eng.family == "jdai" and kind not in eng.kinds and not (kind == "complex" and "arrays" in eng.kinds):
+            continue                            # jdai's engines for the other kinds of data
         if kind not in eng.kinds and not (kind == "complex" and "arrays" in eng.kinds):
             reason = eng.why.get(kind) or eng.why.get("arrays" if kind == "complex" else kind) or "not this kind of data"
             report(payload, eng, "save", None, None, "n/a: " + reason)
@@ -740,8 +740,8 @@ def rewrite(eng, p, key, v, kind):
     eng.save(p, d)
 
 
-print("# jdi %s (%d threads); %s; best of %d, files in %s" % (
-    jdi.__version__, jdi.threads(), ", ".join("%s %s" % (m.__name__, getattr(m, "__version__", "?")) for m in
+print("# jdai %s (%d threads); %s; best of %d, files in %s" % (
+    jdai.__version__, jdai.threads(), ", ".join("%s %s" % (m.__name__, getattr(m, "__version__", "?")) for m in
                                              (np, h5py, hdf5plugin, pa, orjson, msgpack, ormsgpack, msgspec, simdjson, bjdata) if m),
     repeats, folder))
 print("payload,family,engine,operation,seconds,bytes,status")

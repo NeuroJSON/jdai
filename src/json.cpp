@@ -23,14 +23,14 @@
 
 #include "fast_float/fast_float.h"
 #include "fileio.hpp"
-#include "jdi/bjdata.hpp"
-#include "jdi/json.hpp"
-#include "jdi/builder.hpp"
-#include "jdi/mmap.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/json.hpp"
+#include "jdai/builder.hpp"
+#include "jdai/mmap.hpp"
 #include "mmap_internal.hpp"
 #include "ryu/ryu.h"
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -1308,4 +1308,4 @@ std::string json_quote(const std::string& s, bool escape_slash) {
     return out;
 }
 
-} // namespace jdi
+} // namespace jdai

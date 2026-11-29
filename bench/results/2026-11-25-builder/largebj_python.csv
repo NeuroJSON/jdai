@@ -1,8 +1,8 @@
-# jdi 0.1.0, 8 threads, numpy 2.2.6, h5py 3.14.0, pyarrow 25.0.1, best of 3, files in /dev/shm/jdibench_fangq
+# jdai 0.1.0, 8 threads, numpy 2.2.6, h5py 3.14.0, pyarrow 25.0.1, best of 3, files in /dev/shm/jdaibench_fangq
 case,format,save_s,load_s,bytes
-largebj,jdi_json,0.1234,0.0826,26102146
-largebj,jdi_bjd,0.1153,0.0797,24782311
-largebj,jdi_msgpack,0.1133,0.1536,23781901
+largebj,jdai_json,0.1234,0.0826,26102146
+largebj,jdai_bjd,0.1153,0.0797,24782311
+largebj,jdai_msgpack,0.1133,0.1536,23781901
 largebj,json,0.0839,0.0859,26180302
 largebj,orjson,0.0114,0.0749,26102146
 largebj,msgpack,0.0246,0.0830,23781901

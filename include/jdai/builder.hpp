@@ -4,13 +4,13 @@
 /**
  * \file    builder.hpp
  * @brief   Parsing into objects of one's own: the parsers call a Builder for each value as they
- *          read it, instead of building a jdi::Value tree
+ *          read it, instead of building a jdai::Value tree
  *
  * A binding builds its own objects directly (Python dicts, lists, strings, numpy arrays) with no
  * tree in between. Strings arrive as a pointer and a length, valid during the call only (BJData:
  * the input's own bytes; JSON: the input's bytes, or a scratch buffer for text with escapes).
  * Typed N-D arrays arrive whole; the rare constructs that are values of their own (structure-of-
- * arrays records, typed objects, extensions) arrive as a jdi::Value.
+ * arrays records, typed objects, extensions) arrive as a jdai::Value.
  *
  * The roots of a document arrive one after another at the top level (most documents have one).
  *
@@ -24,7 +24,7 @@
  * such an object as it is.
  *
  * With a target that takes placeholders (Builder::fills), the annotations of a root are decoded
- * together once the root has ended, side by side on jdi's threads (as jdata_decode does for a tree),
+ * together once the root has ended, side by side on jdai's threads (as jdata_decode does for a tree),
  * instead of one by one as they are read.
  */
 
@@ -36,12 +36,12 @@
 #include <string>
 #include <vector>
 
-#include "jdi/bjdata.hpp"
-#include "jdi/jdata.hpp"
-#include "jdi/json.hpp"
-#include "jdi/value.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/jdata.hpp"
+#include "jdai/json.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 /** @brief What the parsers call for each value they read */
 class Builder {
@@ -106,7 +106,7 @@ void parse_bjdata(const std::uint8_t* p, std::size_t n, Builder& b, const ReadOp
  *  o.mmap do not apply) */
 void parse_json(const char* p, std::size_t n, Builder& b, const JsonReadOptions& o = JsonReadOptions());
 
-/** @brief Builds jdi::Value trees from the events (each root kept, in order) */
+/** @brief Builds jdai::Value trees from the events (each root kept, in order) */
 class ValueBuilder : public Builder {
 public:
     void null();
@@ -197,4 +197,4 @@ private:
 /** @brief Whether a member name is a JData keyword (with or without jsonlab's prefixes) */
 bool jdata_keyword(const char* p, std::size_t n);
 
-} // namespace jdi
+} // namespace jdai

@@ -8,9 +8,9 @@
 #include <cstring>
 
 #include "check.hpp"
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -121,7 +121,7 @@ TEST(load_save) {
         for (const char* z : zips) {
             SaveOptions so;
             so.jdata.compression = z;
-            const std::string path = std::string(JDI_TEST_OUT) + "/test_api_out" + ext;
+            const std::string path = std::string(JDAI_TEST_OUT) + "/test_api_out" + ext;
             save(path, v, so);
             const Value back = load(path);
 
@@ -243,7 +243,7 @@ bool same_both_ways(const std::string& bytes, const LoadOptions& o) {
 
 TEST(builder_same_as_value) {
     // the reference corpus, decoded and not
-    const std::string dir = std::string(JDI_TEST_DIR) + "/reference/led-bjdata/bjdata/";
+    const std::string dir = std::string(JDAI_TEST_DIR) + "/reference/led-bjdata/bjdata/";
     const char* const names[] = {"cell", "charmat", "col", "complex", "compressed", "empty", "floats", "int", "logical", "map",
                                  "matrix", "nd", "row", "single", "soa_col", "soa_dict", "soa_fixed", "soa_nd", "soa_nested",
                                  "soa_offset", "soa_row", "special", "struct", "text", "uint64"};
@@ -324,7 +324,7 @@ TEST(builder_same_as_value) {
         CHECK(same_both_ways(bytes, o));
     }
 
-    const std::string path = std::string(JDI_TEST_OUT) + "/builder_table.pmat";
+    const std::string path = std::string(JDAI_TEST_OUT) + "/builder_table.pmat";
     save(path, v);
     update(path, "words", Value(std::string(500, 'w')));     // moved after the document
     const std::string tb = read_file(path);
@@ -332,4 +332,4 @@ TEST(builder_same_as_value) {
     std::remove(path.c_str());
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

@@ -27,7 +27,7 @@
    "source_url": "https://www.7-zip.org/sdk.html",
    "license_file": "third_party/lzma-sdk/README.mima.md",
    "authors": "Igor Pavlov",
-   "usage": "lzma, lzip and xz codecs; unmodified; the .lzma/.lzip container code is jdi's own"
+   "usage": "lzma, lzip and xz codecs; unmodified; the .lzma/.lzip container code is jdai's own"
   },
   {
    "name": "Ryu",

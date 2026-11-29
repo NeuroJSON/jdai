@@ -2,16 +2,16 @@
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
 /**
- * \file    jdi_mex.cpp
- * @brief   the jdi MEX file (built as jdi.mex*): jdi as the compiled backend of jsonlab (MATLAB and GNU Octave)
+ * \file    jdai_mex.cpp
+ * @brief   the jdai MEX file (built as jdai.mex*): jdai as the compiled backend of jsonlab (MATLAB and GNU Octave)
  *
- *   [data, needdecode] = jdi('loadbj',     input, opt)   % BJData file name or bytes
- *   [data, needdecode] = jdi('loadubjson', input, opt)
- *   [data, needdecode] = jdi('loadjson',   input, opt)
- *   bytes              = jdi('savebj',     rootname, obj, opt)
- *   text               = jdi('savejson',   rootname, obj, opt)
- *   ver                = jdi('version')
- *   n                  = jdi('threads' [, n])
+ *   [data, needdecode] = jdai('loadbj',     input, opt)   % BJData file name or bytes
+ *   [data, needdecode] = jdai('loadubjson', input, opt)
+ *   [data, needdecode] = jdai('loadjson',   input, opt)
+ *   bytes              = jdai('savebj',     rootname, obj, opt)
+ *   text               = jdai('savejson',   rootname, obj, opt)
+ *   ver                = jdai('version')
+ *   n                  = jdai('threads' [, n])
  *
  * The values follow jsonlab's loadbj.m exactly: typed scalars keep their class, strings are
  * their bytes as chars, lists of same-sized numbers are joined as loadbj joins them (row-major),
@@ -22,7 +22,7 @@
  *
  * Anything this backend does not do the way loadbj.m does (UseMap, NameIsString, ObjectID,
  * mmap output, names longer than 63 characters, datetime extensions, ...) raises the error
- * "jdi:unsupported", and the caller falls back to loadbj.m.
+ * "jdai:unsupported", and the caller falls back to loadbj.m.
  */
 
 #include <algorithm>
@@ -37,10 +37,10 @@
 
 #include "mex.h"
 
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 #include "../../src/ndops.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -1933,7 +1933,7 @@ std::string input_bytes(const mxArray* in) {
     }
 
     if (!mxIsChar(in)) {
-        mexErrMsgIdAndTxt("jdi:input", "the input must be a file name, or the data as char or uint8");
+        mexErrMsgIdAndTxt("jdai:input", "the input must be a file name, or the data as char or uint8");
     }
 
     const std::size_t n = mxGetNumberOfElements(in);
@@ -2363,7 +2363,7 @@ void load_json(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
 }
 
 // ----------------------------------------------------------------------
-// MATLAB values to jdi values, as savebj.m writes them
+// MATLAB values to jdai values, as savebj.m writes them
 // ----------------------------------------------------------------------
 
 DType dtype_of(mxClassID c) {
@@ -2991,7 +2991,7 @@ private:
 
 void save_binary(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdi:usage", "jdi('savebj', rootname, obj, opt)");
+        mexErrMsgIdAndTxt("jdai:usage", "jdai('savebj', rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -4360,7 +4360,7 @@ private:
 
 void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdi:usage", "jdi('savejson', rootname, obj, opt)");
+        mexErrMsgIdAndTxt("jdai:usage", "jdai('savejson', rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -4394,7 +4394,7 @@ void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
 
 void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
     if (nrhs < 1 || !mxIsChar(prhs[0])) {
-        mexErrMsgIdAndTxt("jdi:usage", "usage: jdi('loadbj'|'loadubjson'|'loadjson', input, opt), jdi('savebj'|'savejson', rootname, obj, opt), jdi('version'), jdi('threads', n); see help jdi");
+        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai('loadbj'|'loadubjson'|'loadjson', input, opt), jdai('savebj'|'savejson', rootname, obj, opt), jdai('version'), jdai('threads', n); see help jdai");
     }
 
     char* cmd = mxArrayToString(prhs[0]);
@@ -4414,7 +4414,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             plhs[0] = mxCreateDoubleScalar(threads());
         } else if (op == "loadjson") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdi:usage", "jdi('loadjson', input, opt): no input");
+                mexErrMsgIdAndTxt("jdai:usage", "jdai('loadjson', input, opt): no input");
             }
 
             load_json(nlhs, plhs, prhs[1], o);
@@ -4428,16 +4428,16 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             save_binary(nlhs, plhs, nrhs, prhs, so);
         } else if (op == "loadbj" || op == "loadubjson") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdi:usage", "jdi('%s', input, opt): no input", op.c_str());
+                mexErrMsgIdAndTxt("jdai:usage", "jdai('%s', input, opt): no input", op.c_str());
             }
 
             load_binary(nlhs, plhs, prhs[1], o, op == "loadubjson");
         } else {
-            mexErrMsgIdAndTxt("jdi:usage", "jdi: unknown command '%s'", op.c_str());
+            mexErrMsgIdAndTxt("jdai:usage", "jdai: unknown command '%s'", op.c_str());
         }
     } catch (const Unsupported& u) {
-        mexErrMsgIdAndTxt("jdi:unsupported", "jdi: %s are handled by the .m implementation", u.what.c_str());
+        mexErrMsgIdAndTxt("jdai:unsupported", "jdai: %s are handled by the .m implementation", u.what.c_str());
     } catch (const std::exception& e) {
-        mexErrMsgIdAndTxt("jdi:error", "jdi: %s", e.what());
+        mexErrMsgIdAndTxt("jdai:error", "jdai: %s", e.what());
     }
 }

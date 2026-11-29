@@ -11,11 +11,11 @@
 #include <cstring>
 
 #include "fileio.hpp"
-#include "jdi/jdi.hpp"
-#include "jdi/mmap.hpp"
+#include "jdai/jdai.hpp"
+#include "jdai/mmap.hpp"
 #include "mmap_internal.hpp"
 
-namespace jdi {
+namespace jdai {
 
 const MmapEntry* MmapTable::find(const std::string& path) const {
     for (std::size_t k = 0; k < entries.size(); ++k) {
@@ -864,4 +864,4 @@ bool read_mmap(const std::string& path, MmapTable& t, std::size_t* docbase) {
     return false;
 }
 
-} // namespace jdi
+} // namespace jdai

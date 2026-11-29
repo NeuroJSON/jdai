@@ -10,7 +10,7 @@
 #include <sstream>
 
 #include "check.hpp"
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
 using neurojson::jdata;
 using namespace neurojson::literals;
@@ -21,7 +21,7 @@ struct Point {
     double x = 0, y = 0;
     std::string label;
 };
-JDI_DEFINE_TYPE(Point, x, y, label)
+JDAI_DEFINE_TYPE(Point, x, y, label)
 
 class Box {
 public:
@@ -30,7 +30,7 @@ public:
     int area() const {
         return w_ * h_;
     }
-    JDI_DEFINE_TYPE_INTRUSIVE(Box, w_, h_)
+    JDAI_DEFINE_TYPE_INTRUSIVE(Box, w_, h_)
 
 private:
     int w_ = 0, h_ = 0;
@@ -290,7 +290,7 @@ TEST(user_types_and_records) {
     CHECK(jp.get<std::vector<geo::Point> >()[99].label == "a");
     // records are written as a structure-of-arrays in BJData, and read back as the same list
     std::vector<std::uint8_t> b = jdata::to_bjdata(jp);
-    CHECK(b.size() > 2 && b[0] == '{' && b[1] == '$');   // columnar, jdi's default
+    CHECK(b.size() > 2 && b[0] == '{' && b[1] == '$');   // columnar, jdai's default
     CHECK(jdata::from_bjdata(b).get<std::vector<geo::Point> >()[50].y == 2);
 
     jdata bad = {{"x", 1}};
@@ -377,7 +377,7 @@ TEST(arrays_from_braces) {
         const jdata& a = cases[k].a;
         CHECK(a.is_ndarray() && a.nd().dtype == cases[k].t && a.nd().dims == cases[k].dims && !a.nd().complex);
         if (!(a.is_ndarray() && a.nd().dtype == cases[k].t && a.nd().dims == cases[k].dims)) {
-            std::printf("  case %u: %s %u dims\n", static_cast<unsigned>(k), a.is_ndarray() ? jdi::dtype_name(a.nd().dtype) : a.type_name(),
+            std::printf("  case %u: %s %u dims\n", static_cast<unsigned>(k), a.is_ndarray() ? jdai::dtype_name(a.nd().dtype) : a.type_name(),
                         static_cast<unsigned>(a.is_ndarray() ? a.nd().dims.size() : 0));
         }
     }
@@ -445,7 +445,7 @@ TEST(text_and_streams) {
     jdata u = jdata::from_ubjson(jdata::to_ubjson(j));
     CHECK(u["list"][0] == 1);
 
-    const std::string path = std::string(JDI_TEST_OUT) + "/jdata_class.pmat";
+    const std::string path = std::string(JDAI_TEST_OUT) + "/jdata_class.pmat";
     jdata f = {{"v", std::vector<float>(100, 2.0f)}, {"n", 3}};
     neurojson::SaveOptions so;
     so.jdata.compression = "zstd";
@@ -481,4 +481,4 @@ TEST(neurojson_names) {
     CHECK(jp["label"] == "n");
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

@@ -5,7 +5,7 @@
 
 #include <iostream>
 
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
 using neurojson::jdata;
 using namespace neurojson::literals;

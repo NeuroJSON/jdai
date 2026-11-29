@@ -20,14 +20,14 @@
 #include <limits>
 
 #include "fileio.hpp"
-#include "jdi/bjdata.hpp"
-#include "jdi/mmap.hpp"
-#include "jdi/jdi.hpp"
-#include "jdi/stream.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/mmap.hpp"
+#include "jdai/jdai.hpp"
+#include "jdai/stream.hpp"
 #include "mmap_internal.hpp"
 #include "ndops.hpp"
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -1670,4 +1670,4 @@ void save_bjdata_prefixed(const std::string& path, const Value& v, const WriteOp
     write_pieces(path, pieces);
 }
 
-} // namespace jdi
+} // namespace jdai

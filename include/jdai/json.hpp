@@ -3,7 +3,7 @@
 
 /**
  * \file    json.hpp
- * @brief   JSON text (RFC 8259) reading and writing over jdi values
+ * @brief   JSON text (RFC 8259) reading and writing over jdai values
  *
  * The syntax layer, as bjdata.hpp is for the binary forms: JSON numbers become doubles (whole
  * numbers beyond 2^53 int64/uint64 when they fit), strings stay UTF-8, and N-D arrays are written
@@ -17,9 +17,9 @@
 #include <string>
 #include <vector>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 struct MmapTable;
 
@@ -81,4 +81,4 @@ void save_json(const std::string& path, const Value& v, const JsonWriteOptions& 
 /** @brief A JSON string literal (with its quotes) for UTF-8 text */
 std::string json_quote(const std::string& s, bool escape_slash = false);
 
-} // namespace jdi
+} // namespace jdai

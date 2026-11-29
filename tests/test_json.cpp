@@ -12,10 +12,10 @@
 #include <random>
 
 #include "check.hpp"
-#include "jdi/bjdata.hpp"
-#include "jdi/json.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/json.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -408,4 +408,4 @@ TEST(uint64_of_twenty_digits) {
     CHECK(parse_json("[18446744073709551615]", ints)[0].as_uint64() == 18446744073709551615ULL);
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

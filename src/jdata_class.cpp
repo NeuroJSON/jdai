@@ -9,10 +9,10 @@
 #include <iterator>
 #include <ostream>
 
-#include "jdi/jdi.hpp"
-#include "jdi/mmap.hpp"
+#include "jdai/jdai.hpp"
+#include "jdai/mmap.hpp"
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -21,25 +21,25 @@ Value nd_item(const NDArray& a, std::uint64_t k) {
     const std::uint8_t* p = a.bytes() + k * dtype_size(a.dtype);
 
     switch (a.dtype) {
-#define JDI_ITEM(D, C, MAKE) \
+#define JDAI_ITEM(D, C, MAKE) \
     case DType::D: { \
         C x; \
         std::memcpy(&x, p, sizeof(C)); \
         return MAKE; \
     }
-        JDI_ITEM(Int8, std::int8_t, Value::integer(x, DType::Int8))
-        JDI_ITEM(Int16, std::int16_t, Value::integer(x, DType::Int16))
-        JDI_ITEM(Int32, std::int32_t, Value::integer(x, DType::Int32))
-        JDI_ITEM(Int64, std::int64_t, Value::integer(x, DType::Int64))
-        JDI_ITEM(UInt8, std::uint8_t, Value::uinteger(x, DType::UInt8))
-        JDI_ITEM(UInt16, std::uint16_t, Value::uinteger(x, DType::UInt16))
-        JDI_ITEM(UInt32, std::uint32_t, Value::uinteger(x, DType::UInt32))
-        JDI_ITEM(UInt64, std::uint64_t, Value::uinteger(x, DType::UInt64))
-        JDI_ITEM(Byte, std::uint8_t, Value::uinteger(x, DType::UInt8))
-        JDI_ITEM(Half, std::uint16_t, Value::number(DType::Half, half_to_float(x)))
-        JDI_ITEM(Single, float, Value::number(DType::Single, x))
-        JDI_ITEM(Double, double, Value::number(DType::Double, x))
-#undef JDI_ITEM
+        JDAI_ITEM(Int8, std::int8_t, Value::integer(x, DType::Int8))
+        JDAI_ITEM(Int16, std::int16_t, Value::integer(x, DType::Int16))
+        JDAI_ITEM(Int32, std::int32_t, Value::integer(x, DType::Int32))
+        JDAI_ITEM(Int64, std::int64_t, Value::integer(x, DType::Int64))
+        JDAI_ITEM(UInt8, std::uint8_t, Value::uinteger(x, DType::UInt8))
+        JDAI_ITEM(UInt16, std::uint16_t, Value::uinteger(x, DType::UInt16))
+        JDAI_ITEM(UInt32, std::uint32_t, Value::uinteger(x, DType::UInt32))
+        JDAI_ITEM(UInt64, std::uint64_t, Value::uinteger(x, DType::UInt64))
+        JDAI_ITEM(Byte, std::uint8_t, Value::uinteger(x, DType::UInt8))
+        JDAI_ITEM(Half, std::uint16_t, Value::number(DType::Half, half_to_float(x)))
+        JDAI_ITEM(Single, float, Value::number(DType::Single, x))
+        JDAI_ITEM(Double, double, Value::number(DType::Double, x))
+#undef JDAI_ITEM
         case DType::Bool:
             return Value(*p != 0);
         case DType::Char:
@@ -490,19 +490,19 @@ std::vector<std::uint8_t> Value::to_ubjson(const Value& v) {
 }
 
 Value Value::load(const std::string& path) {
-    return jdi::load(path);
+    return jdai::load(path);
 }
 
 Value Value::load(const std::string& path, const LoadOptions& o) {
-    return jdi::load(path, o);
+    return jdai::load(path, o);
 }
 
 void Value::save(const std::string& path) const {
-    jdi::save(path, *this, jdata_options(SaveOptions()));
+    jdai::save(path, *this, jdata_options(SaveOptions()));
 }
 
 void Value::save(const std::string& path, const SaveOptions& o) const {
-    jdi::save(path, *this, jdata_options(o));
+    jdai::save(path, *this, jdata_options(o));
 }
 
 const Value& Value::at_path(const std::string& path) const {
@@ -541,4 +541,4 @@ Value operator"" _jdata(const char* s, std::size_t n) {
 
 } // namespace literals
 
-} // namespace jdi
+} // namespace jdai

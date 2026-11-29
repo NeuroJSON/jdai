@@ -1,4 +1,4 @@
-# The jdi Python module (pybind11); built with -DJDI_BUILD_PYTHON=ON, or as a wheel through
+# The jdai Python module (pybind11); built with -DJDAI_BUILD_PYTHON=ON, or as a wheel through
 # scikit-build-core (pyproject.toml at the top of the repository).
 
 if(NOT pybind11_FOUND)
@@ -10,23 +10,23 @@ if(NOT pybind11_FOUND)
     find_package(pybind11 CONFIG REQUIRED)
 endif()
 
-pybind11_add_module(jdi_python MODULE jdi_python.cpp)
-set_target_properties(jdi_python PROPERTIES OUTPUT_NAME jdi)
-target_link_libraries(jdi_python PRIVATE jdi_static)
+pybind11_add_module(jdai_python MODULE jdai_python.cpp)
+set_target_properties(jdai_python PROPERTIES OUTPUT_NAME jdai)
+target_link_libraries(jdai_python PRIVATE jdai_static)
 
 if(SKBUILD)
-    install(TARGETS jdi_python LIBRARY DESTINATION .)
+    install(TARGETS jdai_python LIBRARY DESTINATION .)
 endif()
 
 # the pytest suite (tests/python), run against the module just built
-if(JDI_BUILD_TESTS AND NOT SKBUILD)
-    add_test(NAME python_jdi COMMAND ${Python_EXECUTABLE} -m pytest -q -p no:cacheprovider ${PROJECT_SOURCE_DIR}/tests/python)
-    set_tests_properties(python_jdi PROPERTIES ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:jdi_python>")
+if(JDAI_BUILD_TESTS AND NOT SKBUILD)
+    add_test(NAME python_jdai COMMAND ${Python_EXECUTABLE} -m pytest -q -p no:cacheprovider ${PROJECT_SOURCE_DIR}/tests/python)
+    set_tests_properties(python_jdai PROPERTIES ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:jdai_python>")
     # the Python examples (examples/python), run the same way
-    if(JDI_BUILD_EXAMPLES)
-        foreach(e hello_jdi arrays tables)
+    if(JDAI_BUILD_EXAMPLES)
+        foreach(e hello_jdai arrays tables)
             add_test(NAME example_py_${e} COMMAND ${Python_EXECUTABLE} ${PROJECT_SOURCE_DIR}/examples/python/${e}.py)
-            set_tests_properties(example_py_${e} PROPERTIES ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:jdi_python>")
+            set_tests_properties(example_py_${e} PROPERTIES ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:jdai_python>")
         endforeach()
     endif()
 endif()

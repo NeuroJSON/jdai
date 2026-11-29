@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Qianqian Fang. All rights reserved.
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
-/** \file value.cpp  @brief jdi::Value, NDArray and the element-type tables */
+/** \file value.cpp  @brief jdai::Value, NDArray and the element-type tables */
 
 #include <cmath>
 #include <cstdlib>
@@ -10,10 +10,10 @@
 #include <mutex>
 #include <unordered_map>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 #include "ndops.hpp"
 
-namespace jdi {
+namespace jdai {
 
 // ----------------------------------------------------------------------
 // Element types
@@ -344,7 +344,7 @@ struct ArrP {
  *  built by the first lookup, extended to members appended since (a later duplicate name keeps
  *  pointing at the first, as a linear search finds it), dropped by members_mut() (whose caller
  *  may change anything) and not copied. Lookups of a shared object may come from several
- *  threads (jdi decodes on threads), so the index is built and read under a lock */
+ *  threads (jdai decodes on threads), so the index is built and read under a lock */
 struct ObjP {
     static const std::size_t kIndexMin = 12;
     static const std::size_t npos = static_cast<std::size_t>(-1);
@@ -1190,4 +1190,4 @@ bool Value::operator==(const Value& o) const {
     return false;
 }
 
-} // namespace jdi
+} // namespace jdai

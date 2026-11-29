@@ -1,10 +1,10 @@
-Consolidate compiler generated dependencies of target jdi_objs
-Consolidate compiler generated dependencies of target jdi_thirdparty
-[ 45%] Built target jdi_objs
-[ 69%] Built target jdi_thirdparty
-[ 72%] Built target jdi_shared
-[ 72%] Built target jdi_static
-Consolidate compiler generated dependencies of target jdiconv
+Consolidate compiler generated dependencies of target jdai_objs
+Consolidate compiler generated dependencies of target jdai_thirdparty
+[ 45%] Built target jdai_objs
+[ 69%] Built target jdai_thirdparty
+[ 72%] Built target jdai_shared
+[ 72%] Built target jdai_static
+Consolidate compiler generated dependencies of target jdaiconv
 Consolidate compiler generated dependencies of target test_api
 Consolidate compiler generated dependencies of target test_json
 Consolidate compiler generated dependencies of target test_value
@@ -12,7 +12,7 @@ Consolidate compiler generated dependencies of target test_bjdata
 Consolidate compiler generated dependencies of target test_codec
 Consolidate compiler generated dependencies of target test_mmap
 Consolidate compiler generated dependencies of target test_jdata
-[ 75%] Built target jdiconv
+[ 75%] Built target jdaiconv
 [ 80%] Built target test_value
 [ 80%] Built target test_api
 [ 91%] Built target test_bjdata
@@ -21,6 +21,6 @@ Consolidate compiler generated dependencies of target test_jdata
 [ 91%] Built target test_mmap
 [ 94%] Built target test_jdata
 Consolidate compiler generated dependencies of target test_capi
-Consolidate compiler generated dependencies of target jdi_python
+Consolidate compiler generated dependencies of target jdai_python
 [ 97%] Built target test_capi
-[100%] Built target jdi_python
+[100%] Built target jdai_python

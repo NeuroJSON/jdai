@@ -3,7 +3,7 @@
 
 /**
  * \file    value.hpp
- * @brief   jdi's data model: a JSON/BJData value tree whose numeric arrays are typed N-D buffers
+ * @brief   jdai's data model: a JSON/BJData value tree whose numeric arrays are typed N-D buffers
  *
  * Kinds: null, bool, number (with its element type), string (UTF-8), array (a heterogeneous
  * list), object (insertion-ordered keys), ndarray (typed N-D data), extension (a BJData 'E'
@@ -18,9 +18,9 @@
  * Copies of a Value share their payload; the mutating accessors copy it first when it is shared
  * (copy on write), so values behave as independent copies.
  *
- * Its nlohmann/json-style interface is used as neurojson::jdata (jdi.hpp): values built from
+ * Its nlohmann/json-style interface is used as neurojson::jdata (jdai.hpp): values built from
  * initializer lists, numbers, strings and containers, indexed with [] and at(), converted with
- * get<T>() (and implicitly, unless JDI_NO_IMPLICIT_CONVERSIONS is defined), iterated, and
+ * get<T>() (and implicitly, unless JDAI_NO_IMPLICIT_CONVERSIONS is defined), iterated, and
  * parsed and written with parse() / dump() / from_bjdata() / to_bjdata(). The conversions of
  * standard containers and user types, and the typed views of N-D arrays, are in convert.hpp.
  */
@@ -40,9 +40,9 @@
 #include <utility>
 #include <vector>
 
-namespace jdi {
+namespace jdai {
 
-/** @brief Errors from jdi: malformed input (with its byte offset when known), bad arguments */
+/** @brief Errors from jdai: malformed input (with its byte offset when known), bad arguments */
 class Error : public std::runtime_error {
 public:
     explicit Error(const std::string& what, std::size_t pos = static_cast<std::size_t>(-1))
@@ -188,7 +188,7 @@ class ndview;
 
 /** @brief How a type becomes a value and back: to_jdata(Value&, const T&) and from_jdata(const
  *  Value&, T&), found by argument-dependent lookup (define them in the type's namespace, or with
- *  JDI_DEFINE_TYPE); specialize this for types whose namespace cannot be extended */
+ *  JDAI_DEFINE_TYPE); specialize this for types whose namespace cannot be extended */
 template <typename T, typename Enable = void>
 struct serializer;
 
@@ -486,7 +486,7 @@ public:
     T get() const;
     template <typename T>
     void get_to(T& v) const;
-#ifndef JDI_NO_IMPLICIT_CONVERSIONS
+#ifndef JDAI_NO_IMPLICIT_CONVERSIONS
     /** @brief int n = j["n"]; std::vector<double> v = j["v"]; ... (as get<T>()) */
     template <typename T, typename std::enable_if<detail::is_implicit_target<T>::value, int>::type = 0>
     operator T() const {
@@ -540,7 +540,7 @@ public:
     static std::vector<std::uint8_t> to_bjdata(const Value& v, const SaveOptions& o);
     static std::vector<std::uint8_t> to_msgpack(const Value& v);
     static std::vector<std::uint8_t> to_ubjson(const Value& v);
-    /** @brief jdi::load and jdi::save (format from the file name). The writers here keep lists as
+    /** @brief jdai::load and jdai::save (format from the file name). The writers here keep lists as
      *  lists (not typed arrays, whatever the options say), so a value reads back as it was */
     static Value load(const std::string& path);
     static Value load(const std::string& path, const LoadOptions& o);
@@ -786,4 +786,4 @@ inline namespace literals {
 Value operator"" _jdata(const char* s, std::size_t n);
 } // namespace literals
 
-} // namespace jdi
+} // namespace jdai

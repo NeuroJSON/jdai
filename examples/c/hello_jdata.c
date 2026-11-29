@@ -1,25 +1,25 @@
 /* Copyright (c) 2026 Qianqian Fang. All rights reserved.
  * Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt. */
 
-/* jdi from C through JData, the C interface as one struct: build a document, write it as JSON
+/* jdai from C through JData, the C interface as one struct: build a document, write it as JSON
  * text, BJData bytes and a compressed .pmat file, read it back, and find values by member name,
- * JSON-Mmap path or JSON Pointer. Builds as C99; with C11, JDI_VAL(x) makes a value of x's type. */
+ * JSON-Mmap path or JSON Pointer. Builds as C99; with C11, JDAI_VAL(x) makes a value of x's type. */
 
 #include <stdio.h>
 #include <string.h>
 
-#include "jdi/jdi.h"
+#include "jdai/jdai.h"
 
 int main(void) {
     double affine[4][4] = {{1, 0, 0, -90}, {0, 1, 0, -126}, {0, 0, 1, -72}, {0, 0, 0, 1}};
     float volume[32][32][16];
     uint64_t vdims[3] = {32, 32, 16};
-    jdi_value* doc;
-    jdi_value* subject;
-    jdi_value* tags;
-    jdi_value* back;
-    const jdi_value* a;
-    jdi_save_options o;
+    jdai_value* doc;
+    jdai_value* subject;
+    jdai_value* tags;
+    jdai_value* back;
+    const jdai_value* a;
+    jdai_save_options o;
     char* text;
     int i, j, k, same;
 
@@ -42,13 +42,13 @@ int main(void) {
     JData.append(tags, JData.string("T1"));
     JData.append(tags, JData.string("MNI"));
     JData.set(doc, "tags", tags);
-    JData.set(doc, "affine", JData.matrix(JDI_DOUBLE, 4, 4, affine));              /* a typed 4x4 */
-    JData.set(doc, "volume", JData.ndarray(JDI_SINGLE, 3, vdims, JDI_ROWMAJOR, 0, volume));
-#if defined(JDI_VAL)
-    JData.set(doc, "runs", JDI_VAL(3));                                             /* C11: an int32 */
-    JData.set(doc, "tr", JDI_VAL(2.5));
+    JData.set(doc, "affine", JData.matrix(JDAI_DOUBLE, 4, 4, affine));              /* a typed 4x4 */
+    JData.set(doc, "volume", JData.ndarray(JDAI_SINGLE, 3, vdims, JDAI_ROWMAJOR, 0, volume));
+#if defined(JDAI_VAL)
+    JData.set(doc, "runs", JDAI_VAL(3));                                             /* C11: an int32 */
+    JData.set(doc, "tr", JDAI_VAL(2.5));
 #else
-    JData.set(doc, "runs", JData.typed_number(JDI_INT32, 3));
+    JData.set(doc, "runs", JData.typed_number(JDAI_INT32, 3));
     JData.set(doc, "tr", JData.number(2.5));
 #endif
 

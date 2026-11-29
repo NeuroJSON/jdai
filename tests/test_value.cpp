@@ -10,9 +10,9 @@
 
 #include "../src/ndops.hpp"
 #include "check.hpp"
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 TEST(dtypes) {
     const DType all[] = {DType::Int8, DType::UInt8, DType::Int16, DType::UInt16, DType::Int32, DType::UInt32, DType::Int64,
@@ -215,12 +215,12 @@ TEST(allocator) {
 TEST(values) {
     Value v;
     CHECK(v.is_null() && v.size() == 0);
-    v["name"] = "jdi";
+    v["name"] = "jdai";
     v["n"] = 3;
     v["pi"] = 3.14;
     v["ok"] = true;
     CHECK(v.is_object() && v.size() == 4);
-    CHECK(v.find("name")->str() == "jdi");
+    CHECK(v.find("name")->str() == "jdai");
     CHECK(v.find("n")->as_int64() == 3 && v.find("n")->dtype() == DType::Int32);
     CHECK(v.members()[2].first == "pi");    // insertion order
     CHECK(v.find("none") == nullptr);
@@ -235,7 +235,7 @@ TEST(values) {
     Value w = v;
     w["name"] = "changed";
     w.find_mut("list")->push_back(1.5);
-    CHECK(v.find("name")->str() == "jdi" && v.find("list")->size() == 3);
+    CHECK(v.find("name")->str() == "jdai" && v.find("list")->size() == 3);
     CHECK(w.find("list")->size() == 4);
     CHECK(v != w);
     Value u = v;
@@ -257,4 +257,4 @@ TEST(values) {
     CHECK_THROWS(Value("a").array_items());
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

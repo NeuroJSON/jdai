@@ -5,7 +5,7 @@
  * \file    msgpack.cpp
  * @brief   MessagePack reading and writing (https://github.com/msgpack/msgpack/blob/master/spec.md)
  *
- * Ported from mimagen's MpReader/MpWriter (mima_bjdata.cpp) onto jdi values. Integers keep the
+ * Ported from mimagen's MpReader/MpWriter (mima_bjdata.cpp) onto jdai values. Integers keep the
  * type their encoding names (positive fixints as uint8, negative ones as int8, as jsonlab's
  * loadmsgpack gives them); bin becomes a Byte NDArray and ext an Extension (its signed type id
  * stored as uint64); non-text map keys become their text. The writer uses the smallest encoding
@@ -16,9 +16,9 @@
 #include <cstdio>
 #include <cstring>
 
-#include "jdi/bjdata.hpp"
+#include "jdai/bjdata.hpp"
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -518,4 +518,4 @@ std::string dump_msgpack(const Value& v, bool doubles_as_int) {
     return out;
 }
 
-} // namespace jdi
+} // namespace jdai

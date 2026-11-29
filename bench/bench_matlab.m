@@ -1,12 +1,12 @@
 function bench_matlab(folder, repeats)
-% bench_matlab: save/load timings of jsonlab with the jdi backend, jsonlab's own .m code, and
+% bench_matlab: save/load timings of jsonlab with the jdai backend, jsonlab's own .m code, and
 % MATLAB's/Octave's save formats (bench/README.md)
 %
 %   bench_matlab                  % files in tempdir, best of 3
 %   bench_matlab('/dev/shm/x', 5)
 %
-% jsonlab (with the Backend option) and jdi must be on the path. Prints CSV:
-% case,format,save_s,load_s,bytes. The cases are those of bench_jdi.cpp; the .m reference is run
+% jsonlab (with the Backend option) and jdai must be on the path. Prints CSV:
+% case,format,save_s,load_s,bytes. The cases are those of bench_jdai.cpp; the .m reference is run
 % only for the small cases and one compressed big one (it takes seconds per call).
 
 if nargin < 1
@@ -16,8 +16,8 @@ if nargin < 2
     repeats = 3;
 end
 isoct = exist('OCTAVE_VERSION', 'builtin') ~= 0;
-if exist('jdi', 'file') ~= 3
-    error('bench_matlab: jdi is not on the path');
+if exist('jdai', 'file') ~= 3
+    error('bench_matlab: jdai is not on the path');
 end
 
 rng_state(1);
@@ -39,7 +39,7 @@ if isoct
 else
     engine = ['MATLAB ' version];
 end
-fprintf('# %s, jdi %s (%d threads), best of %d, files in %s\n', engine, jdi('version'), jdi('threads'), repeats, folder);
+fprintf('# %s, jdai %s (%d threads), best of %d, files in %s\n', engine, jdai('version'), jdai('threads'), repeats, folder);
 fprintf('case,format,save_s,load_s,bytes\n');
 
 names = fieldnames(C);
@@ -65,10 +65,10 @@ end
 
 function F = formats(isoct, big, reference)
 % {name, extension, save(path, value), load(path)}
-F = {'jdi_bj', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', ''), @(p) loadbj(p); ...
-     'jdi_bj_zlib', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0), @(p) loadbj(p); ...
-     'jdi_bj_zstd', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zstd', 'CompressArraySize', 0), @(p) loadbj(p); ...
-     'jdi_json_zlib', 'json', @(p, v) savejson('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0), @(p) loadjson(p)};
+F = {'jdai_bj', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', ''), @(p) loadbj(p); ...
+     'jdai_bj_zlib', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0), @(p) loadbj(p); ...
+     'jdai_bj_zstd', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zstd', 'CompressArraySize', 0), @(p) loadbj(p); ...
+     'jdai_json_zlib', 'json', @(p, v) savejson('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0), @(p) loadjson(p)};
 if ~big || reference
     F = [F; {'m_bj_zlib', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0, 'Backend', 'm'), ...
              @(p) loadbj(p, 'Backend', 'm'); ...

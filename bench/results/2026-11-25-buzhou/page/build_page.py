@@ -50,18 +50,18 @@ rep('''.legend{display:flex''', '''.mx{border-collapse:separate;border-spacing:0
 .legend{display:flex''')
 
 # the headline: this run's findings
-rep('''  <p class="lede" id="lede">With its JSON-Mmap table, a jdi <b>.pmat</b> file reads and updates a single member faster than Arrow, Parquet, HDF5 or .mat, saves compressed data many times faster than HDF5 or compressed .mat, and stores a string table smaller than Parquet.</p>''',
-    '''  <p class="lede" id="lede">Arrays and tables: a jdi <b>.pmat</b> file is the fastest to load, to read one member and to update one in place, and the smallest on disk; HDF5 stays ahead on complex arrays and on many small ones. JSON-like documents: msgspec and ormsgpack save 1.5 to 7 times faster and load up to twice as fast; jdi reads or changes one record of a big document 20 to 60 times faster than any of them.</p>''')
+rep('''  <p class="lede" id="lede">With its JSON-Mmap table, a jdai <b>.pmat</b> file reads and updates a single member faster than Arrow, Parquet, HDF5 or .mat, saves compressed data many times faster than HDF5 or compressed .mat, and stores a string table smaller than Parquet.</p>''',
+    '''  <p class="lede" id="lede">Arrays and tables: a jdai <b>.pmat</b> file is the fastest to load, to read one member and to update one in place, and the smallest on disk; HDF5 stays ahead on complex arrays and on many small ones. JSON-like documents: msgspec and ormsgpack save 1.5 to 7 times faster and load up to twice as fast; jdai reads or changes one record of a big document 20 to 60 times faster than any of them.</p>''')
 
 rep('''<div class="band sec" id="ws"><div class="wrap">''', '''<div class="band sec" id="best"><div class="wrap">
-  <h2>jdi at its best against the best of each format</h2>
-  <p>Every format with everything it has. jdi: <b>.pmat</b> (BJData) and <b>.jmat</b> (JSON) files with a JSON-Mmap table, members and paths read through it, zero-copy views of the mapped file, 8-thread zlib, zstd and lz4 with byte shuffling, in-place updates of members and paths, enumerated string columns. The others: npz; HDF5 with gzip, zstd, lz4 and 8-thread Blosc2; Arrow IPC memory-mapped and Parquet; MessagePack by msgpack, ormsgpack and msgspec (arrays as raw bytes); JSON by orjson (with its numpy support for arrays), msgspec, pysimdjson (lazy reads) and the json module; the bjdata C extension. Each cell is the fastest engine of that family for the operation; a format that cannot hold the payload says why. Python on a quiet machine (buzhou, AMD Ryzen 9 5900X); milliseconds; shorter is faster.</p>
+  <h2>jdai at its best against the best of each format</h2>
+  <p>Every format with everything it has. jdai: <b>.pmat</b> (BJData) and <b>.jmat</b> (JSON) files with a JSON-Mmap table, members and paths read through it, zero-copy views of the mapped file, 8-thread zlib, zstd and lz4 with byte shuffling, in-place updates of members and paths, enumerated string columns. The others: npz; HDF5 with gzip, zstd, lz4 and 8-thread Blosc2; Arrow IPC memory-mapped and Parquet; MessagePack by msgpack, ormsgpack and msgspec (arrays as raw bytes); JSON by orjson (with its numpy support for arrays), msgspec, pysimdjson (lazy reads) and the json module; the bjdata C extension. Each cell is the fastest engine of that family for the operation; a format that cannot hold the payload says why. Python on a quiet machine (buzhou, AMD Ryzen 9 5900X); milliseconds; shorter is faster.</p>
   <div class="controls" id="best-ops" role="group" aria-label="Operation"></div>
   <div class="scroll"><div id="best-matrix"></div></div>
-  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">The bar on a cell's left marks the fastest family in the row. <span class="tag">whole file</span>: the format has no partial read or no in-place update, so the time is for parsing or writing the whole file. Ratios are against jdi's best engine for the same payload and operation. “Load all” with views returns before the data is read; “+ use” sums every array, so those pages are read too.</p>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">The bar on a cell's left marks the fastest family in the row. <span class="tag">whole file</span>: the format has no partial read or no in-place update, so the time is for parsing or writing the whole file. Ratios are against jdai's best engine for the same payload and operation. “Load all” with views returns before the data is read; “+ use” sums every array, so those pages are read too.</p>
   <h3 style="margin:28px 0 10px;font-size:20px">Every engine, one payload</h3>
   <div class="controls" id="best-pay" role="group" aria-label="Payload"></div>
-  <div class="legend"><span><b style="background:var(--acc)"></b>jdi</span><span><b style="background:var(--neu)"></b>other formats</span></div>
+  <div class="legend"><span><b style="background:var(--acc)"></b>jdai</span><span><b style="background:var(--neu)"></b>other formats</span></div>
   <div class="grid" id="best-charts"></div>
   <details><summary>Numbers</summary><div class="scroll" id="best-table"></div></details>
 </div></div>
@@ -77,12 +77,12 @@ b = s.index("document.getElementById('figs')")
 s = s[:a] + '''const BR = (D.best || {rows: []}).rows;
 const bestOf = (pay, fam, op) => BR.filter(r => r[0] === pay && r[1] === fam && r[3] === op && r[4] != null).sort((x, y) => x[4] - y[4])[0];
 const sizeOf = (pay, fam) => BR.filter(r => r[0] === pay && r[1] === fam && r[3] === 'save' && r[4] != null).sort((x, y) => x[5] - y[5])[0];
-const otherBest = (pay, op) => BR.filter(r => r[0] === pay && r[1] !== 'jdi' && r[3] === op && r[4] != null).sort((x, y) => x[4] - y[4])[0];
+const otherBest = (pay, op) => BR.filter(r => r[0] === pay && r[1] !== 'jdai' && r[3] === op && r[4] != null).sort((x, y) => x[4] - y[4])[0];
 const ENGN = e => ({hdf5: 'HDF5', arrow_ipc: 'Arrow IPC', simdjson: 'pysimdjson', parquet_zstd: 'Parquet zstd'})[e] || e.replace(/_/g, ' ');
-const f1 = bestOf('float_arrays', 'jdi', 'read_one+use'), o1 = otherBest('float_arrays', 'read_one+use');
-const f2 = bestOf('table', 'jdi', 'read_one'), o2 = otherBest('table', 'read_one');
-const f3 = sizeOf('table', 'jdi'), o3 = sizeOf('table', 'parquet');
-const f4 = bestOf('largebj', 'jdi', 'read_one'), o4 = otherBest('largebj', 'read_one');
+const f1 = bestOf('float_arrays', 'jdai', 'read_one+use'), o1 = otherBest('float_arrays', 'read_one+use');
+const f2 = bestOf('table', 'jdai', 'read_one'), o2 = otherBest('table', 'read_one');
+const f3 = sizeOf('table', 'jdai'), o3 = sizeOf('table', 'parquet');
+const f4 = bestOf('largebj', 'jdai', 'read_one'), o4 = otherBest('largebj', 'read_one');
 const FIGS = f1 && f2 && f3 && f4 ? [
   [fmtT(f1[4]), `to read one 32 MiB array and use it (a view of the mapped file); the fastest other format, ${ENGN(o1[2])}, takes ${fmtT(o1[4])}`],
   [fmtT(f2[4]), `to read one column of a 1M-row table; ${ENGN(o2[2])}: ${fmtT(o2[4])}`],

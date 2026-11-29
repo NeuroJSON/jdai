@@ -69,7 +69,7 @@ def volume(path):
         if r["engine"] not in engines:
             engines.append(r["engine"])
     t = {(r["engine"], r["operation"]): r for r in rows}
-    out = ["## Chunked 3-D volume: jdi vs Blosc2 vs HDF5 (ms)", ""] + ["_%s_" % n for n in notes] + [""]
+    out = ["## Chunked 3-D volume: jdai vs Blosc2 vs HDF5 (ms)", ""] + ["_%s_" % n for n in notes] + [""]
     for title, cols in (("reads", reads), ("updates", updates)):
         if not cols:
             continue
@@ -86,12 +86,12 @@ def volume(path):
 
 def main():
     d = sys.argv[1] if len(sys.argv) > 1 else "."
-    out = ["# jdi benchmark", ""]
+    out = ["# jdai benchmark", ""]
     m = os.path.join(d, "machine.txt")
     if os.path.exists(m):
         out += ["```", open(m).read().strip(), "```", ""]
-    for name, fn in (("cpp.csv", lambda p: save_load(p, "jdi in C++ (bench_jdi)")),
-                     ("python.csv", lambda p: save_load(p, "Python: jdi vs npz, HDF5, Arrow, Parquet, pyjdata, bjdata, json")),
+    for name, fn in (("cpp.csv", lambda p: save_load(p, "jdai in C++ (bench_jdai)")),
+                     ("python.csv", lambda p: save_load(p, "Python: jdai vs npz, HDF5, Arrow, Parquet, pyjdata, bjdata, json")),
                      ("volume.csv", volume)):
         p = os.path.join(d, name)
         if os.path.exists(p):

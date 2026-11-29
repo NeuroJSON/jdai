@@ -1,4 +1,4 @@
-# jdi 0.1.0, 8 threads, best of 5
+# jdai 0.1.0, 8 threads, best of 5
 case,format,save_s,load_s,bytes
 largebj,json,0.0795,0.0858,26102146
 largebj,bjd,0.0673,0.0736,25174440

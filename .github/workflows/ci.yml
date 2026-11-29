@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # jsonlab, the reference implementation jdi is checked against (test_jdi.m)
+  # jsonlab, the reference implementation jdai is checked against (test_jdai.m)
   JSONLAB_REPO: NeuroJSON/jsonlab
-  JSONLAB_REF: 28a131bc83f5f76115ba9b2ca238573ba1e4e0a3
+  JSONLAB_REF: be68b948dc280291e03df37ef57bf0058d5acb09
 
 jobs:
   linux:
@@ -34,14 +34,14 @@ jobs:
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
-          -DCMAKE_CXX_FLAGS="-Werror" -DJDI_BUILD_PYTHON=ON -DJDI_BUILD_BENCH=ON
+          -DCMAKE_CXX_FLAGS="-Werror" -DJDAI_BUILD_PYTHON=ON -DJDAI_BUILD_BENCH=ON
       - name: Build
         run: cmake --build build -j4
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
   old-gcc:
-    # C++11 as GCC 4.8 and 5 know it (Ubuntu 18.04, CMake 3.10: the oldest jdi supports)
+    # C++11 as GCC 4.8 and 5 know it (Ubuntu 18.04, CMake 3.10: the oldest jdai supports)
     name: linux (gcc ${{ matrix.gcc }})
     runs-on: ubuntu-24.04
     strategy:
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DJDI_BUILD_SHARED=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DJDAI_BUILD_SHARED=OFF
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
           -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
@@ -92,7 +92,7 @@ jobs:
         run: python -m pip install pybind11 numpy pytest
       - name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDI_BUILD_PYTHON=ON -DPython_EXECUTABLE="$(python -c "import sys; print(sys.executable)")"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDAI_BUILD_PYTHON=ON -DPython_EXECUTABLE="$(python -c "import sys; print(sys.executable)")"
           -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
       - name: Build
         run: cmake --build build -j4
@@ -112,7 +112,7 @@ jobs:
       - name: Configure
         shell: bash
         run: >
-          cmake -S . -B build -A x64 -DJDI_BUILD_PYTHON=ON -DPython_EXECUTABLE="$(python -c "import sys; print(sys.executable)")"
+          cmake -S . -B build -A x64 -DJDAI_BUILD_PYTHON=ON -DPython_EXECUTABLE="$(python -c "import sys; print(sys.executable)")"
           -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
       - name: Build
         run: cmake --build build --config Release -j 4
@@ -120,7 +120,7 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
   octave:
-    name: octave (jdi vs jsonlab)
+    name: octave (jdai vs jsonlab)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -133,20 +133,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq octave octave-dev octave-zmat > /dev/null
-      - name: Build jdi
+      - name: Build jdai
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDI_BUILD_TESTS=OFF -DJDI_BUILD_TOOLS=OFF -DJDI_BUILD_SHARED=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDAI_BUILD_TESTS=OFF -DJDAI_BUILD_TOOLS=OFF -DJDAI_BUILD_SHARED=OFF
           cmake --build build -j4
-      - name: Build jdi
+      - name: Build jdai
         working-directory: bindings/matlab
-        run: octave --no-gui --eval "make_jdi('../../build/libjdi.a')"
-      - name: jdi against jsonlab's .m readers and writers
+        run: octave --no-gui --eval "make_jdai('../../build/libjdai.a')"
+      - name: jdai against jsonlab's .m readers and writers
         run: >
           octave --no-gui --eval "try, pkg load zmat; end; addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
-          test_jdi('loadbj'); test_jdi('loadjson'); test_jdi('savebj'); test_jdi('savejson'); test_jdi('mmap')"
+          test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap')"
 
   matlab:
-    name: matlab (jdi vs jsonlab)
+    name: matlab (jdai vs jsonlab)
     runs-on: ubuntu-24.04
     if: ${{ !github.event.repository.private }}   # MATLAB's free CI licence covers public repositories
     steps:
@@ -159,9 +159,9 @@ jobs:
       - uses: matlab-actions/setup-matlab@v2
         with:
           release: R2023b
-      - name: Build jdi
+      - name: Build jdai
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDI_BUILD_TESTS=OFF -DJDI_BUILD_TOOLS=OFF -DJDI_BUILD_SHARED=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDAI_BUILD_TESTS=OFF -DJDAI_BUILD_TOOLS=OFF -DJDAI_BUILD_SHARED=OFF
           cmake --build build -j4
       - uses: matlab-actions/run-command@v2
         env:
@@ -169,6 +169,6 @@ jobs:
           LD_PRELOAD: /lib/x86_64-linux-gnu/libstdc++.so.6
         with:
           command: >
-            cd('bindings/matlab'); make_jdi('../../build/libjdi.a'); cd('../..');
+            cd('bindings/matlab'); make_jdai('../../build/libjdai.a'); cd('../..');
             addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
-            test_jdi('loadbj'); test_jdi('loadjson'); test_jdi('savebj'); test_jdi('savejson'); test_jdi('mmap');
+            test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap');

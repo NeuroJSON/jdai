@@ -19,7 +19,7 @@
 #include <cstring>
 #include <mutex>
 
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 
 extern "C" {
 #include "7zCrc.h"
@@ -34,7 +34,7 @@ extern "C" {
 #include "lz4hc.h"
 }
 
-namespace jdi {
+namespace jdai {
 namespace codec {
 
 namespace {
@@ -385,4 +385,4 @@ Bytes xz_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
 }
 
 } // namespace codec
-} // namespace jdi
+} // namespace jdai

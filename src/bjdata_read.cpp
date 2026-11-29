@@ -17,12 +17,12 @@
 #include <exception>
 #include <thread>
 
-#include "jdi/bjdata.hpp"
-#include "jdi/builder.hpp"
-#include "jdi/mmap.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/builder.hpp"
+#include "jdai/mmap.hpp"
 #include "ndops.hpp"
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -1559,4 +1559,4 @@ bool skip_bjdata(const std::uint8_t* p, std::size_t n, std::size_t& at, bool ubj
     }
 }
 
-} // namespace jdi
+} // namespace jdai

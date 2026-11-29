@@ -4,7 +4,7 @@
 /**
  * \file    stream.hpp
  * @brief   Writing BJData piece by piece: a binding writes its own objects (dicts, lists, strings,
- *          numbers) straight into the output, with no jdi::Value tree in between, and hands the rest
+ *          numbers) straight into the output, with no jdai::Value tree in between, and hands the rest
  *          (N-D arrays, and anything whose form the writer decides) over as Values
  *
  * The structural bytes go into out(); value() writes a Value as save() would (JData-encoded, large
@@ -21,9 +21,9 @@
 #include <string>
 #include <vector>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 struct SaveOptions;
 
@@ -49,7 +49,7 @@ public:
     void encoded_value(const Value& v, const std::string& member = std::string());
 
     /** @brief Several values JData-encoded together, as save() encodes a document: their arrays
-     *  annotated (and compressed) side by side on jdi's threads */
+     *  annotated (and compressed) side by side on jdai's threads */
     Value encode_all(const std::vector<Value>& vs) const;
 
     /** @brief The locator of path: the document bytes [a, b) (with a table) */
@@ -67,4 +67,4 @@ private:
     std::unique_ptr<Impl> d_;
 };
 
-} // namespace jdi
+} // namespace jdai

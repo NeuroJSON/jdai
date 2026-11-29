@@ -1,10 +1,10 @@
-"""Reading a 3-D volume stored in chunks: jdi (.pmat, JData N-D tiles) against Blosc2 NDim (.b2nd)
+"""Reading a 3-D volume stored in chunks: jdai (.pmat, JData N-D tiles) against Blosc2 NDim (.b2nd)
 and HDF5 (chunked datasets), the same tile shapes and codecs on each.
 
 The volume is the colin27 T1 atlas (181 x 217 x 181 float32) read from its .bnii file. Each engine
 saves it, then reads it back from a fresh open of the file: the whole volume, single slices across
-each axis, single lines along each axis, a 32^3 block and one voxel. jdi reads a region with
-jdi.load_region (the member found through the file's JSON-Mmap table, only the tiles the region meets
+each axis, single lines along each axis, a 32^3 block and one voxel. jdai reads a region with
+jdai.load_region (the member found through the file's JSON-Mmap table, only the tiles the region meets
 decompressed); Blosc2 with blosc2.open(mmap_mode='r')[region]; HDF5 with h5py's dataset[region].
 Times are the best of several runs, files in /dev/shm (page cache); every result is checked against
 the numpy array.
@@ -14,8 +14,8 @@ Usage: bench_volume.py path/to/colin27_t1_tal_lin_clean.bnii [out.csv]
 
 "synthetic" stands in a smooth random float32 field of the same shape (seeded: the same on every
 machine) for the atlas, where the .bnii file is not at hand (CI, bench/compare.sh). Environment:
-JDI_BENCH_THREADS (default: the cores, at most 8), JDI_BENCH_REPEAT (default 7), JDI_BENCH_DIR (the
-folder for the files, default /dev/shm/jdibench_$USER/vol).
+JDAI_BENCH_THREADS (default: the cores, at most 8), JDAI_BENCH_REPEAT (default 7), JDAI_BENCH_DIR (the
+folder for the files, default /dev/shm/jdaibench_$USER/vol).
 """
 import os
 import sys
@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-import jdi
+import jdai
 
 try:
     import blosc2
@@ -36,9 +36,9 @@ try:
 except ImportError:
     h5py = None
 
-THREADS = int(os.environ.get("JDI_BENCH_THREADS", min(8, os.cpu_count() or 1)))
-DIR = os.environ.get("JDI_BENCH_DIR", "/dev/shm/jdibench_" + os.environ.get("USER", "u") + "/vol")
-REPEAT = int(os.environ.get("JDI_BENCH_REPEAT", "7"))
+THREADS = int(os.environ.get("JDAI_BENCH_THREADS", min(8, os.cpu_count() or 1)))
+DIR = os.environ.get("JDAI_BENCH_DIR", "/dev/shm/jdaibench_" + os.environ.get("USER", "u") + "/vol")
+REPEAT = int(os.environ.get("JDAI_BENCH_REPEAT", "7"))
 
 
 def best(fn, n=REPEAT):
@@ -92,29 +92,29 @@ def UPDATES(shape):
     ]
 
 
-class Jdi:
-    family = "jdi"
+class Jdai:
+    family = "jdai"
 
     def __init__(self, codec, tiles, extra=None):
         self.codec, self.tiles = codec, tiles
         self.chunks = None if tiles is None else dict({"shape": list(tiles)}, **(extra or {}))
-        self.name = "jdi %s %s%s" % (codec, "x".join(map(str, tiles)) if tiles else "one stream",
+        self.name = "jdai %s %s%s" % (codec, "x".join(map(str, tiles)) if tiles else "one stream",
                                      " +index+slack+const" if extra else "")
         self.path = os.path.join(DIR, "v_%s_%s%s.pmat" % (codec, "x".join(map(str, tiles)) if tiles else "flat", "_x" if extra else ""))
 
     def save(self, v):
-        jdi.save({"img": v}, self.path, compression=self.codec, shuffle=-1, compress_min=0, chunks=self.chunks)
+        jdai.save({"img": v}, self.path, compression=self.codec, shuffle=-1, compress_min=0, chunks=self.chunks)
 
     def read(self, r):
         if r == (slice(None),):
-            return jdi.load(self.path, keys="img")
-        return jdi.load_region(self.path, "img", r)
+            return jdai.load(self.path, keys="img")
+        return jdai.load_region(self.path, "img", r)
 
     def write(self, r, val):
         if r == (slice(None),):
-            jdi.update(self.path, "img", val, compression=self.codec, shuffle=-1, compress_min=0, chunks=self.chunks)
+            jdai.update(self.path, "img", val, compression=self.codec, shuffle=-1, compress_min=0, chunks=self.chunks)
             return None
-        return jdi.update_region(self.path, "img", r, val, constants=bool(self.chunks and self.chunks.get("constants")))
+        return jdai.update_region(self.path, "img", r, val, constants=bool(self.chunks and self.chunks.get("constants")))
 
 
 class Blosc2:
@@ -169,18 +169,18 @@ def main():
     src = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else None
     os.makedirs(DIR, exist_ok=True)
-    jdi.set_threads(THREADS)
+    jdai.set_threads(THREADS)
     if blosc2:
         blosc2.set_nthreads(THREADS)
     if src == "synthetic":
         v = synthetic()
     else:
-        v = np.ascontiguousarray(jdi.load(src)["NIFTIData"])
-    engines = [Jdi("zstd", None)]
+        v = np.ascontiguousarray(jdai.load(src)["NIFTIData"])
+    engines = [Jdai("zstd", None)]
     for tiles in ((32, 32, 32), (64, 64, 64)):
         for codec in ("zstd", "lz4"):
-            engines.append(Jdi(codec, tiles))
-            engines.append(Jdi(codec, tiles, {"index": True, "slack": 16, "constants": True}))
+            engines.append(Jdai(codec, tiles))
+            engines.append(Jdai(codec, tiles, {"index": True, "slack": 16, "constants": True}))
             if blosc2:
                 engines.append(Blosc2(codec, tiles, 5))
                 if codec == "zstd":
@@ -188,8 +188,8 @@ def main():
             if h5py:
                 engines.append(H5(codec, tiles))
     rows = []
-    meta = "# volume %s %s %s (%.1f MB); jdi %s, blosc2 %s, h5py %s; %d threads; best of %d" % (
-        os.path.basename(src), "x".join(map(str, v.shape)), v.dtype, v.nbytes / 1e6, jdi.__version__ if hasattr(jdi, "__version__") else "?",
+    meta = "# volume %s %s %s (%.1f MB); jdai %s, blosc2 %s, h5py %s; %d threads; best of %d" % (
+        os.path.basename(src), "x".join(map(str, v.shape)), v.dtype, v.nbytes / 1e6, jdai.__version__ if hasattr(jdai, "__version__") else "?",
         blosc2.__version__ if blosc2 else "-", h5py.__version__ if h5py else "-", THREADS, REPEAT)
     print(meta)
     for e in engines:

@@ -5,15 +5,15 @@ if (D.best) {
     ['complex_arrays', 'Complex arrays', '4 × 1024² complex128'], ['many_small', 'Many small arrays', '10 000 × 100 float64'],
     ['table', 'Table', '1M rows, 7 columns'], ['citm_catalog', 'citm.json', 'a tree, 0.5 MB'], ['canada', 'canada.json', 'a tree of numbers, 2 MB'],
     ['largebj', 'largebj', '11 351 records, 25 MB']].filter(p => B.some(r => r[0] === p[0]));
-  const FAM = [['jdi', 'jdi'], ['npz', 'npz'], ['hdf5', 'HDF5'], ['arrow', 'Arrow IPC'], ['parquet', 'Parquet'], ['msgpack', 'MessagePack'], ['json', 'JSON parsers'], ['bjdata', 'bjdata']];
+  const FAM = [['jdai', 'jdai'], ['npz', 'npz'], ['hdf5', 'HDF5'], ['arrow', 'Arrow IPC'], ['parquet', 'Parquet'], ['msgpack', 'MessagePack'], ['json', 'JSON parsers'], ['bjdata', 'bjdata']];
   const OPS = [['load_all+use', 'Load all + use'], ['load_all', 'Load all (lazy where offered)'], ['read_one+use', 'Read one + use'], ['read_one', 'Read one'],
     ['read_small', 'Read the small member'], ['update_one', 'Update one'], ['update_small', 'Update the small member'], ['save', 'Save'], ['size', 'File size']];
   const OPDESC = {load_all: 'the whole file into numpy arrays and Python objects (views where the format makes them)', 'load_all+use': 'loaded, then every array summed, so a view\'s pages are read too (table and documents: the load alone)',
     read_one: 'one array, column or document path (citm: $.performances[121]; canada: $.features[0].geometry.coordinates[240]; largebj: $[5675])', 'read_one+use': 'one array, then summed (table and documents: the read alone)', read_small: 'the short string stored beside the arrays',
     update_one: 'one array, column or path replaced by a new value of the same shape', update_small: 'the short string replaced', save: 'the whole payload written', size: 'bytes on disk after saving (the smallest engine of each family)'};
-  const ENG = {jdi_pmat: 'jdi .pmat', jdi_pmat_view: 'jdi .pmat, views', jdi_pmat_lz4: 'jdi .pmat lz4', jdi_pmat_lz4_shuffle: 'jdi .pmat lz4+shuffle',
-    jdi_pmat_zstd: 'jdi .pmat zstd', jdi_pmat_zstd_shuffle: 'jdi .pmat zstd+shuffle', jdi_pmat_zlib_shuffle: 'jdi .pmat zlib+shuffle', jdi_jmat_zstd_shuffle: 'jdi .jmat zstd+shuffle',
-    jdi_jmat: 'jdi .jmat', jdi_msgpack: 'jdi MessagePack', npz: 'npz', npz_compressed: 'npz compressed', hdf5: 'HDF5', hdf5_gzip: 'HDF5 gzip', hdf5_lz4: 'HDF5 lz4',
+  const ENG = {jdai_pmat: 'jdai .pmat', jdai_pmat_view: 'jdai .pmat, views', jdai_pmat_lz4: 'jdai .pmat lz4', jdai_pmat_lz4_shuffle: 'jdai .pmat lz4+shuffle',
+    jdai_pmat_zstd: 'jdai .pmat zstd', jdai_pmat_zstd_shuffle: 'jdai .pmat zstd+shuffle', jdai_pmat_zlib_shuffle: 'jdai .pmat zlib+shuffle', jdai_jmat_zstd_shuffle: 'jdai .jmat zstd+shuffle',
+    jdai_jmat: 'jdai .jmat', jdai_msgpack: 'jdai MessagePack', npz: 'npz', npz_compressed: 'npz compressed', hdf5: 'HDF5', hdf5_gzip: 'HDF5 gzip', hdf5_lz4: 'HDF5 lz4',
     hdf5_zstd: 'HDF5 zstd', hdf5_blosc2_lz4: 'HDF5 Blosc2 lz4', hdf5_blosc2_zstd: 'HDF5 Blosc2 zstd', arrow_ipc: 'Arrow IPC', arrow_ipc_lz4: 'Arrow IPC lz4',
     arrow_ipc_zstd: 'Arrow IPC zstd', parquet_snappy: 'Parquet snappy', parquet_zstd: 'Parquet zstd', msgpack: 'msgpack', ormsgpack_msgpack: 'ormsgpack',
     msgspec_msgpack: 'msgspec msgpack', orjson_numpy: 'orjson (numpy)', orjson: 'orjson', msgspec: 'msgspec JSON', simdjson: 'pysimdjson', json: 'json (stdlib)', bjdata: 'bjdata'};
@@ -25,25 +25,25 @@ if (D.best) {
     : B.filter(r => r[0] === pay && r[3] === op && r[4] != null).map(r => ({fam: r[1], e: r[2], v: r[4], st: r[6]}));
   const fmtV = (v, op) => op === 'size' ? fmtMB(v) : fmtT(v);
   const ratio = (v, j, op) => { if (!j) return ''; const x = v / j; const w = op === 'size' ? ['larger', 'smaller'] : ['slower', 'faster'];
-    return x >= 1 ? `${x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString('en')}× ${w[0]} than jdi` : `${1 / x < 10 ? (1 / x).toFixed(1) : Math.round(1 / x)}× ${w[1]} than jdi`; };
+    return x >= 1 ? `${x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString('en')}× ${w[0]} than jdai` : `${1 / x < 10 ? (1 / x).toFixed(1) : Math.round(1 / x)}× ${w[1]} than jdai`; };
   const naWhy = (pay, fam) => { const r = B.find(x => x[0] === pay && x[1] === fam && x[3] === 'save' && x[6].startsWith('n/a')); return r ? r[6].slice(5) : ''; };
   const matrix = op => {
     const head = `<tr><th>payload</th>${FAM.map(([, t]) => `<th>${esc(t)}</th>`).join('')}</tr>`;
     const body = PAY.map(([pay, t, sub]) => {
       const cs = cells(pay, op);
       const bestIn = fam => cs.filter(c => c.fam === fam).sort((a, b) => a.v - b.v)[0];
-      const j = bestIn('jdi');
+      const j = bestIn('jdai');
       const all = FAM.map(([f]) => bestIn(f)).filter(Boolean);
       const top = all.length ? all.reduce((a, b) => b.v < a.v ? b : a) : null;
       const tds = FAM.map(([f]) => {
         const c = bestIn(f);
         if (!c) {
           const why = naWhy(pay, f);
-          return `<td class="na${f === 'jdi' ? ' jc' : ''}">${why ? 'n/a: ' + esc(why) : '—'}</td>`;
+          return `<td class="na${f === 'jdai' ? ' jc' : ''}">${why ? 'n/a: ' + esc(why) : '—'}</td>`;
         }
         const whole = /whole file/.test(c.st) ? '<span class="tag">whole file</span>' : '';
-        const r = f === 'jdi' || !j ? '' : `<span class="r${c.v < j.v ? ' ahead' : ''}">${esc(ratio(c.v, j.v, op))}</span>`;
-        return `<td class="${f === 'jdi' ? 'jc' : ''}${c === top ? ' fast' : ''}" title="${esc(en(c.e) + (c.st ? ' · ' + c.st : ''))}"><span class="t">${esc(fmtV(c.v, op))}</span><span class="e">${esc(en(c.e))}</span>${r}${whole}</td>`;
+        const r = f === 'jdai' || !j ? '' : `<span class="r${c.v < j.v ? ' ahead' : ''}">${esc(ratio(c.v, j.v, op))}</span>`;
+        return `<td class="${f === 'jdai' ? 'jc' : ''}${c === top ? ' fast' : ''}" title="${esc(en(c.e) + (c.st ? ' · ' + c.st : ''))}"><span class="t">${esc(fmtV(c.v, op))}</span><span class="e">${esc(en(c.e))}</span>${r}${whole}</td>`;
       }).join('');
       return `<tr><td>${esc(t)}<span class="e" style="font-weight:400">${esc(sub)}</span></td>${tds}</tr>`;
     }).join('');

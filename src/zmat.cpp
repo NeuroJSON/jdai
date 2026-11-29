@@ -6,7 +6,7 @@
  * @brief   base64 and the zmat method table: one entry point per direction, by method name
  *
  * The method names, defaults and empty-input rule follow the holder's zmat toolbox, so that
- * compressed JData payloads (_ArrayZipType_) written by jsonlab, pyjdata and jdi agree.
+ * compressed JData payloads (_ArrayZipType_) written by jsonlab, pyjdata and jdai agree.
  */
 
 #include <algorithm>
@@ -14,9 +14,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 
-namespace jdi {
+namespace jdai {
 namespace codec {
 
 namespace {
@@ -307,4 +307,4 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 }
 
 } // namespace codec
-} // namespace jdi
+} // namespace jdai

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Qianqian Fang. All rights reserved.
 // Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 
-/** \file threads.cpp  @brief The process-wide thread count of jdi's parallel work */
+/** \file threads.cpp  @brief The process-wide thread count of jdai's parallel work */
 
 #include <algorithm>
 #include <atomic>
@@ -9,10 +9,10 @@
 #include <thread>
 #include <vector>
 
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 #include "threads.hpp"
 
-namespace jdi {
+namespace jdai {
 
 namespace {
 
@@ -94,4 +94,4 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job) {
     }
 }
 
-} // namespace jdi
+} // namespace jdai

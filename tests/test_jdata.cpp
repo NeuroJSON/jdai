@@ -11,12 +11,12 @@
 #include <random>
 
 #include "check.hpp"
-#include "jdi/bjdata.hpp"
-#include "jdi/codec.hpp"
-#include "jdi/jdata.hpp"
-#include "jdi/json.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/codec.hpp"
+#include "jdai/jdata.hpp"
+#include "jdai/json.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -510,4 +510,4 @@ TEST(enumerations) {
     CHECK(jdata_decode(e, keep).is_object());
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

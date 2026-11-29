@@ -13,10 +13,10 @@
 #include <string>
 #include <vector>
 
-#include "jdi/bjdata.hpp"
-#include "jdi/mmap.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/mmap.hpp"
 
-namespace jdi {
+namespace jdai {
 namespace mmapi {
 
 /** @brief Payloads of top-level annotated arrays at least this large get their own locator */
@@ -33,7 +33,7 @@ std::string table_bytes(const MmapTable& t, bool json);
 bool inline_table(const std::uint8_t* p, std::size_t n, bool json, MmapTable& t, std::size_t& docbase, bool* embedded = nullptr);
 
 /** @brief A direct table at p[at] read straight into t, no Value built: records [name, value] with
- *  string or integer metadata and locators of 1 to 4 integers (as jdi and jsonlab write them). at:
+ *  string or integer metadata and locators of 1 to 4 integers (as jdai and jsonlab write them). at:
  *  past the table. False (t and at as they were) for anything else; the general parser decides then */
 bool fast_table(const std::uint8_t* p, std::size_t n, bool json, std::size_t& at, MmapTable& t,
                 const std::vector<std::string>* want = nullptr);
@@ -58,4 +58,4 @@ inline bool payload_key(const std::string& k) {
 void save_bjdata_prefixed(const std::string& path, const Value& v, const WriteOptions& o,
                           const std::function<std::string(std::uint64_t)>& prefix);
 
-} // namespace jdi
+} // namespace jdai

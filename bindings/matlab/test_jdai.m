@@ -1,12 +1,12 @@
-function test_jdi(mode, filter)
-% test_jdi: jdi against jsonlab's own .m implementation, input by input
+function test_jdai(mode, filter)
+% test_jdai: jdai against jsonlab's own .m implementation, input by input
 %
-%   test_jdi                       % loadbj cases; jsonlab must be on the path
-%   test_jdi('loadjson')           % loadjson cases
-%   test_jdi(mode, 'full')         % also the large files (> 200 KB; slow in the .m reference)
-%   test_jdi(mode, 'pattern')      % only the cases whose name contains pattern
+%   test_jdai                       % loadbj cases; jsonlab must be on the path
+%   test_jdai('loadjson')           % loadjson cases
+%   test_jdai(mode, 'full')         % also the large files (> 200 KB; slow in the .m reference)
+%   test_jdai(mode, 'pattern')      % only the cases whose name contains pattern
 %
-% Every input is read by loadbj.m (the reference) and by jdi (then jdatadecode, when jdi
+% Every input is read by loadbj.m (the reference) and by jdai (then jdatadecode, when jdai
 % says annotations remain); the results must be the same class, size and value, recursively.
 
 here = fileparts(mfilename('fullpath'));
@@ -15,7 +15,7 @@ root = fullfile(here, '..', '..');
 jl = fileparts(which('loadbj'));
 
 if isempty(jl)
-    error('test_jdi: jsonlab is not on the path');
+    error('test_jdai: jsonlab is not on the path');
 end
 
 if nargin < 1
@@ -24,8 +24,8 @@ end
 if nargin < 2
     filter = '';
 end
-global JDIMEX_TEST_FILTER
-JDIMEX_TEST_FILTER = filter;
+global JDAIMEX_TEST_FILTER
+JDAIMEX_TEST_FILTER = filter;
 
 if strcmp(mode, 'loadjson')
     test_loadjson(root, jl);
@@ -99,9 +99,9 @@ run_cases(cases, @loadbj, 'loadbj');
 end
 
 function run_cases(cases, loadfun, op)
-global JDIMEX_TEST_FILTER
-if ~isempty(JDIMEX_TEST_FILTER) && ~strcmp(JDIMEX_TEST_FILTER, 'full')
-    keep = cellfun(@(c) ~isempty(strfind(c{1}, JDIMEX_TEST_FILTER)), cases);
+global JDAIMEX_TEST_FILTER
+if ~isempty(JDAIMEX_TEST_FILTER) && ~strcmp(JDAIMEX_TEST_FILTER, 'full')
+    keep = cellfun(@(c) ~isempty(strfind(c{1}, JDAIMEX_TEST_FILTER)), cases);
     cases = cases(keep);
 end
 nok = 0;
@@ -110,9 +110,9 @@ nskip = 0;
 nrefbad = 0;
 nnocodec = 0;
 nknown = 0;
-% differences that are understood: jsonlab bugs (jdi follows the spec), and corners jdi
+% differences that are understood: jsonlab bugs (jdai follows the spec), and corners jdai
 % deliberately does not imitate
-known = {'compressed.json', 'a payload given as a list of bytes is not in the spec (jdi reads it leniently)'; ...
+known = {'compressed.json', 'a payload given as a list of bytes is not in the spec (jdai reads it leniently)'; ...
          'structnd ArrayToStruct', 'nested lists of annotated objects: jdatadecode.m struct-array corner'; ...
          'deep ArrayToStruct', 'nested lists of annotated objects: jdatadecode.m struct-array corner'};
 
@@ -124,10 +124,10 @@ for k = 1:numel(cases)
     try
         want = loadfun(input, opt{:}, 'Backend', 'm');
     catch err
-        % the reference refuses it: jdi must refuse it too (any error)
+        % the reference refuses it: jdai must refuse it too (any error)
         try
-            jdi(op, input, varargin2struct(opt{:}));
-            fprintf('FAIL %s: loadbj.m errors (%s), jdi does not\n', name, err.message);
+            jdai(op, input, varargin2struct(opt{:}));
+            fprintf('FAIL %s: loadbj.m errors (%s), jdai does not\n', name, err.message);
             nfail = nfail + 1;
         catch
             nok = nok + 1;
@@ -136,16 +136,16 @@ for k = 1:numel(cases)
     end
 
     try
-        [got, needdecode] = jdi(op, input, varargin2struct(opt{:}));
+        [got, needdecode] = jdai(op, input, varargin2struct(opt{:}));
         if needdecode
             got = jdatadecode(got, 'Base64', strcmp(op, 'loadjson'), 'Recursive', 1, opt{:});
         end
     catch err
-        if strcmp(err.identifier, 'jdi:unsupported')
+        if strcmp(err.identifier, 'jdai:unsupported')
             nskip = nskip + 1;
             continue
         end
-        fprintf('FAIL %s: jdi errors: %s\n', name, err.message);
+        fprintf('FAIL %s: jdai errors: %s\n', name, err.message);
         nfail = nfail + 1;
         continue
     end
@@ -156,9 +156,9 @@ for k = 1:numel(cases)
         nok = nok + 1;
     elseif ~isempty(cases{k}{4}) && ((loose_equal(got, cases{k}{4}{1}{2}) && ~loose_equal(want, cases{k}{4}{1}{2})) || ...
                                      (strcmp(class(got), class(cases{k}{4}{1}{2})) && ~strcmp(class(want), class(cases{k}{4}{1}{2})) && loose_equal(got, cases{k}{4}{1}{2})))
-        % the reference does not give the saved value back, jdi does: a jsonlab .m bug
+        % the reference does not give the saved value back, jdai does: a jsonlab .m bug
         nrefbad = nrefbad + 1;
-        fprintf('note %s: loadbj.m does not return the saved value (jdi does)\n', name);
+        fprintf('note %s: loadbj.m does not return the saved value (jdai does)\n', name);
     else
         hit = find(cellfun(@(p) strncmp(name, p, length(p)), known(:, 1)), 1);
         if ~isempty(hit)
@@ -166,7 +166,7 @@ for k = 1:numel(cases)
             fprintf('known %s: %s\n', name, known{hit, 2});
         elseif undecoded(want)
             % the reference left a compressed payload undecoded: a codec it lacks here (zstd,
-            % lz4 or blosc2 without a zmat that has them); nothing to compare jdi with
+            % lz4 or blosc2 without a zmat that has them); nothing to compare jdai with
             nnocodec = nnocodec + 1;
             fprintf('note %s: the .m code cannot decompress it here\n', name);
         else
@@ -176,11 +176,11 @@ for k = 1:numel(cases)
     end
 end
 
-fprintf('jdi vs %s.m: %d same, %d differ, %d known differences, %d where only jdi returns the saved value, %d left to the .m code, %d the .m code cannot decompress here (of %d)\n', ...
+fprintf('jdai vs %s.m: %d same, %d differ, %d known differences, %d where only jdai returns the saved value, %d left to the .m code, %d the .m code cannot decompress here (of %d)\n', ...
         op, nok, nfail, nknown, nrefbad, nskip, nnocodec, numel(cases));
 
 if nfail
-    error('test_jdi: %d inputs differ', nfail);
+    error('test_jdai: %d inputs differ', nfail);
 end
 
 end
@@ -212,16 +212,16 @@ for k = 1:numel(vals)
                 continue
             end
             try
-                got = jdi(op, roots{r}, vals{k}{2}, varargin2struct(optsets{o}{:}));
+                got = jdai(op, roots{r}, vals{k}{2}, varargin2struct(optsets{o}{:}));
             catch err
-                if strcmp(err.identifier, 'jdi:unsupported')
+                if strcmp(err.identifier, 'jdai:unsupported')
                     nskip = nskip + 1;
-                    if ~isempty(getenv('JDIMEX_SHOWSKIP'))
+                    if ~isempty(getenv('JDAIMEX_SHOWSKIP'))
                         fprintf('skip %s: %s\n', name, err.message);
                     end
                 else
                     nfail = nfail + 1;
-                    fprintf('FAIL %s: jdi errors: %s\n', name, err.message);
+                    fprintf('FAIL %s: jdai errors: %s\n', name, err.message);
                 end
                 continue
             end
@@ -277,7 +277,7 @@ for k = 1:numel(vals)
                 fprintf('known %s: savebj.m writes nothing for an empty struct (or drops its name)\n', name);
             elseif loose_equal(b, orig) && ~loose_equal(a, orig)
                 nok = nok + 1;
-                fprintf('note %s: only jdi''s output reads back as the saved value\n', name);
+                fprintf('note %s: only jdai''s output reads back as the saved value\n', name);
             else
                 nfail = nfail + 1;
                 fprintf('FAIL %s: reads back differently at %s\n', name, where);
@@ -285,22 +285,22 @@ for k = 1:numel(vals)
         end
     end
 end
-fprintf('jdi %s vs %s.m: %d read back the same (%d of %d byte for byte), %d differ, %d known, %d left to the .m code\n', ...
+fprintf('jdai %s vs %s.m: %d read back the same (%d of %d byte for byte), %d differ, %d known, %d left to the .m code\n', ...
         op, op, nok, nbytes, ntot, nfail, nknown, nskip);
 if nfail
-    error('test_jdi: %d outputs differ', nfail);
+    error('test_jdai: %d outputs differ', nfail);
 end
 end
 
 function test_loadjson(root, jl)
-global JDIMEX_TEST_FILTER
+global JDAIMEX_TEST_FILTER
 cases = {};
 files = [dir(fullfile(root, 'tests', 'reference', 'led-bjdata', 'bjdata', '*.json')); ...
          dir(fullfile(root, 'tests', 'reference', 'python-msgpack', 'msgpack', '*.json')); ...
          dir(fullfile(jl, 'test', '*.json')); dir(fullfile(jl, 'examples', '*.json')); ...
          dir(fullfile(jl, 'examples', '*.jnii')); dir(fullfile(jl, 'examples', '*.jmsh'))];
 for k = 1:numel(files)
-    if (files(k).bytes <= 2e5 || strcmp(JDIMEX_TEST_FILTER, 'full')) && isempty(strfind(files(k).name, 'profile'))
+    if (files(k).bytes <= 2e5 || strcmp(JDAIMEX_TEST_FILTER, 'full')) && isempty(strfind(files(k).name, 'profile'))
         cases{end + 1} = {files(k).name, fullfile(files(k).folder, files(k).name), {}, []};
     end
 end
@@ -531,7 +531,7 @@ end
 end
 
 function test_mmap(root, jl, filter)
-% the JSON-Mmap tables (MmapOnly) of loadbj.m/loadjson.m against jdi's, file by file; known:
+% the JSON-Mmap tables (MmapOnly) of loadbj.m/loadjson.m against jdai's, file by file; known:
 % loadjson.m does not measure the white space before a list's first item or a root, and before
 % jsonlab's fix (2026-11-24) it counted the white space after a value in its length
 files = [dir(fullfile(jl, 'examples', '*.json')); dir(fullfile(jl, 'examples', '*.bjd')); dir(fullfile(jl, 'examples', '*.jdb')); ...
@@ -557,13 +557,13 @@ for k = 1:numel(files)
     end
     try
         if isjson
-            b = jdi('loadjson', f, struct('MmapOnly', 1));
+            b = jdai('loadjson', f, struct('MmapOnly', 1));
         else
-            b = jdi('loadbj', f, struct('MmapOnly', 1));
+            b = jdai('loadbj', f, struct('MmapOnly', 1));
         end
     catch err
         nfail = nfail + 1;
-        fprintf('FAIL %s: jdi errors: %s\n', files(k).name, err.message);
+        fprintf('FAIL %s: jdai errors: %s\n', files(k).name, err.message);
         continue
     end
     a = a(:)'; b = b(:)';
@@ -589,7 +589,7 @@ for k = 1:numel(files)
             explained = false;
         end
         if ~explained
-            fprintf('FAIL %s: entry %d: .m {%s, %s}, jdi {%s, %s}\n', files(k).name, i, a{i}{1}, mat2str(la), b{i}{1}, mat2str(lb));
+            fprintf('FAIL %s: entry %d: .m {%s, %s}, jdai {%s, %s}\n', files(k).name, i, a{i}{1}, mat2str(la), b{i}{1}, mat2str(lb));
         end
     end
     if explained
@@ -597,14 +597,14 @@ for k = 1:numel(files)
     else
         nfail = nfail + 1;
         if numel(a) ~= numel(b)
-            fprintf('FAIL %s: %d entries, jdi %d\n', files(k).name, numel(a), numel(b));
+            fprintf('FAIL %s: %d entries, jdai %d\n', files(k).name, numel(a), numel(b));
         end
     end
 end
-fprintf(['jdi mmap vs loadbj.m/loadjson.m: %d same, %d differ, %d known (loadjson.m: no white space before a first item or a root; ' ...
+fprintf(['jdai mmap vs loadbj.m/loadjson.m: %d same, %d differ, %d known (loadjson.m: no white space before a first item or a root; ' ...
          'before jsonlab''s fix, lengths with trailing white space), %d refused by the .m code\n'], ...
         nsame, nfail, nknown, nskip);
 if nfail
-    error('test_jdi: %d tables differ', nfail);
+    error('test_jdai: %d tables differ', nfail);
 end
 end

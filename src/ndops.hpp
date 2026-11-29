@@ -15,9 +15,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 namespace nd {
 
 /** @brief Copy row-major data of logical dims to column-major (elements of es bytes, on threads
@@ -38,9 +38,9 @@ void join_complex(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* 
 /** @brief Split interleaved pairs into planes */
 void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es);
 
-/** @brief jdi::threads() and jdi::set_threads() (kept for the internal callers) */
+/** @brief jdai::threads() and jdai::set_threads() (kept for the internal callers) */
 int threads();
 void set_threads(int n);
 
 } // namespace nd
-} // namespace jdi
+} // namespace jdai

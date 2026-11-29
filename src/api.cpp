@@ -13,13 +13,13 @@
 #include "chunks.hpp"
 #include "ndops.hpp"
 #include "threads.hpp"
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 #include "mmap_internal.hpp"
 
-namespace jdi {
+namespace jdai {
 
 const char* version() {
-    return JDI_VERSION_STRING;
+    return JDAI_VERSION_STRING;
 }
 
 namespace {
@@ -1390,7 +1390,7 @@ std::string compact_element(const std::string& e) {
 
 bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDArray& box0, const EncodeOptions& o, std::size_t* written) {
     if (!d_) {
-        throw Error("jdi: the chunked array is not open");
+        throw Error("jdai: the chunked array is not open");
     }
 
     const Impl& d = *d_;
@@ -1410,7 +1410,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         const std::uint64_t e = std::min(d.size[k], blo[k] + box0.dims[k]);
 
         if (blo[k] % d.cs[k] != 0 || (blo[k] + box0.dims[k] != e) || (e != d.size[k] && box0.dims[k] % d.cs[k] != 0)) {
-            throw Error("jdi: write_tiles needs a box of whole tiles");
+            throw Error("jdai: write_tiles needs a box of whole tiles");
         }
     }
 
@@ -1632,7 +1632,7 @@ bool ChunkedArray::indexed() const {
 
 Value ChunkedArray::read(const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi) const {
     if (!d_) {
-        throw Error("jdi: the chunked array is not open");
+        throw Error("jdai: the chunked array is not open");
     }
 
     const Impl& d = *d_;
@@ -1666,7 +1666,7 @@ Value ChunkedArray::read(const std::vector<std::uint64_t>& lo, const std::vector
     Value out;
 
     if (!jdata_decode_region(d.annot, lo, hi, out, d.lo.jdata, fetch)) {
-        throw Error("jdi: not an array stored in N-D tiles");
+        throw Error("jdai: not an array stored in N-D tiles");
     }
 
     return out;
@@ -2274,5 +2274,5 @@ std::pair<std::uint64_t, std::uint64_t> repack(const std::string& path, const st
     return std::make_pair(before, after);
 }
 
-} // namespace jdi
+} // namespace jdai
 

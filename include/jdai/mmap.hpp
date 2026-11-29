@@ -15,7 +15,7 @@
  *  - before, after: insignificant bytes around it (white space in JSON, the no-op N in BJData),
  *    room an in-place update may use
  *
- * Files written by jdi with a table (SaveOptions::mmap; the default for .pmat, .jmat, .bmmap and
+ * Files written by jdai with a table (SaveOptions::mmap; the default for .pmat, .jmat, .bmmap and
  * .jmmap files) carry it inline, first: [table]{document}. Their locators cover the document, each
  * top-level member and the payload (_ArrayZipData_ or _ArrayData_) of each top-level annotated
  * array of 4 KiB or more; every locator number has a fixed width (BJData int64 L, JSON padded with
@@ -29,9 +29,9 @@
 #include <utility>
 #include <vector>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 /** @brief One locator */
 struct MmapEntry {
@@ -80,7 +80,7 @@ bool mmap_steps(const std::string& path, std::vector<MmapStep>& steps, std::uint
 /** @brief The value at a path in a document (root 0 only), nullptr when there is none */
 const Value* mmap_lookup(const Value& doc, const std::string& path);
 
-/** @brief The table of a file written with one inline (jdi, mimagen .pmat/.jmat, jsonlab), or a
+/** @brief The table of a file written with one inline (jdai, mimagen .pmat/.jmat, jsonlab), or a
  *  standalone table file (.jmmap/.bmmap); false when there is none. docbase: the 0-based offset
  *  in the file that locator positions count from */
 bool read_mmap(const std::string& path, MmapTable& t, std::size_t* docbase = nullptr);
@@ -90,4 +90,4 @@ bool read_mmap(const std::string& path, MmapTable& t, std::size_t* docbase = nul
  *  start of the bytes. json: the bytes are JSON text, else BJData (ubjson: UBJSON) */
 MmapTable scan_mmap(const std::uint8_t* p, std::size_t n, bool json, bool ubjson = false);
 
-} // namespace jdi
+} // namespace jdai

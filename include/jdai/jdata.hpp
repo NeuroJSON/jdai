@@ -27,9 +27,9 @@
 #include <string>
 #include <vector>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 /** @brief How annotations are decoded */
 struct DecodeOptions {
@@ -52,7 +52,7 @@ Value jdata_decode(const Value& v, const DecodeOptions& o = DecodeOptions());
  *  _ArraySize_ and _ArrayData_ or _ArrayZipData_, or a lone _ByteStream_) */
 bool jdata_is_annotated(const Value& v);
 
-/** @brief Decode several annotated nodes side by side (jdi::threads()): out[k] is the decoded
+/** @brief Decode several annotated nodes side by side (jdai::threads()): out[k] is the decoded
  *  value of *nodes[k] when ok[k], else untouched; the first error is rethrown */
 void jdata_decode_many(const std::vector<const Value*>& nodes, std::vector<Value>& out, std::vector<bool>& ok,
                        const DecodeOptions& o = DecodeOptions());
@@ -133,4 +133,4 @@ bool sparse_view(const Value& v, SparseView& s);
 /** @brief The keyword's value in an object, with or without jsonlab's name prefixes */
 const Value* jdata_field(const Value& obj, const char* keyword);
 
-} // namespace jdi
+} // namespace jdai

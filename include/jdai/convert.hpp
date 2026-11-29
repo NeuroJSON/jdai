@@ -4,7 +4,7 @@
 /**
  * \file    convert.hpp
  * @brief   neurojson::jdata's conversions: numbers, strings, standard containers and user types to values
- *          and back, typed views of N-D arrays, and the JDI_DEFINE_TYPE macros
+ *          and back, typed views of N-D arrays, and the JDAI_DEFINE_TYPE macros
  *
  * \code
  *   neurojson::jdata j = {{"name", "scan"}, {"spectrum", std::vector<double>(1024)}};
@@ -14,7 +14,7 @@
  *   auto v = img.nd<float>();                                             // v(i, j, k), v.shape()
  *
  *   struct Point { double x, y; };
- *   JDI_DEFINE_TYPE(Point, x, y)                                          // in Point's namespace
+ *   JDAI_DEFINE_TYPE(Point, x, y)                                          // in Point's namespace
  *   neurojson::jdata p = std::vector<Point>(3);                           // records
  * \endcode
  *
@@ -40,9 +40,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "jdi/value.hpp"
+#include "jdai/value.hpp"
 
-namespace jdi {
+namespace jdai {
 
 template <typename T, typename Enable>
 struct serializer {
@@ -92,25 +92,25 @@ template <typename T>
 T nd_element(const NDArray& a, std::uint64_t k) {
     const std::uint8_t* p = a.bytes() + k * a.elem_size();
     switch (a.dtype) {
-#define JDI_ND_CASE(D, C) \
+#define JDAI_ND_CASE(D, C) \
     case DType::D: { \
         C x; \
         std::memcpy(&x, p, sizeof(C)); \
         return static_cast<T>(x); \
     }
-        JDI_ND_CASE(Int8, std::int8_t)
-        JDI_ND_CASE(UInt8, std::uint8_t)
-        JDI_ND_CASE(Int16, std::int16_t)
-        JDI_ND_CASE(UInt16, std::uint16_t)
-        JDI_ND_CASE(Int32, std::int32_t)
-        JDI_ND_CASE(UInt32, std::uint32_t)
-        JDI_ND_CASE(Int64, std::int64_t)
-        JDI_ND_CASE(UInt64, std::uint64_t)
-        JDI_ND_CASE(Single, float)
-        JDI_ND_CASE(Double, double)
-        JDI_ND_CASE(Char, std::uint8_t)
-        JDI_ND_CASE(Byte, std::uint8_t)
-#undef JDI_ND_CASE
+        JDAI_ND_CASE(Int8, std::int8_t)
+        JDAI_ND_CASE(UInt8, std::uint8_t)
+        JDAI_ND_CASE(Int16, std::int16_t)
+        JDAI_ND_CASE(UInt16, std::uint16_t)
+        JDAI_ND_CASE(Int32, std::int32_t)
+        JDAI_ND_CASE(UInt32, std::uint32_t)
+        JDAI_ND_CASE(Int64, std::int64_t)
+        JDAI_ND_CASE(UInt64, std::uint64_t)
+        JDAI_ND_CASE(Single, float)
+        JDAI_ND_CASE(Double, double)
+        JDAI_ND_CASE(Char, std::uint8_t)
+        JDAI_ND_CASE(Byte, std::uint8_t)
+#undef JDAI_ND_CASE
         case DType::Bool:
             return static_cast<T>(*p != 0);
         case DType::Half: {
@@ -629,7 +629,7 @@ template <typename T>
 
 template <typename T>
 ndview<T> Value::nd() {
-    static_assert(sizeof(bool) == 1, "jdi stores logical arrays as one byte per element");
+    static_assert(sizeof(bool) == 1, "jdai stores logical arrays as one byte per element");
     NDArray& a = nd_mut();
     if (!detail::view_fits<T>(a)) {
         detail::view_error<T>(a);
@@ -752,70 +752,70 @@ Value wrap(T* p, const std::vector<std::uint64_t>& dims, Order order = Order::Ro
     return Value(std::move(a));
 }
 
-} // namespace jdi
+} // namespace jdai
 
 // ---- user types ---------------------------------------------------------------------------------
 
-#define JDI_EXPAND(x) x
-#define JDI_GET_MACRO(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, _33, NAME, ...) NAME
-#define JDI_PASTE(...) JDI_EXPAND(JDI_GET_MACRO(__VA_ARGS__, JDI_PASTE33, JDI_PASTE32, JDI_PASTE31, JDI_PASTE30, JDI_PASTE29, JDI_PASTE28, JDI_PASTE27, JDI_PASTE26, JDI_PASTE25, JDI_PASTE24, JDI_PASTE23, JDI_PASTE22, JDI_PASTE21, JDI_PASTE20, JDI_PASTE19, JDI_PASTE18, JDI_PASTE17, JDI_PASTE16, JDI_PASTE15, JDI_PASTE14, JDI_PASTE13, JDI_PASTE12, JDI_PASTE11, JDI_PASTE10, JDI_PASTE9, JDI_PASTE8, JDI_PASTE7, JDI_PASTE6, JDI_PASTE5, JDI_PASTE4, JDI_PASTE3, JDI_PASTE2, JDI_PASTE1)(__VA_ARGS__))
-#define JDI_PASTE1(func)
-#define JDI_PASTE2(func, v1) func(v1)
-#define JDI_PASTE3(func, v1, v2) JDI_PASTE2(func, v1) JDI_PASTE2(func, v2)
-#define JDI_PASTE4(func, v1, v2, v3) JDI_PASTE3(func, v1, v2) JDI_PASTE2(func, v3)
-#define JDI_PASTE5(func, v1, v2, v3, v4) JDI_PASTE4(func, v1, v2, v3) JDI_PASTE2(func, v4)
-#define JDI_PASTE6(func, v1, v2, v3, v4, v5) JDI_PASTE5(func, v1, v2, v3, v4) JDI_PASTE2(func, v5)
-#define JDI_PASTE7(func, v1, v2, v3, v4, v5, v6) JDI_PASTE6(func, v1, v2, v3, v4, v5) JDI_PASTE2(func, v6)
-#define JDI_PASTE8(func, v1, v2, v3, v4, v5, v6, v7) JDI_PASTE7(func, v1, v2, v3, v4, v5, v6) JDI_PASTE2(func, v7)
-#define JDI_PASTE9(func, v1, v2, v3, v4, v5, v6, v7, v8) JDI_PASTE8(func, v1, v2, v3, v4, v5, v6, v7) JDI_PASTE2(func, v8)
-#define JDI_PASTE10(func, v1, v2, v3, v4, v5, v6, v7, v8, v9) JDI_PASTE9(func, v1, v2, v3, v4, v5, v6, v7, v8) JDI_PASTE2(func, v9)
-#define JDI_PASTE11(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) JDI_PASTE10(func, v1, v2, v3, v4, v5, v6, v7, v8, v9) JDI_PASTE2(func, v10)
-#define JDI_PASTE12(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11) JDI_PASTE11(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) JDI_PASTE2(func, v11)
-#define JDI_PASTE13(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12) JDI_PASTE12(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11) JDI_PASTE2(func, v12)
-#define JDI_PASTE14(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13) JDI_PASTE13(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12) JDI_PASTE2(func, v13)
-#define JDI_PASTE15(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14) JDI_PASTE14(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13) JDI_PASTE2(func, v14)
-#define JDI_PASTE16(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) JDI_PASTE15(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14) JDI_PASTE2(func, v15)
-#define JDI_PASTE17(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) JDI_PASTE16(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) JDI_PASTE2(func, v16)
-#define JDI_PASTE18(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) JDI_PASTE17(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) JDI_PASTE2(func, v17)
-#define JDI_PASTE19(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18) JDI_PASTE18(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) JDI_PASTE2(func, v18)
-#define JDI_PASTE20(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19) JDI_PASTE19(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18) JDI_PASTE2(func, v19)
-#define JDI_PASTE21(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20) JDI_PASTE20(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19) JDI_PASTE2(func, v20)
-#define JDI_PASTE22(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21) JDI_PASTE21(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20) JDI_PASTE2(func, v21)
-#define JDI_PASTE23(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22) JDI_PASTE22(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21) JDI_PASTE2(func, v22)
-#define JDI_PASTE24(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23) JDI_PASTE23(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22) JDI_PASTE2(func, v23)
-#define JDI_PASTE25(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24) JDI_PASTE24(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23) JDI_PASTE2(func, v24)
-#define JDI_PASTE26(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25) JDI_PASTE25(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24) JDI_PASTE2(func, v25)
-#define JDI_PASTE27(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26) JDI_PASTE26(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25) JDI_PASTE2(func, v26)
-#define JDI_PASTE28(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27) JDI_PASTE27(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26) JDI_PASTE2(func, v27)
-#define JDI_PASTE29(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28) JDI_PASTE28(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27) JDI_PASTE2(func, v28)
-#define JDI_PASTE30(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29) JDI_PASTE29(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28) JDI_PASTE2(func, v29)
-#define JDI_PASTE31(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30) JDI_PASTE30(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29) JDI_PASTE2(func, v30)
-#define JDI_PASTE32(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31) JDI_PASTE31(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30) JDI_PASTE2(func, v31)
-#define JDI_PASTE33(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32) JDI_PASTE32(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31) JDI_PASTE2(func, v32)
+#define JDAI_EXPAND(x) x
+#define JDAI_GET_MACRO(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, _33, NAME, ...) NAME
+#define JDAI_PASTE(...) JDAI_EXPAND(JDAI_GET_MACRO(__VA_ARGS__, JDAI_PASTE33, JDAI_PASTE32, JDAI_PASTE31, JDAI_PASTE30, JDAI_PASTE29, JDAI_PASTE28, JDAI_PASTE27, JDAI_PASTE26, JDAI_PASTE25, JDAI_PASTE24, JDAI_PASTE23, JDAI_PASTE22, JDAI_PASTE21, JDAI_PASTE20, JDAI_PASTE19, JDAI_PASTE18, JDAI_PASTE17, JDAI_PASTE16, JDAI_PASTE15, JDAI_PASTE14, JDAI_PASTE13, JDAI_PASTE12, JDAI_PASTE11, JDAI_PASTE10, JDAI_PASTE9, JDAI_PASTE8, JDAI_PASTE7, JDAI_PASTE6, JDAI_PASTE5, JDAI_PASTE4, JDAI_PASTE3, JDAI_PASTE2, JDAI_PASTE1)(__VA_ARGS__))
+#define JDAI_PASTE1(func)
+#define JDAI_PASTE2(func, v1) func(v1)
+#define JDAI_PASTE3(func, v1, v2) JDAI_PASTE2(func, v1) JDAI_PASTE2(func, v2)
+#define JDAI_PASTE4(func, v1, v2, v3) JDAI_PASTE3(func, v1, v2) JDAI_PASTE2(func, v3)
+#define JDAI_PASTE5(func, v1, v2, v3, v4) JDAI_PASTE4(func, v1, v2, v3) JDAI_PASTE2(func, v4)
+#define JDAI_PASTE6(func, v1, v2, v3, v4, v5) JDAI_PASTE5(func, v1, v2, v3, v4) JDAI_PASTE2(func, v5)
+#define JDAI_PASTE7(func, v1, v2, v3, v4, v5, v6) JDAI_PASTE6(func, v1, v2, v3, v4, v5) JDAI_PASTE2(func, v6)
+#define JDAI_PASTE8(func, v1, v2, v3, v4, v5, v6, v7) JDAI_PASTE7(func, v1, v2, v3, v4, v5, v6) JDAI_PASTE2(func, v7)
+#define JDAI_PASTE9(func, v1, v2, v3, v4, v5, v6, v7, v8) JDAI_PASTE8(func, v1, v2, v3, v4, v5, v6, v7) JDAI_PASTE2(func, v8)
+#define JDAI_PASTE10(func, v1, v2, v3, v4, v5, v6, v7, v8, v9) JDAI_PASTE9(func, v1, v2, v3, v4, v5, v6, v7, v8) JDAI_PASTE2(func, v9)
+#define JDAI_PASTE11(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) JDAI_PASTE10(func, v1, v2, v3, v4, v5, v6, v7, v8, v9) JDAI_PASTE2(func, v10)
+#define JDAI_PASTE12(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11) JDAI_PASTE11(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) JDAI_PASTE2(func, v11)
+#define JDAI_PASTE13(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12) JDAI_PASTE12(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11) JDAI_PASTE2(func, v12)
+#define JDAI_PASTE14(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13) JDAI_PASTE13(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12) JDAI_PASTE2(func, v13)
+#define JDAI_PASTE15(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14) JDAI_PASTE14(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13) JDAI_PASTE2(func, v14)
+#define JDAI_PASTE16(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) JDAI_PASTE15(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14) JDAI_PASTE2(func, v15)
+#define JDAI_PASTE17(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) JDAI_PASTE16(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) JDAI_PASTE2(func, v16)
+#define JDAI_PASTE18(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) JDAI_PASTE17(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) JDAI_PASTE2(func, v17)
+#define JDAI_PASTE19(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18) JDAI_PASTE18(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) JDAI_PASTE2(func, v18)
+#define JDAI_PASTE20(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19) JDAI_PASTE19(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18) JDAI_PASTE2(func, v19)
+#define JDAI_PASTE21(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20) JDAI_PASTE20(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19) JDAI_PASTE2(func, v20)
+#define JDAI_PASTE22(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21) JDAI_PASTE21(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20) JDAI_PASTE2(func, v21)
+#define JDAI_PASTE23(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22) JDAI_PASTE22(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21) JDAI_PASTE2(func, v22)
+#define JDAI_PASTE24(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23) JDAI_PASTE23(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22) JDAI_PASTE2(func, v23)
+#define JDAI_PASTE25(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24) JDAI_PASTE24(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23) JDAI_PASTE2(func, v24)
+#define JDAI_PASTE26(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25) JDAI_PASTE25(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24) JDAI_PASTE2(func, v25)
+#define JDAI_PASTE27(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26) JDAI_PASTE26(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25) JDAI_PASTE2(func, v26)
+#define JDAI_PASTE28(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27) JDAI_PASTE27(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26) JDAI_PASTE2(func, v27)
+#define JDAI_PASTE29(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28) JDAI_PASTE28(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27) JDAI_PASTE2(func, v28)
+#define JDAI_PASTE30(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29) JDAI_PASTE29(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28) JDAI_PASTE2(func, v29)
+#define JDAI_PASTE31(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30) JDAI_PASTE30(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29) JDAI_PASTE2(func, v30)
+#define JDAI_PASTE32(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31) JDAI_PASTE31(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30) JDAI_PASTE2(func, v31)
+#define JDAI_PASTE33(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32) JDAI_PASTE32(func, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31) JDAI_PASTE2(func, v32)
 
-#define JDI_TO_MEMBER(m) j[#m] = v.m;
-#define JDI_FROM_MEMBER(m) j.at(#m).get_to(v.m);
+#define JDAI_TO_MEMBER(m) j[#m] = v.m;
+#define JDAI_FROM_MEMBER(m) j.at(#m).get_to(v.m);
 
 /**
  * @brief to_jdata and from_jdata for a struct or class of public members, as objects of those
  *        members (in the type's namespace, outside the type; up to 32 members):
- *        struct Point { double x, y; }; JDI_DEFINE_TYPE(Point, x, y)
+ *        struct Point { double x, y; }; JDAI_DEFINE_TYPE(Point, x, y)
  */
-#define JDI_DEFINE_TYPE(Type, ...) \
-    inline void to_jdata(::jdi::Value& j, const Type& v) { \
-        j = ::jdi::Value::object(); \
-        JDI_EXPAND(JDI_PASTE(JDI_TO_MEMBER, __VA_ARGS__)) \
+#define JDAI_DEFINE_TYPE(Type, ...) \
+    inline void to_jdata(::jdai::Value& j, const Type& v) { \
+        j = ::jdai::Value::object(); \
+        JDAI_EXPAND(JDAI_PASTE(JDAI_TO_MEMBER, __VA_ARGS__)) \
     } \
-    inline void from_jdata(const ::jdi::Value& j, Type& v) { \
-        JDI_EXPAND(JDI_PASTE(JDI_FROM_MEMBER, __VA_ARGS__)) \
+    inline void from_jdata(const ::jdai::Value& j, Type& v) { \
+        JDAI_EXPAND(JDAI_PASTE(JDAI_FROM_MEMBER, __VA_ARGS__)) \
     }
 
 /** @brief The same inside the type (its members may be private) */
-#define JDI_DEFINE_TYPE_INTRUSIVE(Type, ...) \
-    friend void to_jdata(::jdi::Value& j, const Type& v) { \
-        j = ::jdi::Value::object(); \
-        JDI_EXPAND(JDI_PASTE(JDI_TO_MEMBER, __VA_ARGS__)) \
+#define JDAI_DEFINE_TYPE_INTRUSIVE(Type, ...) \
+    friend void to_jdata(::jdai::Value& j, const Type& v) { \
+        j = ::jdai::Value::object(); \
+        JDAI_EXPAND(JDAI_PASTE(JDAI_TO_MEMBER, __VA_ARGS__)) \
     } \
-    friend void from_jdata(const ::jdi::Value& j, Type& v) { \
-        JDI_EXPAND(JDI_PASTE(JDI_FROM_MEMBER, __VA_ARGS__)) \
+    friend void from_jdata(const ::jdai::Value& j, Type& v) { \
+        JDAI_EXPAND(JDAI_PASTE(JDAI_FROM_MEMBER, __VA_ARGS__)) \
     }

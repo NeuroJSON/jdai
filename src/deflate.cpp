@@ -3,7 +3,7 @@
 
 /**
  * \file    deflate.cpp
- * @brief   DEFLATE, zlib and gzip (RFC 1950, 1951, 1952); see jdi/codec.hpp
+ * @brief   DEFLATE, zlib and gzip (RFC 1950, 1951, 1952); see jdai/codec.hpp
  *
  * Inflate: a 64-bit bit buffer, a 10-bit lookup table per Huffman code with
  * the canonical decode (RFC 1951 3.2.2) for longer codes. Deflate: hash
@@ -13,7 +13,7 @@
  * (mycode/zmat/src/zmatlib.c) and pyjdata (mycode/pyjdata/jdata/zlibmt.py).
  */
 
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 #include "bits.hpp"
 
 #include <algorithm>
@@ -29,7 +29,7 @@
 #endif
 #include <thread>
 
-namespace jdi {
+namespace jdai {
 namespace codec {
 
 namespace {
@@ -1325,13 +1325,13 @@ void put_le32(Bytes& o, std::uint32_t v) {
 
 /** @brief The deflated body: one block per thread-sized slice, full flushes between */
 void parallel_body(const std::uint8_t* p, std::size_t n, const ParallelOptions& o, Bytes& out) {
-    // blocks of payload/16, from 1 MiB to 4 MiB, unless set (as jdi's zstd frames): about one per
+    // blocks of payload/16, from 1 MiB to 4 MiB, unless set (as jdai's zstd frames): about one per
     // thread for large payloads, while each block's cold start (no 32 KiB history) stays a small
     // share of it; the split depends on the size alone, so the stream does not depend on the
     // number of threads
     const std::size_t bs = std::max<std::size_t>(o.blocksize ? o.blocksize : std::min<std::size_t>(std::size_t(4) << 20, std::max<std::size_t>(std::size_t(1) << 20, n / 16)), 65536);
     const std::size_t nblocks = n ? (n + bs - 1) / bs : 1;
-    int nthread = o.nthread > 0 ? o.nthread : jdi::threads();
+    int nthread = o.nthread > 0 ? o.nthread : jdai::threads();
     nthread = static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(nthread), nblocks));
 
     if (nblocks == 1) {
@@ -1391,12 +1391,12 @@ std::uint32_t crc32(const std::uint8_t* p, std::size_t n, std::uint32_t crc) {
 // AVX2 Adler-32 with per-function target attributes: GCC 4.9+ and clang on x86-64 (GCC 4.8's
 // intrinsics need -mavx2 for the whole file)
 #if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
-#define JDI_AVX2_ADLER 1
+#define JDAI_AVX2_ADLER 1
 #else
-#define JDI_AVX2_ADLER 0
+#define JDAI_AVX2_ADLER 0
 #endif
 
-#if JDI_AVX2_ADLER
+#if JDAI_AVX2_ADLER
 #include <immintrin.h>
 
 __attribute__((target("avx2"))) static std::uint64_t hsum32_avx2(__m256i v) {
@@ -1450,7 +1450,7 @@ static bool have_avx2() {
 static std::uint32_t adler32_scalar(const std::uint8_t* p, std::size_t n, std::uint32_t adler);
 
 std::uint32_t adler32(const std::uint8_t* p, std::size_t n, std::uint32_t adler) {
-#if JDI_AVX2_ADLER
+#if JDAI_AVX2_ADLER
 
     if (n >= 64 && have_avx2()) {
         const std::size_t blocks = n / 32;
@@ -1523,7 +1523,7 @@ std::uint32_t adler32_parallel(const std::uint8_t* p, std::size_t n, int nthread
             part[k] = adler32(p + k * piece, std::min(piece, n - k * piece), 1);
         }
     };
-    const std::size_t nt = std::min<std::size_t>(pieces, nthread > 0 ? static_cast<std::size_t>(nthread) : static_cast<std::size_t>(jdi::threads()));
+    const std::size_t nt = std::min<std::size_t>(pieces, nthread > 0 ? static_cast<std::size_t>(nthread) : static_cast<std::size_t>(jdai::threads()));
     std::vector<std::thread> pool;
 
     for (std::size_t t = 1; t < nt; ++t) {
@@ -1557,7 +1557,7 @@ void on_threads(std::size_t items, F&& body, std::size_t bytes = 0) {
     };
     // a thread per 1 MB of work at most: starting threads costs more than a small copy
     const std::size_t by_size = bytes ? std::max<std::size_t>(1, bytes >> 20) : items;
-    const std::size_t nt = std::min<std::size_t>({items, by_size, static_cast<std::size_t>(jdi::threads())});
+    const std::size_t nt = std::min<std::size_t>({items, by_size, static_cast<std::size_t>(jdai::threads())});
     std::vector<std::thread> pool;
 
     for (std::size_t t = 1; t < nt; ++t) {
@@ -1608,7 +1608,7 @@ struct Pieces {
 
 Pieces inflate_pieces(const std::uint8_t* p, std::size_t n, std::size_t limit, std::size_t expected) {
     Pieces r;
-    const std::size_t threads = static_cast<std::size_t>(jdi::threads());
+    const std::size_t threads = static_cast<std::size_t>(jdai::threads());
     const std::size_t share = std::max<std::size_t>(g_parallel_min / 4, 256);
     // split when the input is large, or when the output is known to be (2 MB decoded)
     const bool big = n >= g_parallel_min || (expected >= (std::size_t(2) << 20) && n >= 4 * 256);
@@ -2025,7 +2025,7 @@ bool zlib_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
                 r.parts[k].release();
             }
         };
-        const std::size_t nt = std::min<std::size_t>(r.parts.size(), static_cast<std::size_t>(jdi::threads()));
+        const std::size_t nt = std::min<std::size_t>(r.parts.size(), static_cast<std::size_t>(jdai::threads()));
         std::vector<std::thread> pool;
 
         for (std::size_t t = 1; t < nt; ++t) {
@@ -2145,4 +2145,4 @@ Bytes gzip_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
 }
 
 } // namespace codec
-} // namespace jdi
+} // namespace jdai

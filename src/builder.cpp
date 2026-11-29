@@ -3,7 +3,7 @@
 
 /**
  * \file    builder.cpp
- * @brief   ValueBuilder (events to jdi::Value trees), emit (a tree as events), and DecodingBuilder
+ * @brief   ValueBuilder (events to jdai::Value trees), emit (a tree as events), and DecodingBuilder
  *          (JData annotations decoded on the way to another builder)
  */
 
@@ -11,11 +11,11 @@
 #include <cstring>
 #include <limits>
 
-#include "jdi/builder.hpp"
+#include "jdai/builder.hpp"
 
 #include "threads.hpp"
 
-namespace jdi {
+namespace jdai {
 
 // ----------------------------------------------------------------------
 // ValueBuilder
@@ -287,7 +287,7 @@ void DecodingBuilder::finish_capture() {
     emit(d, t_);
 }
 
-#define JDI_GATHER(call)                \
+#define JDAI_GATHER(call)                \
     if (gathering()) {                  \
         cap_.call;                      \
         if (inforoot_ && capdepth_ == 0) { \
@@ -298,32 +298,32 @@ void DecodingBuilder::finish_capture() {
     flush_pending();
 
 void DecodingBuilder::null() {
-    JDI_GATHER(null())
+    JDAI_GATHER(null())
     t_.null();
 }
 
 void DecodingBuilder::boolean(bool b) {
-    JDI_GATHER(boolean(b))
+    JDAI_GATHER(boolean(b))
     t_.boolean(b);
 }
 
 void DecodingBuilder::integer(std::int64_t v, DType t) {
-    JDI_GATHER(integer(v, t))
+    JDAI_GATHER(integer(v, t))
     t_.integer(v, t);
 }
 
 void DecodingBuilder::uinteger(std::uint64_t v, DType t) {
-    JDI_GATHER(uinteger(v, t))
+    JDAI_GATHER(uinteger(v, t))
     t_.uinteger(v, t);
 }
 
 void DecodingBuilder::real(double v, DType t) {
-    JDI_GATHER(real(v, t))
+    JDAI_GATHER(real(v, t))
     t_.real(v, t);
 }
 
 void DecodingBuilder::string(const char* p, std::size_t n) {
-    JDI_GATHER(string(p, n))
+    JDAI_GATHER(string(p, n))
 
     // "_NaN_", "_Inf_", "-_Inf_" are numbers (as jdata_decode reads them)
     if (o_.special_strings && (n == 5 || n == 6)) {
@@ -347,7 +347,7 @@ void DecodingBuilder::string(const char* p, std::size_t n) {
 }
 
 void DecodingBuilder::bignum(const char* p, std::size_t n) {
-    JDI_GATHER(bignum(p, n))
+    JDAI_GATHER(bignum(p, n))
     t_.bignum(p, n);
 }
 
@@ -466,7 +466,7 @@ void DecodingBuilder::end_object() {
 }
 
 void DecodingBuilder::ndarray(NDArray&& a) {
-    JDI_GATHER(ndarray(std::move(a)))
+    JDAI_GATHER(ndarray(std::move(a)))
 
     if (o_.order != DecodeOptions::Keep) {
         const Order want = o_.order == DecodeOptions::RowMajor ? Order::RowMajor : Order::ColMajor;
@@ -484,7 +484,7 @@ void DecodingBuilder::ndarray(NDArray&& a) {
 }
 
 void DecodingBuilder::value(Value&& v) {
-    JDI_GATHER(value(std::move(v)))
+    JDAI_GATHER(value(std::move(v)))
     Value d;
     t_.heavy([&]() {
         d = jdata_decode(v, o_);
@@ -492,6 +492,6 @@ void DecodingBuilder::value(Value&& v) {
     emit(d, t_);
 }
 
-#undef JDI_GATHER
+#undef JDAI_GATHER
 
-} // namespace jdi
+} // namespace jdai

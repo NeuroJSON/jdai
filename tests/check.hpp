@@ -38,7 +38,7 @@ struct Reg {
 };
 
 inline std::string& refdir() {
-    static std::string d = JDI_TEST_DIR "/reference/";
+    static std::string d = JDAI_TEST_DIR "/reference/";
     return d;
 }
 
@@ -80,7 +80,7 @@ inline bool exists(const std::string& path) {
         } \
     } while (0)
 
-#define JDI_TEST_MAIN \
+#define JDAI_TEST_MAIN \
     int main(int argc, char** argv) { \
         int ran = 0; \
         for (std::size_t i = 0; i < jdtest::cases().size(); ++i) { \

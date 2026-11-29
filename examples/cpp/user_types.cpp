@@ -7,7 +7,7 @@
 #include <iostream>
 #include <map>
 
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 
 using neurojson::jdata;
 
@@ -18,7 +18,7 @@ struct Electrode {
     double x = 0, y = 0, z = 0;
     int channel = 0;
 };
-JDI_DEFINE_TYPE(Electrode, name, x, y, z, channel)    // in the type's namespace
+JDAI_DEFINE_TYPE(Electrode, name, x, y, z, channel)    // in the type's namespace
 
 // the same by hand, for full control: to_jdata and from_jdata, found by argument-dependent lookup
 struct Session {

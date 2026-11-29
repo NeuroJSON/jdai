@@ -2,28 +2,28 @@
 # Copyright (c) 2026 Qianqian Fang. All rights reserved.
 # Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt.
 #
-# Build jdi and compare it with the other formats on this machine, in one command (bench/README.md):
+# Build jdai and compare it with the other formats on this machine, in one command (bench/README.md):
 #
-#   sh bench/compare.sh [repeats] [--full]        (from the jdi folder; Linux or macOS)
+#   sh bench/compare.sh [repeats] [--full]        (from the jdai folder; Linux or macOS)
 #
 # Makes a Python venv with the formats compared (numpy .npz, h5py + hdf5plugin, pyarrow: Arrow IPC
-# and Parquet, blosc2, jdata: pyjdata, bjdata, orjson, msgpack), builds jdi with its Python module
-# and bench_jdi, checks the build with the tests, then runs
-#   bench_jdi        jdi alone in C++                                   -> cpp.csv
-#   bench_python.py  jdi against the Python formats                     -> python.csv
-#   bench_volume.py  a chunked 3-D volume: jdi, Blosc2 NDim, HDF5        -> volume.csv
+# and Parquet, blosc2, jdata: pyjdata, bjdata, orjson, msgpack), builds jdai with its Python module
+# and bench_jdai, checks the build with the tests, then runs
+#   bench_jdai        jdai alone in C++                                   -> cpp.csv
+#   bench_python.py  jdai against the Python formats                     -> python.csv
+#   bench_volume.py  a chunked 3-D volume: jdai, Blosc2 NDim, HDF5        -> volume.csv
 # and with --full also bench_best.py (every format at its best; 256 MiB payloads, several GB of
 # memory and tens of minutes)                                           -> best.csv
 # and writes summary.md (bench/summarize.py) next to them.
 #
 # Environment (all optional):
 #   OUT     results folder            (default bench/results/<date>-<host>)
-#   WORK    folder for the files      (default /dev/shm/jdibench_$USER, else a temporary folder)
+#   WORK    folder for the files      (default /dev/shm/jdaibench_$USER, else a temporary folder)
 #   VENV    the Python venv           (default $WORK/venv-<host>; reused when it exists)
 #   PYTHON  the Python that makes it  (default python3)
 #   DOCS    folder with citm_catalog.json and canada.json (default: downloaded into $WORK/docs)
 #   VOLUME  colin27_t1_tal_lin_clean.bnii for bench_volume.py (default: a synthetic volume)
-#   JDI_BENCH_THREADS                 (default: the cores, at most 8)
+#   JDAI_BENCH_THREADS                 (default: the cores, at most 8)
 set -e
 repeats=3
 full=0
@@ -35,19 +35,19 @@ for a in "$@"; do
 done
 
 here=$(pwd)
-[ -f "$here/bench/bench_python.py" ] || { echo "run from the jdi folder"; exit 1; }
+[ -f "$here/bench/bench_python.py" ] || { echo "run from the jdai folder"; exit 1; }
 host=$(hostname -s 2>/dev/null || hostname)
 if [ -z "$WORK" ]; then
-    if [ -d /dev/shm ] && [ -w /dev/shm ]; then WORK=/dev/shm/jdibench_${USER:-ci}; else WORK=${TMPDIR:-/tmp}/jdibench_${USER:-ci}; fi
+    if [ -d /dev/shm ] && [ -w /dev/shm ]; then WORK=/dev/shm/jdaibench_${USER:-ci}; else WORK=${TMPDIR:-/tmp}/jdaibench_${USER:-ci}; fi
 fi
 VENV=${VENV:-$WORK/venv-$host}
 OUT=${OUT:-$here/bench/results/$(date +%F)-$host}
 PYTHON=${PYTHON:-python3}
 ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-export JDI_BENCH_THREADS=${JDI_BENCH_THREADS:-$([ "$ncpu" -lt 8 ] && echo "$ncpu" || echo 8)}
-export JDI_BENCH_REPEAT=${JDI_BENCH_REPEAT:-$repeats}
-export JDI_BENCH_DIR=$WORK/vol
-export BLOSC_NTHREADS=$JDI_BENCH_THREADS
+export JDAI_BENCH_THREADS=${JDAI_BENCH_THREADS:-$([ "$ncpu" -lt 8 ] && echo "$ncpu" || echo 8)}
+export JDAI_BENCH_REPEAT=${JDAI_BENCH_REPEAT:-$repeats}
+export JDAI_BENCH_DIR=$WORK/vol
+export BLOSC_NTHREADS=$JDAI_BENCH_THREADS
 mkdir -p "$WORK" "$OUT"
 build=$WORK/build-$host
 
@@ -72,7 +72,7 @@ py=$VENV/bin/python
 
 # --- build and test
 echo "== build $build"
-cmake --no-warn-unused-cli -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DJDI_BUILD_PYTHON=ON -DJDI_BUILD_BENCH=ON \
+cmake --no-warn-unused-cli -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DJDAI_BUILD_PYTHON=ON -DJDAI_BUILD_BENCH=ON \
     -DPython_EXECUTABLE="$py" -DPYTHON_EXECUTABLE="$py" -Dpybind11_DIR="$("$py" -m pybind11 --cmakedir)" > "$OUT/cmake.log"
 cmake --build "$build" -j "$ncpu" > "$OUT/make.log"
 ctest --test-dir "$build" --output-on-failure > "$OUT/ctest.log" || { echo "ctest failed: $OUT/ctest.log"; exit 1; }
@@ -93,17 +93,17 @@ VOLUME=${VOLUME:-synthetic}
 
 # --- machine
 {
-    echo "$(date -u '+%F %T UTC')  jdi $(git -C "$here" describe --always --dirty 2>/dev/null || echo '?')"
+    echo "$(date -u '+%F %T UTC')  jdai $(git -C "$here" describe --always --dirty 2>/dev/null || echo '?')"
     uname -a
     if command -v lscpu > /dev/null; then lscpu | sed -n '/Model name/p;/^CPU(s)/p'; else sysctl -n machdep.cpu.brand_string hw.ncpu 2>/dev/null || true; fi
     if command -v free > /dev/null; then free -g | sed -n 2p; fi
-    echo "threads $JDI_BENCH_THREADS, repeats $repeats, files in $WORK"
+    echo "threads $JDAI_BENCH_THREADS, repeats $repeats, files in $WORK"
     "$py" -c "import sys, importlib.metadata as m; print('Python', sys.version.split()[0]); print(', '.join('%s %s' % (p, m.version(p)) for p in sys.argv[1:]))" $pkgs 2>/dev/null || true
 } > "$OUT/machine.txt"
 
 # --- the benchmarks
-echo "== bench_jdi"
-"$build/bench_jdi" "$WORK" "$repeats" $docs > "$OUT/cpp.csv"
+echo "== bench_jdai"
+"$build/bench_jdai" "$WORK" "$repeats" $docs > "$OUT/cpp.csv"
 echo "== bench_python.py"
 PYTHONPATH="$build/bindings/python" "$py" bench/bench_python.py "$WORK" "$repeats" $docs > "$OUT/python.csv"
 echo "== bench_volume.py ($VOLUME)"

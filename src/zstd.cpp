@@ -3,7 +3,7 @@
 
 /**
  * \file    zstd.cpp
- * @brief   Zstandard frames (RFC 8878), written for jdi
+ * @brief   Zstandard frames (RFC 8878), written for jdai
  *
  * Decoder: frames and skippable frames, raw/RLE/compressed blocks, literals
  * (raw, RLE, Huffman with one or four streams, tree reuse), sequences with
@@ -30,10 +30,10 @@
 #include <thread>
 #include <vector>
 
-#include "jdi/codec.hpp"
+#include "jdai/codec.hpp"
 #include "bits.hpp"
 
-namespace jdi {
+namespace jdai {
 namespace codec {
 
 namespace {
@@ -1342,7 +1342,7 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
         return false;                       // the serial decoder reports it
     }
 
-    const unsigned ncpu = static_cast<unsigned>(jdi::threads());
+    const unsigned ncpu = static_cast<unsigned>(jdai::threads());
 
     if (frames.size() < 2 || ncpu < 2 || total < (std::uint64_t(1) << 20) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
         return false;
@@ -1489,7 +1489,7 @@ bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
                 }
             }
         };
-        const std::size_t nt = std::min<std::size_t>(ranges, static_cast<std::size_t>(jdi::threads()));
+        const std::size_t nt = std::min<std::size_t>(ranges, static_cast<std::size_t>(jdai::threads()));
         std::vector<std::thread> pool;
 
         for (std::size_t t = 1; t < nt; ++t) {
@@ -2539,7 +2539,7 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
             compress_frame(parts[k], p + at, len, level);
         }
     };
-    const std::size_t nthreads = std::min<std::size_t>(nchunks, static_cast<std::size_t>(jdi::threads()));
+    const std::size_t nthreads = std::min<std::size_t>(nchunks, static_cast<std::size_t>(jdai::threads()));
     std::vector<std::thread> pool;
 
     for (std::size_t t = 1; t < nthreads; ++t) {
@@ -2569,4 +2569,4 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
 }
 
 } // namespace codec
-} // namespace jdi
+} // namespace jdai

@@ -1,8 +1,8 @@
 function bench_largebj(n)
 % Copyright (c) 2026 Qianqian Fang. Dual-licensed under BSD-3-Clause or GPL-3.0-or-later.
-% Usage, from the jsonlab folder with jdi's bindings/matlab on the path: bench_largebj(3);
+% Usage, from the jsonlab folder with jdai's bindings/matlab on the path: bench_largebj(3);
 % output files go to the folder in the BENCHDIR environment variable
-% loadbj/loadjson/savebj/savejson of jsonlab's test/largebj files: jdi MEX against the .m code
+% loadbj/loadjson/savebj/savejson of jsonlab's test/largebj files: jdai MEX against the .m code
 fb = 'test/largebj.bjd'; fj = 'test/largebj.json';
 out = fullfile(getenv('BENCHDIR'), 'largebj_out');
 cases = {'loadbj', @(b) loadbj(fb, 'Backend', b);

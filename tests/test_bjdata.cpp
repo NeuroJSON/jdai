@@ -11,10 +11,10 @@
 #include <random>
 
 #include "check.hpp"
-#include "jdi/bjdata.hpp"
-#include "jdi/json.hpp"
+#include "jdai/bjdata.hpp"
+#include "jdai/json.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -420,7 +420,7 @@ TEST(round_trips) {
     }
 
     // a file: the large payload is written from the array's memory
-    const std::string path = std::string(JDI_TEST_OUT) + "/test_roundtrip.bjd";
+    const std::string path = std::string(JDAI_TEST_OUT) + "/test_roundtrip.bjd";
     save_bjdata(path, doc);
     CHECK(read_file(path) == bytes);
     CHECK(load_bjdata(path) == back);
@@ -543,4 +543,4 @@ TEST(soa_text_with_nulls) {
     }
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

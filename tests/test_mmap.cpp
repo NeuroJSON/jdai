@@ -9,10 +9,10 @@
 #include <string>
 
 #include "check.hpp"
-#include "jdi/jdi.hpp"
+#include "jdai/jdai.hpp"
 #include "../src/mmap_internal.hpp"
 
-using namespace jdi;
+using namespace jdai;
 
 namespace {
 
@@ -36,7 +36,7 @@ bool loc(const MmapTable& t, const std::string& path, std::uint64_t start, std::
 }
 
 std::string out(const char* name) {
-    return std::string(JDI_TEST_OUT) + "/" + name;
+    return std::string(JDAI_TEST_OUT) + "/" + name;
 }
 
 Value sample() {
@@ -296,4 +296,4 @@ TEST(fast_table_same_as_parser) {
     }
 }
 
-JDI_TEST_MAIN
+JDAI_TEST_MAIN

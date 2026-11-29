@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace jdi {
+namespace jdai {
 
 /** @brief A file's bytes: mapped privately where possible, else read; owner keeps them alive */
 struct MappedFile {
@@ -43,4 +43,4 @@ struct WriteOptions;
  *  keeps the rest (and the arrays) alive while the pieces are used. Returns the total size */
 std::size_t bjdata_pieces(const Value& v, const WriteOptions& o, std::vector<Piece>& pieces, std::shared_ptr<void>& hold);
 
-} // namespace jdi
+} // namespace jdai

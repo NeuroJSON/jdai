@@ -15,10 +15,10 @@
 -- Performing Test CMAKE_HAVE_LIBC_PTHREAD
 -- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
 -- Found Threads: TRUE  
--- Found Python: /dev/shm/jdibench_fangq/venv-buzhou/bin/python (found version "3.10.12") found components: Interpreter Development.Module 
+-- Found Python: /dev/shm/jdaibench_fangq/venv-buzhou/bin/python (found version "3.10.12") found components: Interpreter Development.Module 
 -- Performing Test HAS_FLTO_AUTO
 -- Performing Test HAS_FLTO_AUTO - Success
--- Found pybind11: /dev/shm/jdibench_fangq/venv-buzhou/lib/python3.10/site-packages/pybind11/include (found version "3.1.0")
+-- Found pybind11: /dev/shm/jdaibench_fangq/venv-buzhou/lib/python3.10/site-packages/pybind11/include (found version "3.1.0")
 -- Configuring done
 -- Generating done
--- Build files have been written to: /home/users/fangq/space/git/Project/github/jdi/build-buzhou
+-- Build files have been written to: /home/users/fangq/space/git/Project/github/jdai/build-buzhou
