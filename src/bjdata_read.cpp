@@ -20,6 +20,8 @@
 #include "jdai/bjdata.hpp"
 #include "jdai/builder.hpp"
 #include "jdai/mmap.hpp"
+#include "bits.hpp"
+#include "jdai/codec.hpp"
 #include "ndops.hpp"
 
 namespace jdai {
@@ -46,7 +48,7 @@ void bulk_copy(std::uint8_t* dst, const std::uint8_t* src, std::size_t bytes) {
         return;
     }
 
-    const std::size_t nt = static_cast<std::size_t>(nd::threads());
+    const std::size_t nt = static_cast<std::size_t>(jdai::threads());
     const std::size_t chunk = ((bytes / nt) + 4095) & ~std::size_t(4095);
     std::vector<std::thread> pool;
 
@@ -657,14 +659,10 @@ struct Reader {
     }
 
     static std::uint64_t product(const std::vector<std::uint64_t>& d, const Reader& r) {
-        std::uint64_t total = 1;
+        std::uint64_t total = 0;
 
-        for (std::size_t k = 0; k < d.size(); ++k) {
-            if (d[k] && total > (std::uint64_t(1) << 62) / d[k]) {
-                r.bad("array dimensions are too large");
-            }
-
-            total *= d[k];
+        if (!bits::dims_product(d, total)) {
+            r.bad("array dimensions are too large");
         }
 
         return total;
@@ -1452,7 +1450,7 @@ struct Reader {
         };
 
         if (count >= 65536) {
-            const std::size_t nt = static_cast<std::size_t>(nd::threads());
+            const std::size_t nt = static_cast<std::size_t>(jdai::threads());
             std::vector<std::thread> pool;
             std::vector<std::exception_ptr> err(nt);
 

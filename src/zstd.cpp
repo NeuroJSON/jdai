@@ -2070,11 +2070,7 @@ bool write_weights_fse(Bytes& out, const std::vector<int>& w) {
     return true;
 }
 
-void put_le(Bytes& out, std::uint64_t v, int n) {
-    for (int k = 0; k < n; ++k) {
-        out.push_back(static_cast<std::uint8_t>(v >> (8 * k)));
-    }
-}
+using bits::put_le;
 
 void raw_literals(Bytes& out, const std::uint8_t* lit, std::size_t n) {
     if (n < 32) {

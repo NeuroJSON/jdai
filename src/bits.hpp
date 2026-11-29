@@ -4,12 +4,14 @@
 /**
  * \file    bits.hpp
  * @brief   Bit scans for GCC/Clang and MSVC: trailing zeros of a 64-bit word, the highest set bit
- *          of a 32-bit one (both for nonzero arguments)
+ *          of a 32-bit one (both for nonzero arguments); little-endian integers appended to a byte
+ *          vector; the element count of array dimensions, checked against kMaxElements
  */
 
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
@@ -46,6 +48,32 @@ inline int highbit32(std::uint32_t x) {
 #else
     return 31 - __builtin_clz(x);
 #endif
+}
+
+/** @brief Append the n low bytes of v, least significant first */
+template <class Bytes>
+inline void put_le(Bytes& out, std::uint64_t v, int n) {
+    for (int k = 0; k < n; ++k) {
+        out.push_back(static_cast<std::uint8_t>(v >> (8 * k)));
+    }
+}
+
+/** @brief The most elements an array may have (2^56): room left to multiply by an element size */
+const std::uint64_t kMaxElements = std::uint64_t(1) << 56;
+
+/** @brief The product of dims into n; false when it would exceed kMaxElements */
+inline bool dims_product(const std::vector<std::uint64_t>& d, std::uint64_t& n) {
+    n = 1;
+
+    for (std::size_t k = 0; k < d.size(); ++k) {
+        if (d[k] && n > kMaxElements / d[k]) {
+            return false;
+        }
+
+        n *= d[k];
+    }
+
+    return true;
 }
 
 } // namespace bits

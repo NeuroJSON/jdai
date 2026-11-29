@@ -23,6 +23,7 @@
 
 #include "jdai/codec.hpp"
 #include "jdai/jdata.hpp"
+#include "bits.hpp"
 #include "chunks.hpp"
 #include "ndops.hpp"
 #include "threads.hpp"
@@ -159,14 +160,10 @@ std::vector<std::uint64_t> uint_list(const Value* v, const char* what) {
 }
 
 std::uint64_t product(const std::vector<std::uint64_t>& d) {
-    std::uint64_t n = 1;
+    std::uint64_t n = 0;
 
-    for (std::size_t k = 0; k < d.size(); ++k) {
-        if (d[k] && n > (std::uint64_t(1) << 56) / d[k]) {
-            bad("array dimensions are too large");
-        }
-
-        n *= d[k];
+    if (!bits::dims_product(d, n)) {
+        bad("array dimensions are too large");
     }
 
     return n;

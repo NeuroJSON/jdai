@@ -106,14 +106,6 @@ void tile_any(const std::uint8_t* src, std::uint8_t* dst, std::size_t sstride, s
 
 } // namespace
 
-int threads() {
-    return jdai::threads();
-}
-
-void set_threads(int n) {
-    jdai::set_threads(n);
-}
-
 void rowmajor_to_colmajor(const std::uint8_t* src, std::uint8_t* dst, const std::vector<std::uint64_t>& dims0, std::size_t es) {
     // extents of 1 do not move memory
     std::vector<std::size_t> d;
@@ -162,7 +154,7 @@ void rowmajor_to_colmajor(const std::uint8_t* src, std::uint8_t* dst, const std:
     const std::size_t rows = d[0], cols = d[L];
     const std::size_t rt = (rows + T - 1) / T;
     const std::size_t units = middle * rt;   // a work unit: one middle index, one band of rows
-    const int nt = total * es >= (std::size_t(8) << 20) ? threads() : 1;
+    const int nt = total * es >= (std::size_t(8) << 20) ? jdai::threads() : 1;
 
     parallel_for(units, nt, [&](std::size_t u) {
         std::size_t m = u / rt;

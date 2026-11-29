@@ -20,6 +20,7 @@
 #include <mutex>
 
 #include "jdai/codec.hpp"
+#include "bits.hpp"
 
 extern "C" {
 #include "7zCrc.h"
@@ -52,11 +53,7 @@ void sdk_tables() {
     });
 }
 
-void put_le(Bytes& o, std::uint64_t v, int n) {
-    for (int k = 0; k < n; ++k) {
-        o.push_back(static_cast<std::uint8_t>(v >> (8 * k)));
-    }
-}
+using bits::put_le;
 
 std::uint64_t get_le(const std::uint8_t* p, int n) {
     std::uint64_t v = 0;

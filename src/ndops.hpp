@@ -38,9 +38,5 @@ void join_complex(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* 
 /** @brief Split interleaved pairs into planes */
 void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es);
 
-/** @brief jdai::threads() and jdai::set_threads() (kept for the internal callers) */
-int threads();
-void set_threads(int n);
-
 } // namespace nd
 } // namespace jdai
