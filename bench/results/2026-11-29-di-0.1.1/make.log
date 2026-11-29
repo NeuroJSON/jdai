@@ -1,0 +1,118 @@
+[  3%] Building CXX object CMakeFiles/jdai_objs.dir/src/zstd.cpp.o
+[  4%] Building CXX object CMakeFiles/jdai_objs.dir/src/lzcodecs.cpp.o
+[  4%] Building CXX object CMakeFiles/jdai_objs.dir/src/deflate.cpp.o
+[  7%] Building CXX object CMakeFiles/jdai_objs.dir/src/ndops.cpp.o
+[  7%] Building CXX object CMakeFiles/jdai_objs.dir/src/threads.cpp.o
+[  7%] Building CXX object CMakeFiles/jdai_objs.dir/src/zmat.cpp.o
+[  8%] Building CXX object CMakeFiles/jdai_objs.dir/src/value.cpp.o
+[  8%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lz4/lz4.c.o
+[  9%] Building CXX object CMakeFiles/jdai_objs.dir/src/bjdata_read.cpp.o
+[ 10%] Building CXX object CMakeFiles/jdai_objs.dir/src/bjdata_write.cpp.o
+[ 11%] Building CXX object CMakeFiles/jdai_objs.dir/src/fileio.cpp.o
+[ 12%] Building CXX object CMakeFiles/jdai_objs.dir/src/msgpack.cpp.o
+[ 13%] Building CXX object CMakeFiles/jdai_objs.dir/src/json.cpp.o
+[ 14%] Building CXX object CMakeFiles/jdai_objs.dir/src/chunks.cpp.o
+[ 15%] Building CXX object CMakeFiles/jdai_objs.dir/src/jdata.cpp.o
+[ 17%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lz4/lz4hc.c.o
+[ 18%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/7zCrc.c.o
+[ 19%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/7zCrcOpt.c.o
+[ 20%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/7zStream.c.o
+[ 21%] Building CXX object CMakeFiles/jdai_objs.dir/src/mmap.cpp.o
+[ 22%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Alloc.c.o
+[ 23%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Bra.c.o
+[ 24%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Bra86.c.o
+[ 25%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/BraIA64.c.o
+[ 26%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/CpuArch.c.o
+[ 27%] Building CXX object CMakeFiles/jdai_objs.dir/src/builder.cpp.o
+[ 28%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Delta.c.o
+[ 29%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/LzFind.c.o
+[ 30%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/LzFindMt.c.o
+[ 31%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/LzFindOpt.c.o
+[ 32%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Lzma2Dec.c.o
+[ 34%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Lzma2DecMt.c.o
+[ 35%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Lzma2Enc.c.o
+[ 36%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/LzmaDec.c.o
+[ 37%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/LzmaEnc.c.o
+[ 38%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/MtCoder.c.o
+[ 39%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/MtDec.c.o
+[ 40%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Sha256.c.o
+[ 41%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Sha256Opt.c.o
+[ 42%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Threads.c.o
+[ 43%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/Xz.c.o
+[ 44%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/XzCrc64.c.o
+[ 45%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/XzCrc64Opt.c.o
+[ 46%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/XzDec.c.o
+[ 47%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/XzEnc.c.o
+[ 48%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/lzma-sdk/XzIn.c.o
+[ 50%] Building CXX object CMakeFiles/jdai_objs.dir/src/api.cpp.o
+[ 51%] Building CXX object CMakeFiles/jdai_objs.dir/src/capi.cpp.o
+[ 52%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/ryu/ryu/d2s.c.o
+[ 53%] Building C object CMakeFiles/jdai_thirdparty.dir/third_party/ryu/ryu/f2s.c.o
+[ 54%] Building CXX object CMakeFiles/jdai_objs.dir/src/jdata_class.cpp.o
+[ 55%] Building C object CMakeFiles/jdai_objs.dir/src/capi_struct.c.o
+[ 55%] Built target jdai_thirdparty
+[ 55%] Built target jdai_objs
+[ 57%] Linking CXX static library libjdai.a
+[ 57%] Linking CXX shared library libjdai.so
+[ 57%] Built target jdai_shared
+[ 57%] Built target jdai_static
+[ 59%] Building CXX object CMakeFiles/jdaiconv.dir/tools/jdaiconv.cpp.o
+[ 60%] Building CXX object CMakeFiles/example_arrays.dir/examples/cpp/arrays.cpp.o
+[ 60%] Building CXX object CMakeFiles/example_hello_jdata.dir/examples/cpp/hello_jdata.cpp.o
+[ 61%] Building CXX object CMakeFiles/example_user_types.dir/examples/cpp/user_types.cpp.o
+[ 65%] Building CXX object tests/CMakeFiles/test_codec.dir/test_codec.cpp.o
+[ 65%] Building C object CMakeFiles/example_c_hello_jdata_c11.dir/examples/c/hello_jdata.c.o
+[ 65%] Building C object CMakeFiles/example_c_hello_jdata_c99.dir/examples/c/hello_jdata.c.o
+[ 65%] Building CXX object tests/CMakeFiles/test_value.dir/test_value.cpp.o
+[ 67%] Linking CXX executable example_c_hello_jdata_c99
+[ 68%] Linking CXX executable example_c_hello_jdata_c11
+[ 68%] Built target example_c_hello_jdata_c99
+[ 68%] Built target example_c_hello_jdata_c11
+[ 69%] Building CXX object tests/CMakeFiles/test_bjdata.dir/test_bjdata.cpp.o
+[ 70%] Building CXX object tests/CMakeFiles/test_json.dir/test_json.cpp.o
+[ 71%] Linking CXX executable example_hello_jdata
+[ 71%] Built target example_hello_jdata
+[ 72%] Linking CXX executable jdaiconv
+[ 73%] Building CXX object tests/CMakeFiles/test_jdata.dir/test_jdata.cpp.o
+[ 74%] Linking CXX executable test_value
+[ 74%] Built target jdaiconv
+[ 75%] Building CXX object tests/CMakeFiles/test_api.dir/test_api.cpp.o
+[ 75%] Built target test_value
+[ 76%] Linking CXX executable example_arrays
+[ 77%] Building CXX object tests/CMakeFiles/test_mmap.dir/test_mmap.cpp.o
+[ 78%] Linking CXX executable test_codec
+[ 78%] Built target example_arrays
+[ 78%] Built target test_codec
+[ 79%] Building CXX object tests/CMakeFiles/test_jdata_class.dir/test_jdata_class.cpp.o
+[ 80%] Building CXX object tests/CMakeFiles/test_codec_more.dir/test_codec_more.cpp.o
+[ 81%] Linking CXX executable example_user_types
+[ 81%] Built target example_user_types
+[ 82%] Building CXX object tests/CMakeFiles/test_more.dir/test_more.cpp.o
+[ 84%] Linking CXX executable test_json
+[ 84%] Built target test_json
+[ 85%] Building C object tests/CMakeFiles/test_capi.dir/test_capi.c.o
+[ 86%] Linking CXX executable test_capi
+[ 86%] Built target test_capi
+[ 87%] Building C object tests/CMakeFiles/test_capi_jdata_c99.dir/test_capi_jdata.c.o
+[ 88%] Linking CXX executable test_bjdata
+[ 89%] Linking CXX executable test_capi_jdata_c99
+[ 89%] Built target test_bjdata
+[ 90%] Building C object tests/CMakeFiles/test_capi_jdata_c11.dir/test_capi_jdata.c.o
+[ 90%] Built target test_capi_jdata_c99
+[ 91%] Building CXX object bindings/python/CMakeFiles/jdai_python.dir/jdai_python.cpp.o
+[ 92%] Linking CXX executable test_api
+[ 93%] Linking CXX executable test_capi_jdata_c11
+[ 94%] Linking CXX executable test_jdata
+[ 94%] Built target test_api
+[ 94%] Built target test_capi_jdata_c11
+[ 95%] Linking CXX executable test_mmap
+[ 95%] Built target test_jdata
+[ 95%] Built target test_mmap
+[ 96%] Linking CXX executable test_codec_more
+[ 96%] Built target test_codec_more
+[ 97%] Linking CXX executable test_jdata_class
+[ 97%] Built target test_jdata_class
+[ 98%] Linking CXX shared module jdai.cpython-310-x86_64-linux-gnu.so
+[100%] Linking CXX executable test_more
+[100%] Built target test_more
+[100%] Built target jdai_python

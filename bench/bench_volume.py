@@ -21,6 +21,11 @@ import os
 import sys
 import time
 
+# Blosc2 inside HDF5 on one thread: HDF5 runs the filter once per 32^3 chunk (128 KiB), and starting
+# threads for each chunk costs more than it saves (whole volume: 127 ms on 8 threads, 14 ms on one).
+# Blosc2 NDim sets its own threads (blosc2.set_nthreads) and is not affected.
+os.environ.setdefault("BLOSC_NTHREADS", "1")
+
 import numpy as np
 
 import jdai
@@ -147,13 +152,19 @@ class H5:
 
     def __init__(self, codec, tiles):
         self.codec, self.tiles = codec, tiles
-        self.name = "hdf5 %s %s" % (codec, "x".join(map(str, tiles)))
+        self.name = "hdf5 %s %s" % ({"zlib": "gzip", "blosc2_zstd": "blosc2 zstd"}.get(codec, codec), "x".join(map(str, tiles)))
         self.path = os.path.join(DIR, "v_%s_%s.h5" % (codec, "x".join(map(str, tiles))))
 
     def save(self, v):
-        f = hdf5plugin.Zstd() if self.codec == "zstd" else hdf5plugin.LZ4()
+        # zlib: HDF5's built-in gzip filter (deflate, the same stream as zlib's), level 4 as h5py's default;
+        # blosc2_zstd: the Blosc2 filter (zstd, level 5, its own byte shuffle, threads) in each chunk
+        if self.codec == "blosc2_zstd":
+            f, shuffle = dict(hdf5plugin.Blosc2(cname="zstd", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE)), False
+        else:
+            f = {"compression": "gzip"} if self.codec == "zlib" else hdf5plugin.Zstd() if self.codec == "zstd" else hdf5plugin.LZ4()
+            shuffle = True
         with h5py.File(self.path, "w") as h:
-            h.create_dataset("img", data=v, chunks=self.tiles, shuffle=True, **f)
+            h.create_dataset("img", data=v, chunks=self.tiles, shuffle=shuffle, **f)
 
     def read(self, r):
         with h5py.File(self.path, "r") as h:
@@ -178,7 +189,7 @@ def main():
         v = np.ascontiguousarray(jdai.load(src)["NIFTIData"])
     engines = [Jdai("zstd", None)]
     for tiles in ((32, 32, 32), (64, 64, 64)):
-        for codec in ("zstd", "lz4"):
+        for codec in ("zstd", "lz4", "zlib"):   # zlib: jdai's block-parallel zlibmt, the most portable codec
             engines.append(Jdai(codec, tiles))
             engines.append(Jdai(codec, tiles, {"index": True, "slack": 16, "constants": True}))
             if blosc2:
@@ -187,6 +198,8 @@ def main():
                     engines.append(Blosc2(codec, tiles, 1))
             if h5py:
                 engines.append(H5(codec, tiles))
+        if h5py:
+            engines.append(H5("blosc2_zstd", tiles))
     rows = []
     meta = "# volume %s %s %s (%.1f MB); jdai %s, blosc2 %s, h5py %s; %d threads; best of %d" % (
         os.path.basename(src), "x".join(map(str, v.shape)), v.dtype, v.nbytes / 1e6, jdai.__version__ if hasattr(jdai, "__version__") else "?",

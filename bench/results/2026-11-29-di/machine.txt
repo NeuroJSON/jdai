@@ -1,0 +1,6 @@
+Linux di 6.8.0-124-generic #124~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Tue May 26 21:05:19 UTC  x86_64 x86_64 x86_64 GNU/Linux
+CPU(s):                                  128
+Model name:                              AMD Ryzen Threadripper 3990X 64-Core Processor
+Mem:             251           5         202           2          43         241
+ 14:36:23 up 165 days,  4:56,  0 users,  load average: 0.51, 0.47, 0.44
+ 15:10:55 up 165 days,  5:31,  0 users,  load average: 1.03, 1.37, 1.38

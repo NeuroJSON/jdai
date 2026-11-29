@@ -1,0 +1,10 @@
+# jdai 0.1.1 (8 threads), pyjdata (jdata) 0.9.7; numpy 2.2.6; best of 3, files in /dev/shm/jdaibench_fangq/py
+case,module,format,save_s,load_s,bytes
+big,jdai,bjd,0.1049,0.0240,30687735
+big,pyjdata,bjd,0.8968,0.1472,28438371
+big,jdai,json,0.2040,0.0812,40916937
+big,pyjdata,json,1.0206,0.2661,37917805
+small,jdai,bjd,0.0081,0.0041,928270
+small,pyjdata,bjd,0.1539,0.0823,926095
+small,jdai,json,0.0072,0.0039,1199977
+small,pyjdata,json,0.1638,0.0887,1216508

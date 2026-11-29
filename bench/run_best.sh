@@ -20,7 +20,7 @@ docs=${JSONLAB_TEST:-$here/../../jsonlab/test}
 out=$here/bench/results/$(date +%F)-$host
 mkdir -p "$work" "$out"
 
-pkgs="pybind11 numpy h5py hdf5plugin pyarrow orjson msgpack ormsgpack msgspec pysimdjson bjdata pytest"
+pkgs="pybind11 numpy h5py hdf5plugin blosc2 pyarrow orjson msgpack ormsgpack msgspec pysimdjson bjdata pytest"
 if [ ! -x "$venv/bin/python" ]; then
     if command -v uv > /dev/null; then     # uv: also where Python has no ensurepip
         uv venv -q -p /usr/bin/python3 --python-preference only-system "$venv"

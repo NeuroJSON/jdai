@@ -11,8 +11,12 @@ jdai uses what it has: .pmat files (BJData with a JSON-Mmap table) and .jmat (JS
 and paths read through the table (load(keys=...)), zero-copy views of the mapped file (view=True),
 block-parallel zlib, zstd and lz4 on 8 threads with or without byte shuffling, in-place updates of
 members and paths (jdai.update), and enumerations for string columns. Every other format is given its
-own best: numpy's npz; HDF5 (h5py) with gzip and, through hdf5plugin, zstd, lz4 and Blosc2 (8
-threads, shuffled); Apache Arrow IPC memory-mapped (zero-copy columns) and Parquet; MessagePack by
+own best: numpy's npz; HDF5 (h5py; compressed datasets in chunks of about 4 MiB) with gzip and,
+through hdf5plugin, zstd, lz4 and Blosc2 (8 threads, shuffled); Blosc2 itself (a DictStore .b2z of
+NDArrays with Blosc2's own chunks and blocks, 8 threads, shuffled); Apache Arrow IPC memory-mapped (one
+record batch: zero-copy columns) and Parquet (floats byte_stream_split without a dictionary),
+with text columns as lists of str as jdai returns them, and (the _np engines) as numpy object arrays,
+as Arrow converts them fastest; MessagePack by
 msgpack, ormsgpack and msgspec (arrays as raw bytes, as msgpack-numpy does); JSON by orjson, msgspec,
 pysimdjson (lazy: one value read without building the rest) and the json module; and bjdata, the
 BJData C extension.
@@ -55,8 +59,8 @@ def optional(name):
         return None
 
 
-h5py, hdf5plugin, orjson, msgpack, ormsgpack, msgspec, simdjson, bjdata = (
-    optional(m) for m in ("h5py", "hdf5plugin", "orjson", "msgpack", "ormsgpack", "msgspec", "simdjson", "bjdata"))
+h5py, hdf5plugin, blosc2, orjson, msgpack, ormsgpack, msgspec, simdjson, bjdata = (
+    optional(m) for m in ("h5py", "hdf5plugin", "blosc2", "orjson", "msgpack", "ormsgpack", "msgspec", "simdjson", "bjdata"))
 try:
     import pyarrow as pa
     import pyarrow.feather as feather
@@ -324,6 +328,14 @@ class H5(Engine):
             return dict(hdf5plugin.Blosc2(cname="lz4", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE))
         raise ValueError(self.filt)
 
+    @staticmethod
+    def chunks(v):
+        """about 4 MiB: whole rows (the first axis cut), or the whole array when smaller"""
+        if v.ndim == 0 or v.nbytes <= (4 << 20):
+            return v.shape if v.ndim else None
+        row = v.nbytes // v.shape[0]
+        return (max(1, (4 << 20) // row),) + v.shape[1:]
+
     def save(self, p, d):
         o = self.opts()
         with h5py.File(p, "w") as h:
@@ -332,8 +344,10 @@ class H5(Engine):
                     h.attrs[k] = v
                 elif isinstance(v, list):       # variable-length text: the plugin filters cannot take it
                     h.create_dataset(k, data=np.array(v, dtype=h5py.string_dtype()), **(o if self.filt == "gzip" else {}))
+                elif o:
+                    h.create_dataset(k, data=v, chunks=self.chunks(v), **o)
                 else:
-                    h.create_dataset(k, data=v, **o)
+                    h.create_dataset(k, data=v)             # contiguous: not chunked
 
     @staticmethod
     def value(ds):
@@ -362,8 +376,10 @@ class Arrow(Engine):
     kinds = ("arrays", "small", "table")
     why = {"complex": "no complex numbers", "tree": "no nested documents of mixed types"}
 
-    def __init__(self, name, codec="uncompressed", parquet=False):
-        self.name, self.codec, self.parquet = name, codec, parquet
+    def __init__(self, name, codec="uncompressed", parquet=False, text="list"):
+        self.name, self.codec, self.parquet, self.text = name, codec, parquet, text
+        if text != "list":                      # the text columns as numpy object arrays: tables only
+            self.kinds = ("table",)
         self.family = "parquet" if parquet else "arrow"
         self.ext = "parquet" if parquet else "arrow"
 
@@ -387,7 +403,7 @@ class Arrow(Engine):
         meta = t.schema.metadata or {}
         c = t.column(name)
         if pa.types.is_string(c.type) or pa.types.is_dictionary(c.type):
-            return c.to_pylist()
+            return c.to_pylist()                 # as jdai returns them: a list of str
         a = c.to_numpy()                         # zero-copy for a single chunk without nulls
         shape = meta.get(("shape:" + name).encode())
         return a.reshape([int(s) for s in shape.decode().split(",")]) if shape else a
@@ -400,13 +416,24 @@ class Arrow(Engine):
     def save(self, p, d):
         t = self.to_table(d)
         if self.parquet:
-            pq.write_table(t, p, compression=self.codec)
+            # floats byte-split (Parquet's shuffle) and without a dictionary (noisy values never
+            # repeat); integers and text with Parquet's default dictionary (smooth integers repeat)
+            flt = [f.name for f in t.schema if pa.types.is_floating(f.type)]
+            rest = [f.name for f in t.schema if f.name not in flt]
+            pq.write_table(t, p, compression=self.codec, use_dictionary=rest or False, use_byte_stream_split=flt or False)
         else:
-            feather.write_feather(t, p, compression=self.codec)
+            # one record batch: columns read back zero-copy (64K-row batches are stitched with a copy)
+            feather.write_feather(t, p, compression=self.codec, chunksize=max(1, t.num_rows))
+
+    def col(self, t, n):
+        c = t.column(n)
+        if self.text != "list" and (pa.types.is_string(c.type) or pa.types.is_dictionary(c.type)):
+            return c.to_numpy()                  # numpy object array (a dictionary column decoded)
+        return self.column(t, n)
 
     def load(self, p):
         t = self.read_table(p)
-        out = {n: self.column(t, n) for n in t.column_names}
+        out = {n: self.col(t, n) for n in t.column_names}
         out.update({k.decode(): v.decode() for k, v in (t.schema.metadata or {}).items() if not k.startswith(b"shape:")})
         return out
 
@@ -414,7 +441,52 @@ class Arrow(Engine):
         if key == "note":
             schema = pq.read_schema(p) if self.parquet else pa.ipc.open_file(pa.memory_map(p)).schema
             return schema.metadata[key.encode()].decode()
-        return self.column(self.read_table(p, columns=[key]), key)
+        return self.col(self.read_table(p, columns=[key]), key)
+
+
+class Blosc2(Engine):
+    """Blosc2 itself: a DictStore (.b2z, one file) of NDArrays, 8 threads, byte shuffle"""
+    family = "blosc2"
+    ext = "b2z"
+    kinds = ("arrays", "small")
+    why = {"table": "no text columns", "tree": "no nested lists and objects"}
+
+    def __init__(self, name, codec):
+        self.name, self.codec = name, codec
+
+    def cparams(self):
+        return blosc2.CParams(codec=getattr(blosc2.Codec, self.codec.upper()), clevel=5,
+                              filters=[blosc2.Filter.SHUFFLE], nthreads=8)
+
+    @staticmethod
+    def dparams():
+        return blosc2.DParams(nthreads=8)
+
+    @staticmethod
+    def value(x):
+        a = x[()] if x.ndim == 0 else x[:]
+        return a.tobytes().decode() if a.dtype == np.uint8 and a.ndim == 1 and getattr(x, "vlmeta", None) is not None \
+            and "text" in x.vlmeta else a
+
+    def save(self, p, d):
+        if os.path.exists(p):
+            os.remove(p)
+        with blosc2.DictStore(p, mode="w", cparams=self.cparams()) as s:
+            for k, v in d.items():
+                if isinstance(v, str):          # text as its bytes, marked
+                    a = blosc2.asarray(np.frombuffer(v.encode(), dtype=np.uint8), cparams=self.cparams())
+                    a.vlmeta["text"] = 1
+                    s["/" + k] = a
+                else:
+                    s["/" + k] = v
+
+    def load(self, p):
+        with blosc2.DictStore(p, mode="r", dparams=self.dparams()) as s:
+            return {k.lstrip("/"): self.value(s[k]) for k in s.keys()}
+
+    def read(self, p, key):
+        with blosc2.DictStore(p, mode="r", dparams=self.dparams()) as s:
+            return self.value(s["/" + key])
 
 
 class Packed(Engine):
@@ -544,7 +616,7 @@ def engines():
     e = [Jdai("jdai_pmat"), Jdai("jdai_pmat_view", view=True),
          Jdai("jdai_pmat_lz4", compression="lz4"), Jdai("jdai_pmat_lz4_shuffle", compression="lz4", shuffle=-1),
          Jdai("jdai_pmat_zstd", compression="zstd"), Jdai("jdai_pmat_zstd_shuffle", compression="zstd", shuffle=-1),
-         Jdai("jdai_pmat_zlib_shuffle", compression="zlib", shuffle=-1),
+         Jdai("jdai_pmat_zlib", compression="zlib"), Jdai("jdai_pmat_zlib_shuffle", compression="zlib", shuffle=-1),
          Jdai("jdai_jmat_zstd_shuffle", ext="jmat", compression="zstd", shuffle=-1),
          JdaiDoc("jdai_pmat", "pmat"), JdaiDoc("jdai_jmat", "jmat"), JdaiDoc("jdai_msgpack", "msgpack"),
          Npz("npz", False), Npz("npz_compressed", True)]
@@ -554,7 +626,11 @@ def engines():
             e += [H5("hdf5_lz4", "lz4"), H5("hdf5_zstd", "zstd"), H5("hdf5_blosc2_lz4", "blosc2_lz4"), H5("hdf5_blosc2_zstd", "blosc2_zstd")]
     if pa:
         e += [Arrow("arrow_ipc"), Arrow("arrow_ipc_lz4", "lz4"), Arrow("arrow_ipc_zstd", "zstd"),
-              Arrow("parquet_snappy", "snappy", True), Arrow("parquet_zstd", "zstd", True)]
+              Arrow("parquet_snappy", "snappy", True), Arrow("parquet_zstd", "zstd", True),
+              Arrow("arrow_ipc_zstd_np", "zstd", text="numpy"), Arrow("parquet_zstd_np", "zstd", True, text="numpy")]
+    if blosc2:
+        blosc2.set_nthreads(8)
+        e += [Blosc2("blosc2_lz4", "lz4"), Blosc2("blosc2_zstd", "zstd")]
     for lib, m in (("msgpack", msgpack), ("ormsgpack", ormsgpack), ("msgspec", msgspec)):
         if m:
             e.append(Packed(lib + "_msgpack" if lib != "msgpack" else "msgpack", lib))
@@ -576,7 +652,7 @@ def engines():
 
 def partial(eng):
     """Whether the format reads one value without parsing the whole file"""
-    return isinstance(eng, (Npz, H5, Arrow)) or (isinstance(eng, Jdai) and eng.ext != "msgpack") or eng.name == "simdjson"
+    return isinstance(eng, (Npz, H5, Arrow, Blosc2)) or (isinstance(eng, Jdai) and eng.ext != "msgpack") or eng.name == "simdjson"
 
 
 def in_place(eng):

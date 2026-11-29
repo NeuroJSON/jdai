@@ -1,0 +1,57 @@
+Test project /drives/bixi1/users/fangq/git/Project/github/jdi/build-di
+      Start  1: example_hello_jdata
+ 1/26 Test  #1: example_hello_jdata ..............   Passed    0.00 sec
+      Start  2: example_arrays
+ 2/26 Test  #2: example_arrays ...................   Passed    0.03 sec
+      Start  3: example_user_types
+ 3/26 Test  #3: example_user_types ...............   Passed    0.01 sec
+      Start  4: example_c_hello_jdata_c99
+ 4/26 Test  #4: example_c_hello_jdata_c99 ........   Passed    0.01 sec
+      Start  5: example_c_hello_jdata_c11
+ 5/26 Test  #5: example_c_hello_jdata_c11 ........   Passed    0.01 sec
+      Start  6: test_codec
+ 6/26 Test  #6: test_codec .......................   Passed    5.39 sec
+      Start  7: test_value
+ 7/26 Test  #7: test_value .......................   Passed    0.41 sec
+      Start  8: test_bjdata
+ 8/26 Test  #8: test_bjdata ......................   Passed    0.13 sec
+      Start  9: test_json
+ 9/26 Test  #9: test_json ........................   Passed    1.28 sec
+      Start 10: test_jdata
+10/26 Test #10: test_jdata .......................   Passed    0.11 sec
+      Start 11: test_api
+11/26 Test #11: test_api .........................   Passed    0.06 sec
+      Start 12: test_mmap
+12/26 Test #12: test_mmap ........................   Passed    0.06 sec
+      Start 13: test_jdata_class
+13/26 Test #13: test_jdata_class .................   Passed    0.01 sec
+      Start 14: test_codec_more
+14/26 Test #14: test_codec_more ..................   Passed    0.46 sec
+      Start 15: test_more
+15/26 Test #15: test_more ........................   Passed    0.21 sec
+      Start 16: test_capi
+16/26 Test #16: test_capi ........................   Passed    0.02 sec
+      Start 17: test_capi_jdata_c99
+17/26 Test #17: test_capi_jdata_c99 ..............   Passed    0.01 sec
+      Start 18: test_capi_jdata_c11
+18/26 Test #18: test_capi_jdata_c11 ..............   Passed    0.01 sec
+      Start 19: jdaiconv_validate
+19/26 Test #19: jdaiconv_validate ................   Passed    0.00 sec
+      Start 20: jdaiconv_to_json
+20/26 Test #20: jdaiconv_to_json .................   Passed    0.01 sec
+      Start 21: jdaiconv_back
+21/26 Test #21: jdaiconv_back ....................   Passed    0.01 sec
+      Start 22: jdaiconv_bad
+22/26 Test #22: jdaiconv_bad .....................   Passed    0.00 sec
+      Start 23: python_jdai
+23/26 Test #23: python_jdai ......................   Passed    2.02 sec
+      Start 24: example_py_hello_jdai
+24/26 Test #24: example_py_hello_jdai ............   Passed    0.10 sec
+      Start 25: example_py_arrays
+25/26 Test #25: example_py_arrays ................   Passed    0.22 sec
+      Start 26: example_py_tables
+26/26 Test #26: example_py_tables ................   Passed    0.14 sec
+
+100% tests passed, 0 tests failed out of 26
+
+Total Test time (real) =  10.76 sec

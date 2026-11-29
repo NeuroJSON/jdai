@@ -1,0 +1,69 @@
+Consolidate compiler generated dependencies of target jdai_thirdparty
+Consolidate compiler generated dependencies of target jdai_objs
+[  3%] Building CXX object CMakeFiles/jdai_objs.dir/src/value.cpp.o
+[ 35%] Built target jdai_thirdparty
+[ 55%] Built target jdai_objs
+[ 57%] Linking CXX static library libjdai.a
+[ 57%] Linking CXX shared library libjdai.so
+[ 57%] Built target jdai_shared
+[ 57%] Built target jdai_static
+Consolidate compiler generated dependencies of target example_c_hello_jdata_c99
+Consolidate compiler generated dependencies of target example_c_hello_jdata_c11
+Consolidate compiler generated dependencies of target jdaiconv
+Consolidate compiler generated dependencies of target test_codec
+Consolidate compiler generated dependencies of target example_hello_jdata
+Consolidate compiler generated dependencies of target example_arrays
+Consolidate compiler generated dependencies of target test_value
+Consolidate compiler generated dependencies of target example_user_types
+[ 60%] Linking CXX executable jdaiconv
+[ 60%] Linking CXX executable example_c_hello_jdata_c99
+[ 60%] Linking CXX executable example_c_hello_jdata_c11
+[ 65%] Linking CXX executable example_arrays
+[ 65%] Linking CXX executable test_codec
+[ 65%] Linking CXX executable test_value
+[ 65%] Linking CXX executable example_user_types
+[ 65%] Linking CXX executable example_hello_jdata
+[ 67%] Built target test_value
+[ 69%] Built target test_codec
+[ 69%] Built target jdaiconv
+Consolidate compiler generated dependencies of target test_bjdata
+[ 70%] Built target example_user_types
+Consolidate compiler generated dependencies of target test_json
+Consolidate compiler generated dependencies of target test_jdata
+[ 71%] Linking CXX executable test_bjdata
+[ 72%] Built target example_arrays
+[ 73%] Built target example_c_hello_jdata_c99
+Consolidate compiler generated dependencies of target test_api
+[ 76%] Linking CXX executable test_jdata
+[ 76%] Built target example_c_hello_jdata_c11
+[ 76%] Built target example_hello_jdata
+[ 77%] Linking CXX executable test_json
+Consolidate compiler generated dependencies of target test_mmap
+[ 78%] Linking CXX executable test_api
+Consolidate compiler generated dependencies of target test_jdata_class
+Consolidate compiler generated dependencies of target test_more
+Consolidate compiler generated dependencies of target test_codec_more
+[ 79%] Linking CXX executable test_mmap
+[ 80%] Linking CXX executable test_jdata_class
+[ 81%] Linking CXX executable test_more
+[ 82%] Linking CXX executable test_codec_more
+[ 84%] Built target test_bjdata
+[ 85%] Built target test_api
+Consolidate compiler generated dependencies of target test_capi
+[ 86%] Built target test_codec_more
+[ 90%] Linking CXX executable test_capi
+[ 90%] Built target test_jdata
+[ 90%] Built target test_mmap
+[ 90%] Built target test_json
+Consolidate compiler generated dependencies of target test_capi_jdata_c99
+Consolidate compiler generated dependencies of target test_capi_jdata_c11
+[ 91%] Linking CXX executable test_capi_jdata_c99
+Consolidate compiler generated dependencies of target jdai_python
+[ 94%] Built target test_more
+[ 94%] Linking CXX executable test_capi_jdata_c11
+[ 94%] Built target test_jdata_class
+[ 95%] Linking CXX shared module jdai.cpython-310-x86_64-linux-gnu.so
+[ 96%] Built target test_capi
+[ 98%] Built target test_capi_jdata_c11
+[ 98%] Built target test_capi_jdata_c99
+[100%] Built target jdai_python
