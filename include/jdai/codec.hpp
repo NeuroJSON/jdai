@@ -107,6 +107,9 @@ Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level = 0);
 /** @brief A raw LZ4 block; `expected` is the decompressed size when known (0: found by growing) */
 Bytes lz4_decompress(const std::uint8_t* p, std::size_t n, std::size_t expected = 0, std::size_t limit = 0);
 
+/** @brief A raw LZ4 block of exactly size bytes, decoded straight into dst; false if it is not */
+bool lz4_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t size);
+
 Bytes lzma_compress(const std::uint8_t* p, std::size_t n, int level = 5);
 Bytes lzma_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
 Bytes lzip_compress(const std::uint8_t* p, std::size_t n, int level = 5);

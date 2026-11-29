@@ -4,14 +4,22 @@
 /** \file value.cpp  @brief jdai::Value, NDArray and the element-type tables */
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
+#include <vector>
 
+#include "jdai/codec.hpp"
 #include "jdai/value.hpp"
 #include "ndops.hpp"
+
+#if defined(__linux__)
+    #include <sys/mman.h>
+#endif
 
 namespace jdai {
 
@@ -149,8 +157,129 @@ std::uint16_t float_to_half(float f) {
 // Buffers and NDArray
 // ----------------------------------------------------------------------
 
+namespace {
+
+const std::size_t kLarge = std::size_t(4) << 20;     // arrays from here on: the large-array path
+
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+/** @brief Free 2 MiB blocks in the kernel's Normal and Movable zones (/proc/buddyinfo orders 9
+ *  and up, in 2 MiB units); -1 when unknown. Huge pages come from there without compaction */
+long free_huge_blocks() {
+    std::FILE* f = std::fopen("/proc/buddyinfo", "r");
+
+    if (!f) {
+        return -1;
+    }
+
+    long total = 0;
+    char line[512];
+
+    while (std::fgets(line, sizeof(line), f)) {
+        const char* z = std::strstr(line, "zone");
+
+        if (!z || !(std::strstr(z, "Normal") || std::strstr(z, "Movable"))) {
+            continue;                       // DMA zones: kept for devices, not given to large pages
+        }
+
+        const char* q = z + 4;
+
+        while (*q == ' ') {
+            ++q;
+        }
+
+        while (*q && *q != ' ') {
+            ++q;                            // the zone's name
+        }
+
+        long count[16];
+        int orders = 0;
+
+        while (orders < 16) {
+            char* end = nullptr;
+            const long v = std::strtol(q, &end, 10);
+
+            if (end == q) {
+                break;
+            }
+
+            count[orders++] = v;
+            q = end;
+        }
+
+        for (int o = 9; o < orders; ++o) {
+            total += count[o] << (o - 9);
+        }
+    }
+
+    std::fclose(f);
+    return total;
+}
+#endif
+
+/** @brief Map fresh memory in now, a page per write, on jdai's threads: the kernel faults the
+ *  pages of separate threads in parallel, where one thread filling the array later would take
+ *  every fault in turn (190 ms for 256 MiB of 4 KiB pages on a 64-core machine) */
+void touch_pages(std::uint8_t* p, std::size_t n) {
+    const std::size_t page = 4096;
+    const std::size_t nt = std::min<std::size_t>(static_cast<std::size_t>(std::max(1, threads())), n / (std::size_t(1) << 20));
+    auto work = [&](std::size_t t) {
+        const std::size_t a = n * t / nt, e = n * (t + 1) / nt;
+
+        for (std::size_t i = a - a % page; i < e; i += page) {
+            if (i >= a) {
+                p[i] = 0;
+            }
+        }
+
+        if (e > a) {
+            p[e - 1] = 0;
+        }
+    };
+
+    if (nt <= 1) {
+        work(0);
+        return;
+    }
+
+    std::vector<std::thread> pool;
+
+    for (std::size_t t = 1; t < nt; ++t) {
+        pool.emplace_back(work, t);
+    }
+
+    work(0);
+
+    for (std::thread& t : pool) {
+        t.join();
+    }
+}
+
+} // namespace
+
 Buffer allocate_bytes(std::size_t n) {
     Buffer b;
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    // large arrays in transparent huge pages (as numpy allocates its own) while the kernel has free
+    // 2 MiB blocks to spare: then filling the array takes a fault per 2 MiB, not per 4 KiB. When it
+    // has few (memory fragmented by a long uptime), asking for huge pages makes each fault wait for
+    // the kernel to compact memory, 3x slower than small pages; small pages are used then.
+    const std::size_t huge = std::size_t(2) << 20;
+
+    if (n >= kLarge) {
+        const std::size_t len = (n + huge - 1) / huge * huge;
+        const long spare = free_huge_blocks();
+        void* raw = nullptr;
+
+        if (spare >= 0 && static_cast<std::size_t>(spare) >= 2 * (len / huge) + 64 && ::posix_memalign(&raw, huge, len) == 0) {
+            ::madvise(raw, len, MADV_HUGEPAGE);
+            touch_pages(static_cast<std::uint8_t*>(raw), len);
+            b.owner = std::shared_ptr<void>(raw, std::free);
+            b.data = static_cast<std::uint8_t*>(raw);
+            b.size = n;
+            return b;
+        }
+    }
+#endif
     // one allocation, 64-byte aligned inside; the owner frees the original pointer
     std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
 
@@ -161,6 +290,11 @@ Buffer allocate_bytes(std::size_t n) {
     b.owner = std::shared_ptr<void>(raw, std::free);
     b.data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
     b.size = n;
+
+    if (n >= kLarge) {
+        touch_pages(b.data, n);
+    }
+
     return b;
 }
 

@@ -226,6 +226,27 @@ void inflate_into(const std::string& method, const Payload& z, std::uint8_t* dst
             return;
         }
 
+        if ((method == "lz4" || method == "lz4hc") && size) {
+            // straight into dst (or into huge-page scratch to unshuffle from): no zero-filled
+            // copy of the whole payload first
+            if (!sh) {
+                if (!codec::lz4_decompress_into(z.p, z.n, dst, size)) {
+                    bad("a compressed array has the wrong size or is damaged");
+                }
+
+                return;
+            }
+
+            const Buffer tmp = allocate_bytes(size);
+
+            if (!codec::lz4_decompress_into(z.p, z.n, tmp.data, size)) {
+                bad("a compressed array has the wrong size or is damaged");
+            }
+
+            codec::unshuffle_bytes(tmp.data, dst, size / shuffle, shuffle);
+            return;
+        }
+
         codec::CodecOptions co;
         co.expected = expected_total;
         const codec::Bytes u = codec::decompress(method.c_str(), z.p, z.n, co);

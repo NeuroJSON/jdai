@@ -27,7 +27,9 @@
 #include <exception>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "jdai/codec.hpp"
@@ -35,6 +37,81 @@
 
 namespace jdai {
 namespace codec {
+
+namespace {
+
+/** @brief An allocator whose value-construction does nothing: a vector resized with it is not
+ *  zero-filled first (the decoder writes every byte it adds, so filling them is wasted work) */
+template <class T>
+struct NoInit : std::allocator<T> {
+    template <class U>
+    struct rebind {
+        typedef NoInit<U> other;
+    };
+    NoInit() {}
+    template <class U>
+    NoInit(const NoInit<U>&) {}
+    template <class U>
+    void construct(U* p) {
+        ::new (static_cast<void*>(p)) U;
+    }
+    template <class U, class... A>
+    void construct(U* p, A&&... a) {
+        ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
+    }
+};
+
+/** @brief A frame's output while it is decoded (no zero-fill on growth) */
+typedef std::vector<std::uint8_t, NoInit<std::uint8_t> > FrameBytes;
+
+// Frame buffers kept for reuse (at most kPoolBytes in all): a large payload is decoded frame by
+// frame into buffers of a few MiB, and memory freed back to the system and allocated again must be
+// faulted in again, page by page (a third of the time of a shuffled payload's decode)
+const std::size_t kPoolBytes = std::size_t(128) << 20;
+std::mutex g_pool_mutex;
+std::vector<FrameBytes> g_pool;
+std::size_t g_pool_held = 0;
+
+/** @brief An empty frame buffer with room for at least cap bytes, from the pool when it has one */
+FrameBytes take_frame(std::size_t cap) {
+    FrameBytes b;
+    {
+        std::lock_guard<std::mutex> lock(g_pool_mutex);
+
+        for (std::size_t i = g_pool.size(); i-- > 0;) {
+            if (g_pool[i].capacity() >= cap) {
+                b.swap(g_pool[i]);
+                g_pool_held -= b.capacity();
+                g_pool[i].swap(g_pool.back());
+                g_pool.pop_back();
+                break;
+            }
+        }
+    }
+    b.clear();
+    b.reserve(cap);
+    return b;
+}
+
+/** @brief A frame buffer back to the pool (dropped when small or when the pool is full) */
+void give_frame(FrameBytes& b) {
+    const std::size_t cap = b.capacity();
+
+    if (cap >= (std::size_t(256) << 10)) {
+        std::lock_guard<std::mutex> lock(g_pool_mutex);
+
+        if (g_pool_held + cap <= kPoolBytes) {
+            g_pool_held += cap;
+            g_pool.push_back(FrameBytes());
+            g_pool.back().swap(b);
+            return;
+        }
+    }
+
+    FrameBytes().swap(b);
+}
+
+} // namespace
 
 namespace {
 
@@ -1068,9 +1145,23 @@ std::size_t block(FrameState& fs, const std::uint8_t* p, std::size_t n, std::uin
                 for (std::uint32_t i = 0; i < ml; i += 8) {
                     std::memcpy(d + i, s + i, 8);
                 }
+            } else if (off == 1) {
+                std::memset(d, s[0], ml);           // a run of one byte (common in shuffled planes)
             } else {
-                for (std::uint32_t i = 0; i < ml; ++i) {
+                // a short period: the first 8 bytes one by one, then 8 at a time from step back,
+                // the smallest multiple of the period that is at least 8 (so a copy never reads
+                // bytes it writes); step < 8 + off keeps the source at or after s. Like the
+                // wider copies above, the last 8-byte copy may write past ml into the slack.
+                const std::uint32_t head = ml < 8 ? ml : 8;
+
+                for (std::uint32_t i = 0; i < head; ++i) {
                     d[i] = s[i];
+                }
+
+                const std::uint32_t step = (8 + off - 1) / off * off;
+
+                for (std::uint32_t i = 8; i < ml; i += 8) {
+                    std::memcpy(d + i, d + i - step, 8);
                 }
             }
 
@@ -1168,7 +1259,8 @@ FrameHeader frame_header(const std::uint8_t* p, std::size_t n, std::size_t at) {
 }
 
 /** @brief One frame (p + at is after its magic number), appended to out; returns where the frame ends */
-std::size_t decode_frame(const std::uint8_t* p, std::size_t n, std::size_t at, std::size_t limit, Bytes& out) {
+template <class Out>
+std::size_t decode_frame(const std::uint8_t* p, std::size_t n, std::size_t at, std::size_t limit, Out& out) {
     const FrameHeader h = frame_header(p, n, at);
     const std::uint64_t fcs = h.fcs;
     const bool checksum = h.checksum;
@@ -1176,7 +1268,19 @@ std::size_t decode_frame(const std::uint8_t* p, std::size_t n, std::size_t at, s
     const std::size_t start = out.size();
 
     if (fcs != ~0ULL && fcs < (std::uint64_t(1) << 32) && (!limit || start + fcs <= limit)) {
-        out.reserve(start + static_cast<std::size_t>(fcs));
+        // at least doubled: frames decoded one after another into out (a large payload is 16 of
+        // them) would otherwise each reallocate it and copy all the output before them
+        const std::size_t need = start + static_cast<std::size_t>(fcs);
+
+        if (need > out.capacity()) {
+            std::size_t cap = std::max(need, 2 * out.capacity());
+
+            if (limit) {
+                cap = std::min(cap, std::max(need, limit));
+            }
+
+            out.reserve(cap);
+        }
     }
 
     FrameState fs;
@@ -1294,7 +1398,7 @@ std::size_t frame_end(const std::uint8_t* p, std::size_t n, std::size_t at, Fram
 
 /** @brief Several large frames with declared sizes: decoded on threads (the output is the same) */
 bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, Bytes& out, std::uint8_t* dst = nullptr,
-                     std::size_t dst_size = 0, std::size_t /*unused*/ = 0, std::vector<Bytes>* keep = nullptr,
+                     std::size_t dst_size = 0, std::size_t /*unused*/ = 0, std::vector<FrameBytes>* keep = nullptr,
                      std::vector<std::size_t>* keep_offset = nullptr) {
     struct Frame {
         std::size_t at, size;
@@ -1343,8 +1447,12 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
     }
 
     const unsigned ncpu = static_cast<unsigned>(jdai::threads());
+    // into the caller's buffer (or its frames kept): frame by frame even on one thread, as each
+    // frame's output is a small buffer reused from the heap, where the serial decoder would build
+    // the whole payload in fresh memory first (slow to fault in when arrays decode side by side)
+    const bool into = dst || keep;
 
-    if (frames.size() < 2 || ncpu < 2 || total < (std::uint64_t(1) << 20) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
+    if (frames.size() < 2 || (ncpu < 2 && !into) || total < (std::uint64_t(1) << 20) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
         return false;
     }
 
@@ -1358,13 +1466,13 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
         offset[i] = offset[i - 1] + frames[i - 1].size;
     }
 
-    std::vector<Bytes> parts(frames.size());
+    std::vector<FrameBytes> parts(frames.size());
     std::vector<std::exception_ptr> errors(frames.size());
     std::atomic<std::size_t> next{0};
     auto work = [&]() {
         for (std::size_t i; (i = next.fetch_add(1)) < frames.size();) {
             try {
-                parts[i].reserve(frames[i].size);
+                parts[i] = take_frame(frames[i].size);
                 (void)decode_frame(p, n, frames[i].at, frames[i].size, parts[i]);
 
                 if (dst) {
@@ -1377,7 +1485,7 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
                         std::memcpy(dst + offset[i], parts[i].data(), parts[i].size());
                     }
 
-                    Bytes().swap(parts[i]);
+                    give_frame(parts[i]);
                 }
             } catch (...) {
                 errors[i] = std::current_exception();
@@ -1422,12 +1530,13 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
     out.resize(static_cast<std::size_t>(total));
     std::size_t pos = 0;
 
-    for (const Bytes& b : parts) {
+    for (FrameBytes& b : parts) {
         if (!b.empty()) {
             std::memcpy(out.data() + pos, b.data(), b.size());
         }
 
         pos += b.size();
+        give_frame(b);
     }
 
     return true;
@@ -1446,7 +1555,7 @@ bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
         shuffle = 0;                        // not whole elements: no shuffle was applied
     }
 
-    std::vector<Bytes> parts;
+    std::vector<FrameBytes> parts;
     std::vector<std::size_t> offset;
 
     if (shuffle > 1 && decode_parallel(p, n, 0, none, nullptr, 0, 0, &parts, &offset)) {
@@ -1500,6 +1609,10 @@ bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
 
         for (std::thread& t : pool) {
             t.join();
+        }
+
+        for (FrameBytes& b : parts) {
+            give_frame(b);
         }
 
         return true;

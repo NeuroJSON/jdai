@@ -207,6 +207,16 @@ Bytes lz4_decompress(const std::uint8_t* p, std::size_t n, std::size_t expected,
     }
 }
 
+bool lz4_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t size) {
+    if (n > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE) || size > static_cast<std::size_t>(0x7FFFFFFF)) {
+        return false;
+    }
+
+    const int k = LZ4_decompress_safe(reinterpret_cast<const char*>(p), reinterpret_cast<char*>(dst), static_cast<int>(n),
+                                      static_cast<int>(size));
+    return k >= 0 && static_cast<std::size_t>(k) == size;
+}
+
 // ----------------------------------------------------------------------
 // .lzma
 // ----------------------------------------------------------------------
