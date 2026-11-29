@@ -577,6 +577,60 @@ struct Writer {
         std::vector<SoaField> sub;
     };
 
+    /**
+     * An integer column whose values have different integer types (a Python int, or an integer
+     * parsed from JSON, takes the smallest type that holds it) gets the smallest type that holds
+     * them all, in the order a single value would pick it; false when they do not fit one type
+     * (negative values beside ones above INT64_MAX) or a value is not an integer.
+     */
+    static bool int_column(const std::vector<const Value*>& col, DType& dt) {
+        bool mixed = false, neg = false;
+        std::int64_t lo = 0;
+        std::uint64_t hi = 0;
+
+        for (std::size_t r = 0; r < col.size(); ++r) {
+            const Value& x = *col[r];
+
+            if (x.is_null()) {
+                continue;
+            }
+
+            if (!x.is_number() || !dtype_is_integer(x.dtype())) {
+                return x.is_ndarray();      // a one-element array: left to the checks below
+            }
+
+            mixed = mixed || x.dtype() != dt;
+
+            if (dtype_is_signed(x.dtype()) && x.as_int64() < 0) {
+                neg = true;
+                lo = std::min(lo, x.as_int64());
+            } else {
+                hi = std::max(hi, dtype_is_signed(x.dtype()) ? static_cast<std::uint64_t>(x.as_int64()) : x.as_uint64());
+            }
+        }
+
+        if (!mixed) {
+            return true;
+        }
+
+        const std::uint64_t i64max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+
+        if (neg) {
+            if (hi > i64max) {
+                return false;
+            }
+
+            const std::int64_t h = static_cast<std::int64_t>(hi);
+            dt = lo >= -128 && h <= 127 ? DType::Int8 : lo >= -32768 && h <= 32767 ? DType::Int16
+                 : lo >= std::numeric_limits<std::int32_t>::min() && h <= std::numeric_limits<std::int32_t>::max() ? DType::Int32 : DType::Int64;
+        } else {
+            dt = hi < 256 ? DType::UInt8 : hi < 32768 ? DType::Int16 : hi < 65536 ? DType::UInt16
+                 : hi <= 2147483647ULL ? DType::Int32 : hi <= 4294967295ULL ? DType::UInt32 : hi <= i64max ? DType::Int64 : DType::UInt64;
+        }
+
+        return true;
+    }
+
     static char min_uint(std::uint64_t maxval) {
         return maxval <= 255 ? 'U' : maxval <= 65535 ? 'u' : maxval <= 4294967295ULL ? 'm' : 'M';
     }
@@ -740,9 +794,13 @@ struct Writer {
 
             // numbers, or fixed-length vectors of them
             const bool vec = first->is_ndarray() && first->nd().numel() > 1;
-            const DType dt = first->is_number() ? first->dtype() : first->is_ndarray() ? first->nd().dtype : DType::Double;
+            DType dt = first->is_number() ? first->dtype() : first->is_ndarray() ? first->nd().dtype : DType::Double;
 
             if (!(first->is_number() || first->is_ndarray()) || dt == DType::Char) {
+                return false;
+            }
+
+            if (first->is_number() && dtype_is_integer(dt) && !int_column(col, dt)) {
                 return false;
             }
 
@@ -761,7 +819,8 @@ struct Writer {
                     if (!x.is_ndarray() || x.nd().dtype != dt || x.nd().complex || x.nd().numel() != first->nd().numel() || !x.nd().order_free()) {
                         return false;
                     }
-                } else if (x.is_number() ? x.dtype() != dt : !(x.is_ndarray() && x.nd().numel() == 1 && x.nd().dtype == dt && !x.nd().complex)) {
+                } else if (x.is_number() ? x.dtype() != dt && !(dtype_is_integer(dt) && dtype_is_integer(x.dtype()))   // (int_column: they fit dt)
+                                         : !(x.is_ndarray() && x.nd().numel() == 1 && x.nd().dtype == dt && !x.nd().complex)) {
                     return false;
                 }
             }
@@ -879,7 +938,9 @@ struct Writer {
             }
 
             default:
-                le(b, x->as_uint64(), dtype_size(dt));
+                // (an integer column may hold integers of other types: int_column; a negative one is
+                // written in two's complement)
+                le(b, dtype_is_signed(x->dtype()) ? static_cast<std::uint64_t>(x->as_int64()) : x->as_uint64(), dtype_size(dt));
         }
     }
 

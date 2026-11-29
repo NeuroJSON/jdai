@@ -244,6 +244,22 @@ def test_soa():
     assert jdai.dumps(recs, soa=None).startswith(b"[{")
 
 
+def test_soa_integer_columns():
+    # a Python int takes the smallest integer type that holds it, so a column of ints mixes types:
+    # the column takes one type that holds them all (it used to rule the structure of arrays out)
+    recs = [{"id": i, "d": i - 500, "big": i * 10000000, "x": i * 0.5} for i in range(1000)]
+    for soa in ("col", "row"):
+        b = jdai.dumps(recs, soa=soa)
+        assert b.startswith(b"[$") or b.startswith(b"{$")
+        assert jdai.loads(b) == recs
+    cols = jdai.loads(jdai.dumps(recs), soa="columns")
+    assert cols["id"].dtype == np.int16 and cols["d"].dtype == np.int16 and cols["big"].dtype == np.int64
+    same((np.arange(1000) - 500).astype(np.int16), cols["d"])
+    # values no one integer type holds, or ints beside floats: still a list of objects
+    assert jdai.dumps([{"a": -1}, {"a": 2**63}]).startswith(b"[{")
+    assert jdai.dumps([{"a": 1}, {"a": 2.5}]).startswith(b"[{")
+
+
 def test_ubjson_is_big_endian():
     assert jdai.dumps(1000, format="ubjson") == b"I\x03\xe8"
     assert jdai.dumps(1000, format="bjdata") == b"I\xe8\x03"

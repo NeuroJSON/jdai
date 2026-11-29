@@ -543,4 +543,32 @@ TEST(soa_text_with_nulls) {
     }
 }
 
+TEST(soa_integer_columns) {
+    // integers of different types in one field (as Python and JSON give the smallest type that holds
+    // each): the column takes the smallest type that holds them all
+    std::vector<Value> recs;
+    const DType types[] = {DType::UInt8, DType::Int16, DType::UInt16, DType::Int32};
+    const std::int64_t vals[] = {7, -300, 60000, -2000000000};
+    for (int k = 0; k < 4; ++k) {
+        recs.push_back(Value::object({{"n", Value::integer(vals[k], types[k])}, {"x", 0.5 * k}}));
+    }
+    const Value list = Value::array(std::move(recs));
+    CHECK(bjdata_soa_eligible(list));
+    for (int row = 0; row < 2; ++row) {
+        WriteOptions o;
+        o.soa = row ? WriteOptions::SoARow : WriteOptions::SoAColumn;
+        const std::string b = dump_bjdata(list, o);
+        CHECK(b.size() > 2 && (b.compare(0, 2, "[$") == 0 || b.compare(0, 2, "{$") == 0));
+        const Value back = parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
+        CHECK(back.size() == 4);
+        for (int k = 0; k < 4; ++k) {
+            CHECK(back[k]["n"].as_int64() == vals[k] && back[k]["n"].dtype() == DType::Int32);
+        }
+    }
+    // a negative value beside one above INT64_MAX: no common type, a list of objects
+    const Value wide = Value::array({Value::object({{"n", Value::integer(-1, DType::Int8)}}),
+                                     Value::object({{"n", Value::uinteger(9223372036854775808ULL, DType::UInt64)}})});
+    CHECK(!bjdata_soa_eligible(wide));
+}
+
 JDAI_TEST_MAIN
