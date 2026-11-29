@@ -72,7 +72,9 @@ TEST(format_names_and_sniffing) {
     CHECK(format_from_name("MessagePack", f) && f == Format::MessagePack);
     CHECK(format_from_name("mpk", f) && f == Format::MessagePack);
     CHECK(format_from_name("auto", f) && f == Format::Auto);
-    CHECK(!format_from_name("yaml", f));
+    CHECK(format_from_name("yaml", f) && f == Format::YAML);
+    CHECK(format_from_name("yml", f) && f == Format::YAML);
+    CHECK(!format_from_name("toml", f));
 
     CHECK(sniff("\xEF\xBB\xBF{}") == Format::JSON);   // a byte-order mark
     CHECK(sniff("   \n\t") == Format::JSON);           // only white space

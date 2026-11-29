@@ -53,6 +53,7 @@ set(JDAI_SRC
     src/fileio.cpp
     src/msgpack.cpp
     src/json.cpp
+    src/yaml.cpp
     src/chunks.cpp
     src/jdata.cpp
     src/mmap.cpp

@@ -1,4 +1,4 @@
-set(JDAI_TESTS test_codec test_value test_bjdata test_json test_jdata test_api test_mmap test_jdata_class test_codec_more test_more)
+set(JDAI_TESTS test_codec test_value test_bjdata test_json test_jdata test_api test_mmap test_jdata_class test_codec_more test_more test_yaml)
 
 foreach(t ${JDAI_TESTS})
     add_executable(${t} ${t}.cpp)

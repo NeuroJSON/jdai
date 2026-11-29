@@ -2198,8 +2198,8 @@ py::object py_dumps(py::object obj, const std::string& format, bool encode, JDAI
         v = Value();
     }
 
-    if (o.format == Format::JSON) {
-        return text(out);
+    if (o.format == Format::JSON || o.format == Format::YAML) {
+        return text(out);                   // text formats: str
     }
 
     return py::bytes(out);
@@ -2409,7 +2409,7 @@ PYBIND11_MODULE(jdai, m) {
           py::arg("shuffle") = 0, py::arg("chunks") = py::none(), py::arg("indent") = py::none(), py::arg("float_digits") = 0,
           py::arg("nonfinite") = "jdata", py::arg("soa") = "col", py::arg("soa_threshold") = 0.5, py::arg("compact") = false,
           py::arg("mmap") = py::none(), py::arg("enum") = true);
-    m.def("dumps", &py_dumps, "Write a document to bytes (BJData by default; format='json' gives str). Options as for save().",
+    m.def("dumps", &py_dumps, "Write a document to bytes (BJData by default; format='json' or 'yaml' gives str). Options as for save().",
           py::arg("obj"), py::arg("format") = "bjdata", py::arg("encode") = true, py::arg("compression") = py::none(),
           py::arg("level") = 0, py::arg("compress_min") = 300, py::arg("annotate") = false, py::arg("shuffle") = 0,
           py::arg("chunks") = py::none(), py::arg("indent") = py::none(), py::arg("float_digits") = 0,

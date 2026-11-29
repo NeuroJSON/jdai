@@ -3,7 +3,7 @@
 
 /**
  * \file    jdaiconv.cpp
- * @brief   jdaiconv: convert, validate and summarize JSON, BJData, UBJSON and MessagePack files
+ * @brief   jdaiconv: convert, validate and summarize JSON, BJData, UBJSON, MessagePack and YAML files
  */
 
 #include <cstdio>
@@ -21,10 +21,10 @@ namespace {
 
 void usage(std::FILE* f) {
     std::fprintf(f,
-                 "jdaiconv %s - convert JSON, BJData, UBJSON and MessagePack (JData annotations decoded and encoded)\n\n"
+                 "jdaiconv %s - convert JSON, BJData, UBJSON, MessagePack and YAML (JData annotations decoded and encoded)\n\n"
                  "usage: jdaiconv [options] INPUT [OUTPUT]\n\n"
                  "  INPUT, OUTPUT          file names; '-' for standard input/output\n"
-                 "  -f, --from FMT         input format: json, bjdata, ubjson, msgpack (default: from the\n"
+                 "  -f, --from FMT         input format: json, bjdata, ubjson, msgpack, yaml (default: from the\n"
                  "                         file name, else the content)\n"
                  "  -t, --to FMT           output format (default: from the file name, else bjdata)\n"
                  "  -z, --compress METHOD  compress arrays: zlib, gzip, lz4, lz4hc, lzma, lzip, xz, zstd\n"

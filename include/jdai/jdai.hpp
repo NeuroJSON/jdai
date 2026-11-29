@@ -33,6 +33,7 @@
 #include "jdai/json.hpp"
 #include "jdai/mmap.hpp"
 #include "jdai/value.hpp"
+#include "jdai/yaml.hpp"
 
 namespace jdai {
 
@@ -41,16 +42,17 @@ namespace jdai {
 /** @brief The library version ("major.minor.patch") */
 const char* version();
 
-enum class Format { Auto, JSON, BJData, UBJSON, MessagePack };
+/// YAML (experimental, yaml.hpp): read and written as text, with JSON's JData annotations
+enum class Format { Auto, JSON, BJData, UBJSON, MessagePack, YAML };
 
 /** @brief The format a file name suggests (.json .jdt .jnii .jmsh .jbids: JSON; .bjd .jdb .bnii .bmsh
- *  .pmat .jbat: BJData; .ubj: UBJSON; .msgpack .mpk: MessagePack); Auto when unknown */
+ *  .pmat .jbat: BJData; .ubj: UBJSON; .msgpack .mpk: MessagePack; .yaml .yml: YAML); Auto when unknown */
 Format format_of_path(const std::string& path);
 
 /** @brief The format the bytes look like (JSON text, MessagePack maps/arrays, else BJData) */
 Format format_of_bytes(const std::uint8_t* p, std::size_t n);
 
-/** @brief The name of a format ("json", "bjdata", "ubjson", "msgpack") and back (false if unknown) */
+/** @brief The name of a format ("json", "bjdata", "ubjson", "msgpack", "yaml") and back (false if unknown) */
 const char* format_name(Format f);
 bool format_from_name(const std::string& name, Format& f);
 

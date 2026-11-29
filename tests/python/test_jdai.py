@@ -319,7 +319,7 @@ def test_errors():
     with pytest.raises(ValueError):
         jdai.dumps(loop)
     with pytest.raises(ValueError):
-        jdai.dumps(1, format="yaml")
+        jdai.dumps(1, format="toml")
     with pytest.raises(ValueError):
         jdai.dumps(np.arange(400), compression="nope")
     with pytest.raises(FileNotFoundError if False else Exception):
@@ -752,3 +752,33 @@ def test_repack(tmp_path):
         jdai.update(m, "a", list(range(40 + 30 * k)), repack=0.3)
         assert jdai.moved_fraction(m) <= 0.3
     assert jdai.load(m)["a"] == list(range(190))
+
+
+def test_yaml_round_trip(tmp_path):
+    """YAML (experimental): files and strings, numpy arrays through the JData annotations"""
+    d = {"name": "jdai test", "n": 3, "flag": True, "none": None, "list": [1, 2, 3],
+         "records": [{"id": 1, "v": "a"}, {"id": 2, "v": "b"}], "tricky": ["yes", "1e5", "a: b", "x #y", ""],
+         "m": np.arange(12, dtype=np.int32).reshape(3, 4), "c": np.array([1 + 2j, 3 - 4j]), "nan": float("nan")}
+    p = str(tmp_path / "t.yaml")
+    jdai.save(d, p)
+    for back in (jdai.load(p), jdai.loads(open(p).read(), format="yaml")):
+        assert back["name"] == "jdai test" and back["n"] == 3 and back["flag"] is True and back["none"] is None
+        assert back["list"] == [1, 2, 3] and back["records"][1]["v"] == "b"
+        assert back["tricky"] == d["tricky"]
+        assert back["m"].dtype == np.int32 and np.array_equal(back["m"], d["m"])
+        assert np.array_equal(back["c"], d["c"]) and math.isnan(back["nan"])
+    t = jdai.dumps({"x": [1, 2]}, format="yaml")
+    assert isinstance(t, str) and t == "x: [1, 2]\n"
+    z = jdai.dumps({"a": np.random.default_rng(0).random((20, 20))}, format="yaml", compression="zlib")
+    assert "_ArrayZipData_" in z and np.array_equal(jdai.loads(z, format="yaml")["a"].shape, (20, 20))
+
+
+def test_yaml_reading():
+    """YAML syntax: block scalars, anchors and merge keys, flow over lines, several documents"""
+    t = "a: |\n  one\n  two\nb: >\n  x\n  y\nbase: &b {k: 1}\nm:\n  <<: *b\n  j: 2\nf: [1,\n    2]\n"
+    v = jdai.loads(t, format="yaml")
+    assert v["a"] == "one\ntwo\n" and v["b"] == "x y\n"
+    assert v["m"] == {"k": 1, "j": 2} and v["f"] == [1, 2]
+    assert jdai.loads("---\na: 1\n---\nb: 2\n", format="yaml") == [{"a": 1}, {"b": 2}]
+    with pytest.raises(ValueError):
+        jdai.loads("a: [1, 2\n", format="yaml")

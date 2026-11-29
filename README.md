@@ -33,6 +33,18 @@
 
 ## What's New
 
+### Coming in the next release
+
+- **YAML (experimental)** — `.yaml`/`.yml` files (or `format="yaml"`) are read and written as
+  jsonlab's `loadyaml`/`saveyaml` read and write them, with the same JData annotations as JSON:
+  block and flow collections, quoted, plain and block (`|`, `>`) scalars, comments, anchors,
+  aliases and merge keys, and several documents. Not read: complex keys (`? `). In Python,
+  `jdai.dumps(x, format="yaml")` gives a `str`.
+- **Faster loads** — large arrays in huge pages when the kernel has them to spare, their page
+  faults taken on several threads, and zstd and lz4 decoded straight into the arrays: loading
+  256 MiB of compressed doubles is 2-3 times faster (zstd+shuffle 351 -> 97 ms on a 64-core
+  machine).
+
 ### jdai 0.1.1
 
 - **Records with integer fields as a structure of arrays** — a list of dicts (or BJData records)
@@ -80,7 +92,7 @@ object such as
 becomes a 181 x 217 x 181 array of floats. Writing does the reverse, choosing the annotations a
 value needs. The formats are chosen from the file name (`.json`/`.jdt`/`.jnii`/`.jmsh`/`.jbids`:
 JSON; `.bjd`/`.jdb`/`.bnii`/`.bmsh`/`.pmat`/`.jbat`: BJData; `.ubj`: UBJSON; `.msgpack`/`.mpk`:
-MessagePack) or from the content.
+MessagePack; `.yaml`/`.yml`: YAML, experimental) or from the content.
 
 jdai follows the specifications it implements, and is checked against them and against jsonlab,
 the reference implementation, on every commit:

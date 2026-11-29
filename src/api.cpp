@@ -66,6 +66,10 @@ Format format_of_path(const std::string& path) {
         return Format::MessagePack;
     }
 
+    if (e == "yaml" || e == "yml") {
+        return Format::YAML;
+    }
+
     return Format::Auto;
 }
 
@@ -156,6 +160,9 @@ const char* format_name(Format f) {
         case Format::MessagePack:
             return "msgpack";
 
+        case Format::YAML:
+            return "yaml";
+
         default:
             return "auto";
     }
@@ -175,6 +182,8 @@ bool format_from_name(const std::string& name, Format& f) {
         f = Format::UBJSON;
     } else if (n == "msgpack" || n == "messagepack" || n == "mpk") {
         f = Format::MessagePack;
+    } else if (n == "yaml" || n == "yml") {
+        f = Format::YAML;
     } else if (n == "auto") {
         f = Format::Auto;
     } else {
@@ -199,6 +208,9 @@ Value parse_as(Format f, const std::uint8_t* p, std::size_t n, const LoadOptions
 
         case Format::MessagePack:
             return parse_msgpack(p, n, o.binary);
+
+        case Format::YAML:
+            return parse_yaml(reinterpret_cast<const char*>(p), n, o.json);   // read as JSON text is
 
         default:
             return parse_bjdata(p, n, o.binary);
@@ -1699,8 +1711,8 @@ Value encoded(const Value& v, const SaveOptions& o, Format f) {
 
     EncodeOptions e(o.jdata);
 
-    if (f == Format::JSON) {
-        e.base64 = true;                    // JSON holds no bytes
+    if (f == Format::JSON || f == Format::YAML) {
+        e.base64 = true;                    // JSON and YAML hold no bytes
     }
 
     // JSON, UBJSON and MessagePack have no typed N-D arrays: every array is annotated, so its
@@ -1809,6 +1821,14 @@ std::string save_bytes(const Value& v, const SaveOptions& o) {
 
         case Format::MessagePack:
             return dump_msgpack(e, o.binary.compact);
+
+        case Format::YAML: {
+            // as JSON: digits and float points from SaveOptions::json; NaN and Inf are YAML's own
+            YamlWriteOptions y;
+            y.float_digits = o.json.float_digits;
+            y.float_point = o.json.float_point;
+            return dump_yaml(e, y);
+        }
 
         default:
             return dump_bjdata(e, o.binary);
