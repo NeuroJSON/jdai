@@ -15,6 +15,7 @@
 [![CI](https://github.com/NeuroJSON/jdai/actions/workflows/ci.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/ci.yml)
 [![Benchmark](https://github.com/NeuroJSON/jdai/actions/workflows/bench.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/bench.yml)
 [![Wheels](https://github.com/NeuroJSON/jdai/actions/workflows/wheels.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/wheels.yml)
+[![PyPI](https://img.shields.io/pypi/v/jdai.svg)](https://pypi.org/project/jdai/)
 
 ## Table of Contents
 
@@ -92,6 +93,14 @@ widely readable (jsonlab reads them with no extra toolbox, Python with its stand
 
 ## Installation
 
+The Python module is on [PyPI](https://pypi.org/project/jdai/), with prebuilt wheels for Linux
+(x86_64 and aarch64), macOS (Intel and Apple Silicon) and Windows, for Python 3.9 to 3.13:
+
+```shell
+pip install jdai
+```
+
+The C++/C library, the `jdaiconv` tool and the MEX file for MATLAB and Octave are built from source.
 jdai builds from source with CMake 3.10 or newer and a C++11 compiler (GCC 4.8 or newer, Clang,
 Apple Clang, or MSVC; the CI uses Visual Studio 2022). The library, the `jdaiconv` tool, the tests, the Python module
 and the MEX file share one source tree:
@@ -108,7 +117,7 @@ This builds the static library `libjdai.a` (`jdai_static.lib` with MSVC), the sh
 `libjdai.so`/`libjdai.dylib`/`jdai.dll`, and `jdaiconv`. `cmake --install build` installs them with
 the headers (`include/jdai`).
 
-The Python module installs with pip, which builds it with scikit-build-core:
+To build the Python module from the source tree instead (with scikit-build-core):
 
 ```shell
 pip install .

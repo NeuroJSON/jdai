@@ -94,9 +94,10 @@ A table that no longer matches its file (its `ReferenceFileBytes` or a value's p
 trusted: the file is parsed as a whole instead. `jdai.load` of a file with a table returns the
 document after it, with values moved by updates put back.
 
-## Building
+## Installing and building
 
 ```sh
+pip install jdai                                # prebuilt wheels from PyPI (Python 3.9-3.13)
 pip install .                                   # scikit-build-core, from the top of the repository
 # or with CMake:
 cmake -S . -B build -DJDAI_BUILD_PYTHON=ON && cmake --build build
