@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.1.0
+- **Version:** 0.1.1
 - **URL:** https://neurojson.org
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -32,6 +32,14 @@
 - [Acknowledgement](#acknowledgement)
 
 ## What's New
+
+### jdai 0.1.1
+
+- **Records with integer fields as a structure of arrays** — a list of dicts (or BJData records)
+  with integer fields is written as a structure of arrays, as `soa=` asks: an integer column
+  takes the smallest type that holds all its values. In 0.1.0, a Python int's own smallest type
+  differed from value to value, and such lists were always written as lists of objects (and
+  `load(..., soa="columns")` gave them back as records).
 
 ### jdai 0.1.0
 

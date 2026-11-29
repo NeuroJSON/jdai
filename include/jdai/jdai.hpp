@@ -36,7 +36,7 @@
 
 namespace jdai {
 
-#define JDAI_VERSION_STRING "0.1.0"
+#define JDAI_VERSION_STRING "0.1.1"
 
 /** @brief The library version ("major.minor.patch") */
 const char* version();
