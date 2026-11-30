@@ -29,6 +29,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "jdai/json.hpp"
 #include "jdai/value.hpp"
@@ -41,6 +42,10 @@ namespace jdai {
  *  with the line number */
 Value parse_yaml(const char* p, std::size_t n, const JsonReadOptions& o = JsonReadOptions());
 Value parse_yaml(const std::string& text, const JsonReadOptions& o = JsonReadOptions());
+
+/** @brief The documents of YAML text one by one (parse_yaml makes a list of them when there are
+ *  several, which reads the same as one document that is a list) */
+std::vector<Value> parse_yaml_documents(const char* p, std::size_t n, const JsonReadOptions& o = JsonReadOptions());
 
 /** @brief Read a YAML file */
 Value load_yaml(const std::string& path, const JsonReadOptions& o = JsonReadOptions());

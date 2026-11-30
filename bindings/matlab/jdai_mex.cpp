@@ -10,6 +10,8 @@
  *   [data, needdecode] = jdai('loadjson',   input, opt)
  *   bytes              = jdai('savebj',     rootname, obj, opt)
  *   text               = jdai('savejson',   rootname, obj, opt)
+ *   [data, needdecode] = jdai('loadyaml',   input, opt)   % YAML file name or text (experimental)
+ *   text               = jdai('saveyaml',   rootname, obj, opt)
  *   ver                = jdai('version')
  *   n                  = jdai('threads' [, n])
  *
@@ -23,6 +25,11 @@
  * Anything this backend does not do the way loadbj.m does (UseMap, NameIsString, ObjectID,
  * mmap output, names longer than 63 characters, datetime extensions, ...) raises the error
  * "jdai:unsupported", and the caller falls back to loadbj.m.
+ *
+ * YAML (experimental) follows loadyaml.m: lists are cells simplified as yaml_simplify_cell does
+ * (numbers: a row vector; numeric vectors of one length: the rows of a matrix; structs with the
+ * same fields: a struct array), numbers are doubles, {} is a struct with no fields, several
+ * documents a cell of them; saveyaml writes the values savejson writes, as YAML.
  */
 
 #include <algorithm>
@@ -31,6 +38,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -305,6 +313,11 @@ public:
     std::map<const Value*, Value> decoded;
     bool needdecode = false;
 
+    /** @brief Convert as loadyaml.m builds its values (lists, numbers, {}) */
+    void yaml_mode() {
+        yaml_ = true;
+    }
+
     mxArray* convert(const Value& v, bool& numeric_origin) {
         numeric_origin = false;
 
@@ -322,6 +335,10 @@ public:
 
             case Value::String:
             case Value::BigNum:
+                if (yaml_) {
+                    return text(v.str());
+                }
+
                 if (json_) {
                     return json_string(v.str(), numeric_origin);
                 }
@@ -336,6 +353,10 @@ public:
                 return extension(v.ext(), numeric_origin);
 
             case Value::Array:
+                if (yaml_) {
+                    return yaml_list(v.array_items());
+                }
+
                 if (json_) {
                     return json_list(v, numeric_origin);
                 }
@@ -351,9 +372,141 @@ public:
 
 private:
     const Opts& opt_;
-    bool json_ = false, utf8_ = false, simplifycellarray_ = false;
+    bool json_ = false, yaml_ = false, utf8_ = false, simplifycellarray_ = false;
     int fastarray_ = 1, depth_ = 0;
     bool simplifycell_ = true;
+
+    // ---- loadyaml's rules ----
+
+    static bool real_double(const mxArray* a) {
+        return mxIsDouble(a) && !mxIsComplex(a) && !mxIsSparse(a);
+    }
+
+    static std::vector<std::string> sorted_fields(const mxArray* a) {
+        std::vector<std::string> f;
+
+        for (int k = 0; k < mxGetNumberOfFields(a); ++k) {
+            f.push_back(mxGetFieldNameByNumber(a, k));
+        }
+
+        std::sort(f.begin(), f.end());
+        return f;
+    }
+
+    /** @brief A list as loadyaml.m builds it: a 1 x N cell, simplified as yaml_simplify_cell does
+     *  (all numeric scalars: a row; numeric vectors of one length: the rows of a matrix; structs
+     *  with the same fields: a struct array); [] is a 0 x 0 cell */
+    mxArray* yaml_list(const std::vector<Value>& items) {
+        const std::size_t n = items.size();
+
+        if (n == 0) {
+            return mxCreateCellMatrix(0, 0);
+        }
+
+        std::vector<mxArray*> mx(n);
+
+        for (std::size_t k = 0; k < n; ++k) {
+            bool numeric;
+            mx[k] = convert(items[k], numeric);
+        }
+
+        if (simplifycell_) {
+            bool scalars = true, vectors = true, structs = true;
+            std::size_t len = 0;
+
+            for (std::size_t k = 0; k < n; ++k) {
+                const mxArray* a = mx[k];
+                const std::size_t ne = mxGetNumberOfElements(a);
+                const bool vec = mxGetNumberOfDimensions(a) == 2 && (mxGetM(a) == 1 || mxGetN(a) == 1) && ne > 0;
+                scalars = scalars && mxIsNumeric(a) && ne == 1;
+                vectors = vectors && mxIsNumeric(a) && vec && (k == 0 || ne == len);
+                structs = structs && mxIsStruct(a);
+                len = k == 0 ? ne : len;
+            }
+
+            if ((scalars || vectors) && !scalars) {
+                // rows of a matrix (zeros(n, len) filled row by row: doubles); other classes: .m
+                for (std::size_t k = 0; k < n && vectors; ++k) {
+                    vectors = real_double(mx[k]);
+                }
+            }
+
+            if (scalars) {
+                bool dbl = true;
+
+                for (std::size_t k = 0; k < n && dbl; ++k) {
+                    dbl = real_double(mx[k]);
+                }
+
+                if (dbl) {
+                    mxArray* r = mxCreateDoubleMatrix(1, n, mxREAL);
+                    double* d = mxGetPr(r);
+
+                    for (std::size_t k = 0; k < n; ++k) {
+                        d[k] = mxGetPr(mx[k])[0];
+                        mxDestroyArray(mx[k]);
+                    }
+
+                    return r;
+                }
+
+                return horzcat(mx);         // [c{:}] of other classes: MATLAB's own rules
+            }
+
+            if (vectors) {
+                mxArray* r = mxCreateDoubleMatrix(n, len, mxREAL);
+                double* d = mxGetPr(r);
+
+                for (std::size_t k = 0; k < n; ++k) {
+                    const double* x = mxGetPr(mx[k]);
+
+                    for (std::size_t j = 0; j < len; ++j) {
+                        d[k + j * n] = x[j];
+                    }
+
+                    mxDestroyArray(mx[k]);
+                }
+
+                return r;
+            }
+
+            if (structs) {
+                const std::vector<std::string> f0 = sorted_fields(mx[0]);
+                bool same = true;
+
+                for (std::size_t k = 1; k < n && same; ++k) {
+                    same = sorted_fields(mx[k]) == f0;
+                }
+
+                if (same) {
+                    return horzcat(mx);     // [c{:}]: a struct array
+                }
+            }
+        }
+
+        mxArray* c = mxCreateCellMatrix(1, n);
+
+        for (std::size_t k = 0; k < n; ++k) {
+            mxSetCell(c, k, mx[k]);
+        }
+
+        return c;
+    }
+
+    /** @brief [mx{:}] by MATLAB's horzcat; the parts are destroyed */
+    static mxArray* horzcat(std::vector<mxArray*>& mx) {
+        mxArray* r = nullptr;
+
+        if (mexCallMATLAB(1, &r, static_cast<int>(mx.size()), mx.data(), "horzcat") != 0) {
+            unsupported("a list horzcat refuses");
+        }
+
+        for (std::size_t k = 0; k < mx.size(); ++k) {
+            mxDestroyArray(mx[k]);
+        }
+
+        return r;
+    }
 
     // ---- loadjson's rules ----
 
@@ -1447,6 +1600,10 @@ private:
         }
 
         if (m.empty()) {
+            if (yaml_) {
+                return mxCreateStructMatrix(1, 1, 0, nullptr);   // loadyaml: struct()
+            }
+
             return mxCreateDoubleMatrix(0, 0, mxREAL);   // {} leaves loadbj's object as []
         }
 
@@ -4390,11 +4547,845 @@ void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
     }
 }
 
+/** @brief loadyaml: the documents of a YAML file or text as loadyaml.m gives them */
+void load_yaml(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
+    if (o.num("UseMap", 0) != 0 || o.get("ObjectID") || o.num("Raw", 0) != 0 || o.get("Encoding") || o.get("WebOptions") ||
+            o.num("FastArrayParser", 1) == 0 || nlhs > 2) {
+        unsupported("these options");
+    }
+
+    const std::string text = json_input(input);
+    JsonReadOptions jo;
+    jo.big_integers = false;               // every number a double, as loadyaml.m reads them
+    std::vector<Value> docs = parse_yaml_documents(text.data(), text.size(), jo);
+    Converter c(o);
+    c.yaml_mode();
+
+    if (o.num("JDataDecode", 1) != 0) {
+        std::vector<const Value*> nodes;
+
+        for (std::size_t k = 0; k < docs.size(); ++k) {
+            annotated(docs[k], nodes);
+        }
+
+        if (!nodes.empty()) {
+            std::vector<Value> out;
+            std::vector<bool> ok;
+            DecodeOptions d;
+            d.order = DecodeOptions::ColMajor;
+
+            try {
+                jdata_decode_many(nodes, out, ok, d);
+            } catch (const Error&) {
+                unsupported("an annotation the native decoder refuses");
+            }
+
+            for (std::size_t k = 0; k < nodes.size(); ++k) {
+                if (ok[k]) {
+                    c.decoded[nodes[k]] = out[k];
+                } else {
+                    c.needdecode = true;
+                }
+            }
+        }
+    }
+
+    bool numeric;
+
+    if (docs.empty()) {
+        plhs[0] = mxCreateDoubleMatrix(0, 0, mxREAL);
+    } else if (docs.size() == 1) {
+        plhs[0] = c.convert(docs[0], numeric);
+    } else {
+        // several documents: a 1 x N cell of them
+        plhs[0] = mxCreateCellMatrix(1, docs.size());
+
+        for (std::size_t k = 0; k < docs.size(); ++k) {
+            mxSetCell(plhs[0], k, c.convert(docs[k], numeric));
+        }
+    }
+
+    if (nlhs > 1) {
+        plhs[1] = mxCreateLogicalScalar(c.needdecode);
+    }
+}
+
+/**
+ * @brief saveyaml.m's writer: the text it writes for a value jdataencode has encoded (obj2yaml,
+ * cell2yaml, struct2yaml, mat2yaml, str2yaml and their helpers, ported line by line, with their
+ * layout and quoting); what it does not port (objects, maps, N-D arrays) is left to saveyaml.m
+ */
+class YamlSaver {
+public:
+    explicit YamlSaver(const Opts& o) : o_(o) {
+        indent_ = static_cast<int>(o.num("Indent", 2));
+        floatfmt_ = o.str("FloatFormat", "%.10g");
+        intfmt_ = o.str("IntFormat", "%.0f");
+        parselogical_ = o.num("ParseLogical", 1) != 0;
+        unpackhex_ = o.num("UnpackHex", 1) != 0;
+        emptyasnull_ = o.num("EmptyArrayAsNull", 0) != 0;
+
+        if (indent_ < 0 || indent_ > 64 || !printf_number(floatfmt_) || !printf_number(intfmt_)) {
+            unsupported("these Indent, FloatFormat or IntFormat values");
+        }
+    }
+
+    std::string obj2yaml(const std::string& name, const mxArray* item, int level) {
+        if (mxIsCell(item)) {
+            return cell2yaml(name, item, level);
+        }
+
+        if (mxIsStruct(item)) {
+            return struct2yaml(name, item, level);
+        }
+
+        if (mxIsNumeric(item) || mxIsLogical(item)) {
+            return mat2yaml(name, item, level);
+        }
+
+        if (mxIsChar(item)) {
+            return str2yaml(name, item, level);
+        }
+
+        unsupported("values of this class");
+    }
+
+private:
+    const Opts& o_;
+    int indent_ = 2;
+    std::string floatfmt_, intfmt_;
+    bool parselogical_ = true, unpackhex_ = true, emptyasnull_ = false;
+    std::map<std::string, std::string> names_;
+
+    /** @brief A printf format of one f/e/g conversion (and no other '%') */
+    static bool printf_number(const std::string& f) {
+        int conv = 0;
+
+        for (std::size_t k = 0; k < f.size(); ++k) {
+            if (f[k] != '%') {
+                continue;
+            }
+
+            if (k + 1 < f.size() && f[k + 1] == '%') {
+                ++k;
+                continue;
+            }
+
+            std::size_t j = k + 1;
+
+            while (j < f.size() && std::strchr("-+ #0123456789.", f[j])) {
+                ++j;
+            }
+
+            if (j >= f.size() || !std::strchr("feEgG", f[j])) {
+                return false;
+            }
+
+            ++conv;
+            k = j;
+        }
+
+        return conv == 1;
+    }
+
+    std::string spaces(int n) const {
+        return std::string(static_cast<std::size_t>(std::max(n, 0)), ' ');
+    }
+
+    /** @brief decodevarname of a field name, cached */
+    std::string decode(const std::string& n) {
+        if (!unpackhex_ || n.find("x0x") == std::string::npos) {
+            return n;
+        }
+
+        std::map<std::string, std::string>::const_iterator hit = names_.find(n);
+
+        if (hit != names_.end()) {
+            return hit->second;
+        }
+
+        mxArray* in = mxCreateString(n.c_str());
+        mxArray* out = nullptr;
+        mexCallMATLAB(1, &out, 1, &in, "decodevarname");
+        const std::string r = utf8_of(mxGetChars(out), mxGetNumberOfElements(out));
+        mxDestroyArray(in);
+        mxDestroyArray(out);
+        names_[n] = r;
+        return r;
+    }
+
+    static std::string join(const std::vector<std::string>& lines) {
+        std::string r;
+
+        for (std::size_t k = 0; k < lines.size(); ++k) {
+            if (k) {
+                r += '\n';
+            }
+
+            r += lines[k];
+        }
+
+        return r;
+    }
+
+    /** @brief strtrim: leading and trailing white space (and nulls) removed */
+    static std::string strtrim(const std::string& s) {
+        std::size_t a = 0, e = s.size();
+
+        while (a < e && (std::isspace(static_cast<unsigned char>(s[a])) || s[a] == '\0')) {
+            ++a;
+        }
+
+        while (e > a && (std::isspace(static_cast<unsigned char>(s[e - 1])) || s[e - 1] == '\0')) {
+            --e;
+        }
+
+        return s.substr(a, e - a);
+    }
+
+    static bool is_integer_class(const mxArray* a) {
+        switch (mxGetClassID(a)) {
+            case mxINT8_CLASS: case mxUINT8_CLASS: case mxINT16_CLASS: case mxUINT16_CLASS:
+            case mxINT32_CLASS: case mxUINT32_CLASS: case mxINT64_CLASS: case mxUINT64_CLASS:
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    static double element(const mxArray* a, std::size_t k) {
+        const void* d = mxGetData(a);
+
+        switch (mxGetClassID(a)) {
+            case mxDOUBLE_CLASS: return static_cast<const double*>(d)[k];
+            case mxSINGLE_CLASS: return static_cast<const float*>(d)[k];
+            case mxLOGICAL_CLASS: return static_cast<const mxLogical*>(d)[k] ? 1 : 0;
+            case mxINT8_CLASS: return static_cast<const std::int8_t*>(d)[k];
+            case mxUINT8_CLASS: return static_cast<const std::uint8_t*>(d)[k];
+            case mxINT16_CLASS: return static_cast<const std::int16_t*>(d)[k];
+            case mxUINT16_CLASS: return static_cast<const std::uint16_t*>(d)[k];
+            case mxINT32_CLASS: return static_cast<const std::int32_t*>(d)[k];
+            case mxUINT32_CLASS: return static_cast<const std::uint32_t*>(d)[k];
+            case mxINT64_CLASS: return static_cast<double>(static_cast<const std::int64_t*>(d)[k]);
+            case mxUINT64_CLASS: return static_cast<double>(static_cast<const std::uint64_t*>(d)[k]);
+            default: unsupported("values of this class");
+        }
+    }
+
+    /** @brief sprintf(fmt, v) as MATLAB prints it (NaN, Inf and -Inf for the non-finite) */
+    static std::string number(const std::string& fmt, double v) {
+        if (v != v) {
+            return "NaN";
+        }
+
+        if (std::isinf(v)) {
+            return v > 0 ? "Inf" : "-Inf";
+        }
+
+        char buf[128];
+        std::snprintf(buf, sizeof buf, fmt.c_str(), v);
+        return buf;
+    }
+
+    /** @brief formatScalar / the scalar branch of mat2yaml */
+    std::string scalar(const mxArray* a) const {
+        if (mxIsLogical(a) && parselogical_) {
+            return static_cast<const mxLogical*>(mxGetData(a))[0] ? "true" : "false";
+        }
+
+        const double v = element(a, 0);
+
+        if (std::isinf(v)) {
+            return v > 0 ? ".inf" : "-.inf";
+        }
+
+        if (v != v) {
+            return ".nan";
+        }
+
+        return number(is_integer_class(a) ? intfmt_ : floatfmt_, v);
+    }
+
+    static bool ndims2(const mxArray* a) {
+        return mxGetNumberOfDimensions(a) == 2;
+    }
+
+    std::string row_text(const mxArray* a, std::size_t i, std::size_t rows, std::size_t cols) const {
+        const std::string& f = is_integer_class(a) ? intfmt_ : floatfmt_;
+        std::string r("[");
+
+        for (std::size_t j = 0; j < cols; ++j) {
+            r += j ? ", " : "";
+            r += number(f, element(a, i + j * rows));
+        }
+
+        return r + "]";
+    }
+
+    /** @brief formatFlowArray: [a, b, c], or [[..], [..]] for a matrix */
+    std::string flow_array(const mxArray* a) const {
+        if (!ndims2(a)) {
+            unsupported("N-D arrays");
+        }
+
+        const std::size_t m = mxGetM(a), n = mxGetN(a);
+
+        if (m == 1 || n == 1) {
+            const std::string& f = is_integer_class(a) ? intfmt_ : floatfmt_;
+            std::string r("[");
+
+            for (std::size_t k = 0; k < m * n; ++k) {
+                r += k ? ", " : "";
+                r += number(f, element(a, k));
+            }
+
+            return r + "]";
+        }
+
+        std::string r("[");
+
+        for (std::size_t i = 0; i < m; ++i) {
+            r += i ? ", " : "";
+            r += row_text(a, i, m, n);
+        }
+
+        return r + "]";
+    }
+
+    static bool lookslikenumber(const std::string& s) {
+        if (s.empty()) {
+            return false;
+        }
+
+        const char c = s[0];
+
+        if (!((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.' || c == 'i' || c == 'I' || c == 'n' || c == 'N')) {
+            return false;
+        }
+
+        std::string l(s);
+
+        for (std::size_t k = 0; k < l.size(); ++k) {
+            l[k] = static_cast<char>(std::tolower(static_cast<unsigned char>(l[k])));
+        }
+
+        if (l.size() <= 4 && (l == ".inf" || l == ".nan" || l == "inf" || l == "nan")) {
+            return true;
+        }
+
+        if (l.size() <= 5 && (l == "-.inf" || l == "+.inf" || l == "-inf" || l == "+inf")) {
+            return true;
+        }
+
+        // ^[+-]?((\d+\.?\d*|\d*\.\d+)([eE][+-]?\d+)?|0[xX][0-9a-fA-F]+)$
+        std::size_t k = 0;
+
+        if (k < s.size() && (s[k] == '+' || s[k] == '-')) {
+            ++k;
+        }
+
+        if (s.size() > k + 2 && s[k] == '0' && (s[k + 1] == 'x' || s[k + 1] == 'X')) {
+            std::size_t j = k + 2;
+
+            while (j < s.size() && std::isxdigit(static_cast<unsigned char>(s[j]))) {
+                ++j;
+            }
+
+            if (j == s.size()) {
+                return true;
+            }
+        }
+
+        std::size_t d1 = 0, d2 = 0;
+
+        while (k < s.size() && std::isdigit(static_cast<unsigned char>(s[k]))) {
+            ++k;
+            ++d1;
+        }
+
+        if (k < s.size() && s[k] == '.') {
+            ++k;
+
+            while (k < s.size() && std::isdigit(static_cast<unsigned char>(s[k]))) {
+                ++k;
+                ++d2;
+            }
+        }
+
+        if (d1 + d2 == 0) {
+            return false;
+        }
+
+        if (k < s.size() && (s[k] == 'e' || s[k] == 'E')) {
+            ++k;
+
+            if (k < s.size() && (s[k] == '+' || s[k] == '-')) {
+                ++k;
+            }
+
+            std::size_t de = 0;
+
+            while (k < s.size() && std::isdigit(static_cast<unsigned char>(s[k]))) {
+                ++k;
+                ++de;
+            }
+
+            if (de == 0) {
+                return false;
+            }
+        }
+
+        return k == s.size();
+    }
+
+    static bool word(const std::string& s) {
+        std::string l(s);
+
+        for (std::size_t k = 0; k < l.size(); ++k) {
+            l[k] = static_cast<char>(std::tolower(static_cast<unsigned char>(l[k])));
+        }
+
+        return l == "true" || l == "false" || l == "null" || l == "yes" || l == "no" || l == "on" || l == "off";
+    }
+
+    static std::string escape(const std::string& s) {
+        bool any = false;
+
+        for (std::size_t k = 0; k < s.size() && !any; ++k) {
+            const unsigned char c = static_cast<unsigned char>(s[k]);
+            any = c == '\\' || c == '"' || c < 32;
+        }
+
+        if (!any) {
+            return s;
+        }
+
+        std::string r;
+
+        for (std::size_t k = 0; k < s.size(); ++k) {
+            switch (s[k]) {
+                case '\\': r += "\\\\"; break;
+                case '"': r += "\\\""; break;
+                case '\n': r += "\\n"; break;
+                case '\r': r += "\\r"; break;
+                case '\t': r += "\\t"; break;
+                default: r += s[k];
+            }
+        }
+
+        return r;
+    }
+
+    std::string chars(const mxArray* a) const {
+        return utf8_of(mxGetChars(a), mxGetNumberOfElements(a));
+    }
+
+    /** @brief formatString (a struct array's field) */
+    std::string format_string(const mxArray* a) const {
+        if (mxGetM(a) > 1 || !ndims2(a)) {
+            unsupported("char matrices in struct arrays");
+        }
+
+        const std::string str = strtrim(chars(a));
+
+        if (str.empty()) {
+            return "\"\"";
+        }
+
+        if (str.find('\n') != std::string::npos || str.find('\r') != std::string::npos) {
+            return "\"" + escape(str) + "\"";
+        }
+
+        bool q = std::strchr("[{>|!&*'\"", str[0]) != nullptr;
+        q = q || (str.size() == 1 && (str[0] == '-' || str[0] == '?'));   // a lone indicator
+        q = q || str[0] == '@' || str[0] == '`' || str[0] == '%';         // reserved indicators
+        q = q || str.find_first_of(" :#[]{},\"'") != std::string::npos;
+        q = q || word(str) || lookslikenumber(str);
+        return q ? "\"" + escape(str) + "\"" : str;
+    }
+
+    /** @brief formatFieldValue: the text and whether it goes on its own lines */
+    std::string field_value(const mxArray* v, int level, bool& complex) {
+        complex = false;
+
+        if (mxIsEmpty(v)) {
+            return mxIsCell(v) ? "[]" : mxIsStruct(v) ? "{}" : mxIsChar(v) ? "\"\"" : "null";
+        }
+
+        if (mxIsStruct(v) || mxIsCell(v)) {
+            complex = true;
+            return obj2yaml("", v, level);
+        }
+
+        if (mxIsNumeric(v) || mxIsLogical(v)) {
+            if (mxIsComplex(v) || mxIsSparse(v)) {
+                unsupported("complex or sparse arrays left unencoded");
+            }
+
+            return mxGetNumberOfElements(v) == 1 ? scalar(v) : flow_array(v);
+        }
+
+        if (mxIsChar(v)) {
+            return format_string(v);
+        }
+
+        return "null";
+    }
+
+    std::string cell2yaml(const std::string& name, const mxArray* item, int level) {
+        const std::size_t len = mxGetNumberOfElements(item);
+        const std::string ind = spaces(level * indent_);
+
+        if (len == 0) {
+            return name.empty() ? ind + "[]" : ind + decode(name) + ": []";
+        }
+
+        const int listlevel = level + (name.empty() ? 0 : 1);
+        const std::string listindent = spaces(listlevel * indent_);
+        std::vector<std::string> lines;
+
+        if (!name.empty()) {
+            lines.push_back(ind + decode(name) + ":");
+        }
+
+        for (std::size_t i = 0; i < len; ++i) {
+            const std::string lineitem = obj2yaml("", mxGetCell(item, i), listlevel);
+            // regexp(lineitem, '\r?\n', 'split')
+            std::vector<std::string> itemlines;
+            std::size_t a = 0;
+
+            for (std::size_t k = 0; k <= lineitem.size(); ++k) {
+                if (k == lineitem.size() || lineitem[k] == '\n') {
+                    std::size_t e = k;
+
+                    if (e > a && lineitem[e - 1] == '\r' && k < lineitem.size()) {
+                        --e;
+                    }
+
+                    itemlines.push_back(lineitem.substr(a, e - a));
+                    a = k + 1;
+                }
+            }
+
+            const std::string first = strtrim(itemlines[0]);
+            lines.push_back(first.empty() ? listindent + "-" : listindent + "- " + first);
+
+            for (std::size_t j = 1; j < itemlines.size(); ++j) {
+                const std::string& orig = itemlines[j];
+
+                if (!orig.empty()) {
+                    const std::string stripped = strtrim(orig);
+
+                    if (!stripped.empty()) {
+                        lines.push_back(spaces(static_cast<int>(orig.size() - stripped.size()) + 2) + stripped);
+                    }
+                }
+            }
+        }
+
+        return join(lines);
+    }
+
+    std::string struct2yaml(const std::string& name, const mxArray* item, int level) {
+        const std::size_t len = mxGetNumberOfElements(item);
+        const std::string ind = spaces(level * indent_);
+
+        if (len == 0) {
+            return name.empty() ? ind + "{}" : ind + decode(name) + ": {}";
+        }
+
+        const int nf = mxGetNumberOfFields(item);
+
+        if (len > 1) {
+            if (nf == 0) {
+                unsupported("struct arrays without fields");
+            }
+
+            std::vector<std::string> lines;
+            int listindent = level * indent_;
+
+            if (!name.empty()) {
+                lines.push_back(ind + decode(name) + ":");
+                listindent = (level + 1) * indent_;
+            }
+
+            const std::string listpad = spaces(listindent);
+            const std::string fieldpad = spaces(listindent + indent_);
+            const int base = indent_ ? listindent / indent_ : 0;
+
+            for (std::size_t i = 0; i < len; ++i) {
+                for (int e = 0; e < nf; ++e) {
+                    const std::string f = mxGetFieldNameByNumber(item, e);
+                    bool complex;
+                    const std::string v = field_value(mxGetFieldByNumber(item, i, e), base + (e == 0 ? 1 : 2), complex);
+                    const std::string head = e == 0 ? listpad + "- " + f : fieldpad + f;
+
+                    if (complex) {
+                        lines.push_back(head + ":");
+                        lines.push_back(v);
+                    } else {
+                        lines.push_back(head + ": " + v);
+                    }
+                }
+            }
+
+            return join(lines);
+        }
+
+        std::vector<std::string> lines;
+
+        if (!name.empty()) {
+            lines.push_back(ind + decode(name) + ":");
+        }
+
+        for (int e = 0; e < nf; ++e) {
+            const mxArray* v = mxGetFieldByNumber(item, 0, e);
+
+            if (!v) {
+                unsupported("unset struct fields");
+            }
+
+            lines.push_back(obj2yaml(mxGetFieldNameByNumber(item, e), v, level + (name.empty() ? 0 : 1)));
+        }
+
+        return join(lines);
+    }
+
+    std::string str2yaml(const std::string& name, const mxArray* item, int level) {
+        if (!ndims2(item)) {
+            unsupported("N-D char arrays");
+        }
+
+        const std::string ind = spaces(level * indent_);
+        const std::size_t rows = mxGetM(item), cols = mxGetN(item);
+
+        if (rows > 1) {
+            const std::string ind2 = ind + spaces(indent_);
+            std::vector<std::string> lines;
+            lines.push_back(name.empty() ? ind + "|" : ind + decode(name) + ": |");
+
+            for (std::size_t i = 0; i < rows; ++i) {
+                lines.push_back(ind2 + strtrim(utf8_of(mxGetChars(item) + i, cols, rows)));
+            }
+
+            return join(lines);
+        }
+
+        std::string s = strtrim(chars(item));
+
+        if (s.empty()) {
+            return name.empty() ? ind + "\"\"" : ind + decode(name) + ": \"\"";
+        }
+
+        bool q = std::strchr("[{>|!&*", s[0]) != nullptr;
+        q = q || (s.size() == 1 && (s[0] == '-' || s[0] == '?'));   // a lone indicator
+        q = q || s[0] == '`';                                           // reserved (@ and %: below)
+        q = q || s.find(' ') != std::string::npos;
+        q = q || s.find_first_of(":#[]{},&*!|>'\"%@\n\r\t") != std::string::npos;
+        q = q || word(s) || lookslikenumber(s);
+
+        if (q) {
+            s = "\"" + escape(s) + "\"";
+        }
+
+        return name.empty() ? ind + s : ind + decode(name) + ": " + s;
+    }
+
+    std::string mat2yaml(const std::string& name, const mxArray* item, int level) {
+        if (mxIsComplex(item) || mxIsSparse(item)) {
+            unsupported("complex or sparse arrays left unencoded");
+        }
+
+        const std::string ind = spaces(level * indent_);
+        const std::string label = name.empty() ? ind : ind + decode(name) + ": ";
+
+        if (mxIsEmpty(item)) {
+            return label + (emptyasnull_ ? "null" : "[]");
+        }
+
+        if (mxGetNumberOfElements(item) == 1) {
+            return label + scalar(item);
+        }
+
+        if (!ndims2(item)) {
+            unsupported("N-D arrays");
+        }
+
+        const std::size_t m = mxGetM(item), n = mxGetN(item);
+
+        if (m == 1) {
+            return label + row_text(item, 0, 1, n);
+        }
+
+        const std::string head = ind + decode(name) + ":";
+        const std::string pad = spaces((level + (name.empty() ? 0 : 1)) * indent_);
+        std::vector<std::string> lines;
+
+        if (!name.empty()) {
+            lines.push_back(head);
+        }
+
+        for (std::size_t i = 0; i < m; ++i) {
+            lines.push_back(pad + "- " + row_text(item, i, m, n));
+        }
+
+        return join(lines);
+    }
+};
+
+/** @brief Whether jdataencode would change v (with options that ask for no encoding of their
+ *  own): complex, sparse or N-D arrays, and classes other than cells, structs, chars, logicals and
+ *  numbers; when it would not, saveyaml skips calling it (it walks every value in .m code) */
+bool needs_encode(const mxArray* v) {
+    if (mxIsCell(v)) {
+        for (std::size_t k = 0; k < mxGetNumberOfElements(v); ++k) {
+            const mxArray* e = mxGetCell(v, k);
+
+            if (e && needs_encode(e)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    if (mxIsStruct(v)) {
+        const int nf = mxGetNumberOfFields(v);
+
+        for (std::size_t k = 0; k < mxGetNumberOfElements(v); ++k) {
+            for (int f = 0; f < nf; ++f) {
+                const mxArray* e = mxGetFieldByNumber(v, k, f);
+
+                if (e && needs_encode(e)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    if (mxIsChar(v)) {
+        return false;
+    }
+
+    if (mxIsNumeric(v) || mxIsLogical(v)) {
+        return mxIsComplex(v) || mxIsSparse(v) || (mxGetNumberOfDimensions(v) > 2 && !mxIsEmpty(v));
+    }
+
+    return true;                            // objects, maps, function handles, ...: jdataencode's
+}
+
+/** @brief saveyaml: jdataencode (as saveyaml.m calls it), then saveyaml.m's writer */
+void save_yaml(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
+    if (nrhs < 3) {
+        mexErrMsgIdAndTxt("jdai:usage", "jdai('saveyaml', rootname, obj, opt)");
+    }
+
+    if (o.get("Encoding")) {
+        unsupported("these options");
+    }
+
+    char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
+    const std::string root(rn ? rn : "");
+    mxFree(rn);
+    const mxArray* obj = prhs[2];
+
+    if (root.empty() && o.num("ForceRootName", 0) != 0) {
+        unsupported("ForceRootName without a root name");
+    }
+
+    mxArray* enc = nullptr;
+    // jdataencode returns the value as it is unless options ask for encoding or a value needs it
+    const bool optenc = !o.str("Compression", "").empty() || o.num("NestArray", 0) != 0 || o.num("AnnotateArray", 0) != 0 ||
+                        o.num("UseArrayShape", 0) != 0 || o.num("FormatVersion", 2) >= 4 || o.get("ArrayChunks");
+
+    if (o.num("PreEncode", 1) != 0 && (optenc || needs_encode(obj))) {
+        // jdataencode(obj, 'Base64', 1, 'UseArrayZipSize', 0, opt)
+        std::vector<mxArray*> args;
+        args.push_back(const_cast<mxArray*>(obj));
+        args.push_back(mxCreateString("Base64"));
+        args.push_back(mxCreateDoubleScalar(1));
+        args.push_back(mxCreateString("UseArrayZipSize"));
+        args.push_back(mxCreateDoubleScalar(0));
+
+        if (o.s) {
+            args.push_back(const_cast<mxArray*>(o.s));
+        }
+
+        const int err = mexCallMATLAB(1, &enc, static_cast<int>(args.size()), args.data(), "jdataencode");
+
+        for (std::size_t k = 1; k < 5; ++k) {
+            mxDestroyArray(args[k]);
+        }
+
+        if (err != 0 || !enc) {
+            unsupported("values jdataencode refuses");
+        }
+
+        obj = enc;
+    }
+
+    std::string yaml;
+
+    try {
+        YamlSaver ys(o);
+
+        if (o.num("MultiDocument", 0) != 0 && mxIsCell(obj)) {
+            yaml = "---\n";
+
+            for (std::size_t k = 0; k < mxGetNumberOfElements(obj); ++k) {
+                yaml += (k ? "\n---\n" : "") + ys.obj2yaml("", mxGetCell(obj, k), 0);
+            }
+        } else {
+            yaml = ys.obj2yaml(root, obj, 0);
+        }
+    } catch (...) {
+        if (enc) {
+            mxDestroyArray(enc);
+        }
+
+        throw;
+    }
+
+    if (enc) {
+        mxDestroyArray(enc);
+    }
+
+    const std::string filename = o.str("FileName", "");
+
+    if (!filename.empty()) {
+#ifdef _WIN32
+        // fopen(..., 'wt'): text mode, CR LF line ends
+        std::string t;
+        t.reserve(yaml.size() + yaml.size() / 16);
+
+        for (std::size_t k = 0; k < yaml.size(); ++k) {
+            if (yaml[k] == '\n') {
+                t += '\r';
+            }
+
+            t += yaml[k];
+        }
+
+        write_file(filename, t);
+#else
+        write_file(filename, yaml);
+#endif
+    }
+
+    if (nlhs > 0 || filename.empty()) {
+        // no text: 0 x 0, as saveyaml.m's strjoin of no lines gives it
+        plhs[0] = yaml.empty() ? mxCreateCharArray(2, std::vector<mwSize>(2, 0).data()) : text_chars(yaml);
+    }
+}
+
 } // namespace
 
 void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
     if (nrhs < 1 || !mxIsChar(prhs[0])) {
-        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai('loadbj'|'loadubjson'|'loadjson', input, opt), jdai('savebj'|'savejson', rootname, obj, opt), jdai('version'), jdai('threads', n); see help jdai");
+        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai('loadbj'|'loadubjson'|'loadjson'|'loadyaml', input, opt), jdai('savebj'|'savejson'|'saveyaml', rootname, obj, opt), jdai('version'), jdai('threads', n); see help jdai");
     }
 
     char* cmd = mxArrayToString(prhs[0]);
@@ -4422,6 +5413,16 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             Opts so;
             so.s = nrhs > 3 ? prhs[3] : nullptr;
             save_json(nlhs, plhs, nrhs, prhs, so);
+        } else if (op == "loadyaml") {
+            if (nrhs < 2) {
+                mexErrMsgIdAndTxt("jdai:usage", "jdai('loadyaml', input, opt): no input");
+            }
+
+            load_yaml(nlhs, plhs, prhs[1], o);
+        } else if (op == "saveyaml") {
+            Opts so;
+            so.s = nrhs > 3 ? prhs[3] : nullptr;
+            save_yaml(nlhs, plhs, nrhs, prhs, so);
         } else if (op == "savebj") {
             Opts so;
             so.s = nrhs > 3 ? prhs[3] : nullptr;
