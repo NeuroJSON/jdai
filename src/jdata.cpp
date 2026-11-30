@@ -1293,9 +1293,17 @@ struct Encoder {
                (!o.compression.empty() && a.numel() > o.compress_min);
     }
 
-    Value payload(const std::uint8_t* p, std::size_t n, std::size_t es) const {
+    /** @brief Whether the codec codes labels with their neighbours (labelac): it takes the shape,
+     *  and no byte shuffle */
+    bool label_codec() const {
+        return o.compression == "labelac";
+    }
+
+    /** @brief Compressed bytes of n bytes of es-byte elements; nx, ny the two fastest dimensions
+     *  (for labelac; 0: one row) */
+    Value payload(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx = 0, std::uint64_t ny = 1) const {
         codec::Bytes shuffled;
-        std::size_t shuffle = o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle);
+        std::size_t shuffle = label_codec() ? 0 : o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle);
 
         if (shuffle > 1 && n % shuffle == 0) {
             shuffled.resize(n);
@@ -1307,7 +1315,8 @@ struct Encoder {
         co.nthread = o.threads;
 
         try {
-            codec::Bytes z = codec::compress(o.compression.c_str(), p, n, o.level, co);
+            codec::Bytes z = label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
+                                           : codec::compress(o.compression.c_str(), p, n, o.level, co);
 
             if (o.base64) {
                 const codec::Bytes t = codec::base64_encode(z.data(), z.size(), 1);
@@ -1382,7 +1391,21 @@ struct Encoder {
                 return;
             }
 
-            parts[c] = payload(src, tb, es);
+            std::uint64_t nx = 0, ny = 1;
+
+            if (!flat && g->planes == 1 && label_codec()) {
+                // the tile's own two fastest extents (its data are row-major within it, or
+                // column-major for an array kept so)
+                std::vector<std::uint64_t> origin, ext;
+                g->tile(c, origin, ext);
+
+                if (!ext.empty()) {
+                    nx = colmajor ? ext.front() : ext.back();
+                    ny = ext.size() > 1 ? (colmajor ? ext[1] : ext[ext.size() - 2]) : 1;
+                }
+            }
+
+            parts[c] = payload(src, tb, es, nx, ny);
         });
         m.push_back(std::make_pair(std::string("_ArrayChunks_"), uint_row(cs)));
 
@@ -1479,7 +1502,7 @@ struct Encoder {
             return Value::object(std::move(m));
         }
 
-        if (o.shuffle != 0) {
+        if (o.shuffle != 0 && !label_codec()) {
             m.push_back(std::make_pair(std::string("_ArrayShuffle_"), Value(static_cast<int>(o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle)))));
         }
 
@@ -1495,7 +1518,16 @@ struct Encoder {
             return chunked(a, pre, keep, es, zs, std::move(m), cs);
         }
 
-        m.push_back(std::make_pair(std::string("_ArrayZipData_"), payload(pre.bytes(), pre.nbytes(), es)));
+        // (labelac: the array's two fastest dimensions, the last ones, or the first ones when it is
+        // kept column-major; a complex array's planes as rows)
+        std::uint64_t nx = 0, ny = 1;
+
+        if (!a.complex && !a.dims.empty()) {
+            nx = keep ? a.dims.front() : a.dims.back();
+            ny = a.dims.size() > 1 ? (keep ? a.dims[1] : a.dims[a.dims.size() - 2]) : 1;
+        }
+
+        m.push_back(std::make_pair(std::string("_ArrayZipData_"), payload(pre.bytes(), pre.nbytes(), es, nx, ny)));
         return Value::object(std::move(m));
     }
 

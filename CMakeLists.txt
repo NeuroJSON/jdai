@@ -43,6 +43,7 @@ endif()
 set(JDAI_SRC
     src/deflate.cpp
     src/zstd.cpp
+    src/labelac.cpp
     src/lzcodecs.cpp
     src/zmat.cpp
     src/threads.cpp

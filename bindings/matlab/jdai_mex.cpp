@@ -3599,7 +3599,7 @@ public:
             unsupported("these options");
         }
 
-        static const char* methods[] = {"zlib", "gzip", "lzma", "lzip", "lz4", "lz4hc", "zstd"};
+        static const char* methods[] = {"zlib", "gzip", "lzma", "lzip", "lz4", "lz4hc", "zstd", "labelac"};
         bool known = zip_.empty();
 
         for (std::size_t k = 0; k < sizeof(methods) / sizeof(methods[0]) && !known; ++k) {
@@ -3880,8 +3880,11 @@ private:
         }
     }
 
-    std::string zipped(const void* p, std::size_t nbytes) const {
-        const codec::Bytes z = codec::compress(zip_.c_str(), static_cast<const std::uint8_t*>(p), nbytes);
+    /** @brief Compressed, base64: nbytes of es-byte elements (labelac: nx, ny the two fastest
+     *  dimensions; 0: one row) */
+    std::string zipped(const void* p, std::size_t nbytes, std::size_t es = 1, std::uint64_t nx = 0, std::uint64_t ny = 1) const {
+        const codec::Bytes z = zip_ == "labelac" ? codec::labelac_compress(static_cast<const std::uint8_t*>(p), nbytes, es, nx ? nx : nbytes / es, ny)
+                                                 : codec::compress(zip_.c_str(), static_cast<const std::uint8_t*>(p), nbytes);
         const codec::Bytes b = codec::base64_encode(z.data(), z.size(), 1);
         return std::string(b.begin(), b.end());
     }
@@ -3967,7 +3970,7 @@ private:
                 zs[1] = nnz;
                 f.push_back(text_field("_ArrayZipType_", zip_));
                 f.push_back(num_field("_ArrayZipSize_", row_of(zs)));
-                f.push_back(text_field("_ArrayZipData_", zipped(inter.data(), inter.size() * 8)));
+                f.push_back(text_field("_ArrayZipData_", zipped(inter.data(), inter.size() * 8, 8)));
             } else if (nnz == 0) {
                 f.push_back(num_field("_ArrayData_", Num()));
             } else {
@@ -4017,7 +4020,9 @@ private:
 
             f.push_back(text_field("_ArrayZipType_", zip_));
             f.push_back(num_field("_ArrayZipSize_", row_of(zs)));
-            f.push_back(text_field("_ArrayZipData_", zipped(bytes.data(), bytes.size())));
+            // (labelac: a real array's two last dimensions, row-major)
+            const std::uint64_t lnx = cpx ? 0 : d64.back(), lny = cpx || d64.size() < 2 ? 1 : d64[d64.size() - 2];
+            f.push_back(text_field("_ArrayZipData_", zipped(bytes.data(), bytes.size(), es, lnx, lny)));
         } else {
             Num tmp;
             tmp.cls = dcls;
@@ -4460,7 +4465,7 @@ private:
             out += sep_;
             pad(out, level + 1);
             out += "\"_ArrayZipData_\":\"";
-            out += zipped(bytes.data(), bytes.size());
+            out += zipped(bytes.data(), bytes.size(), es, m.cols, m.rows);
             out += '"';
             out += nl_;
         } else {
@@ -5176,8 +5181,23 @@ private:
             std::memcpy(r + k * es, src + idx[k] * mxGetElementSize(x), es);
         }
 
-        // jsonlab's own encoder (zlibencode, ...): the bytes savemsgpack.m writes
-        mxArray* z = call1((zip_ + "encode").c_str(), raw);
+        // jsonlab's own encoder (zlibencode, ...): the bytes savemsgpack.m writes; labelac (whose
+        // jsonlab encoder takes the shape too) through jdai's, the same bytes
+        mxArray* z;
+
+        if (zip_ == "labelac") {
+            const mwSize nd = mxGetNumberOfDimensions(x);
+            const mwSize* dm = mxGetDimensions(x);
+            const codec::Bytes lz = codec::labelac_compress(r, n * es, es, dm[nd - 1], nd > 1 ? dm[nd - 2] : 1);
+            z = mxCreateNumericMatrix(1, static_cast<mwSize>(lz.size()), mxUINT8_CLASS, mxREAL);
+
+            if (!lz.empty()) {
+                std::memcpy(mxGetData(z), lz.data(), lz.size());
+            }
+        } else {
+            z = call1((zip_ + "encode").c_str(), raw);
+        }
+
         mxDestroyArray(raw);
         const std::string method = zip_;
         zip_.clear();                       // (its small arrays are not compressed again)

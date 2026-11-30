@@ -153,7 +153,19 @@ struct CodecOptions {
     std::size_t expected = 0;               ///< decompressed size when known (needed for lz4 speed)
 };
 
-/** @brief Whether a zmat method name is supported: zlib, gzip, base64, lz4, lz4hc, lzma, lzip, xz, zstd */
+/**
+ * @brief labelac (experimental): label arrays (segmentations, parcellations, masks) coded with 3-D
+ * neighbour contexts, adaptive counts and interleaved rANS; lossless and bit-exact. n bytes of
+ * es-byte elements (1, 2, 4 or 8; at most 65536 distinct values), nx the fastest-varying dimension
+ * and ny the next (1 for 1-D/2-D); the stream records them, so labelac_decompress needs nothing
+ * else. About half the size of xz on segmentations. compress("labelac", ...) codes bytes as one row.
+ * The format is in src/labelac.cpp.
+ */
+Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny);
+Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+
+/** @brief Whether a zmat method name is supported: zlib, gzip, base64, lz4, lz4hc, lzma, lzip, xz, zstd,
+ *  labelac (experimental) */
 bool has_method(const char* method);
 
 /**

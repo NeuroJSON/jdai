@@ -108,7 +108,7 @@ int decode_clean(const unsigned char* s, std::size_t n, Bytes& out) {
     throw BadData(st == kPadding ? "base64: padding before the end" : "base64: the encoded length is not a multiple of 4");
 }
 
-const char* const kKnown[] = {"zlib", "gzip", "base64", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd"};
+const char* const kKnown[] = {"zlib", "gzip", "base64", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd", "labelac"};
 
 int pick(int level, int def, int maxlevel) {
     return level > 0 ? std::min(level, maxlevel) : def;
@@ -264,6 +264,10 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
         return xz_compress(p, n, pick(level, 5, 9), o.nthread > 0 ? o.nthread : 1);
     }
 
+    if (m == "labelac") {
+        return labelac_compress(p, n, 1, n, 1);   // (no shape: bytes as one row; JData passes the shape)
+    }
+
     return zstd_compress(p, n, pick(level, 3, 19));
 }
 
@@ -301,6 +305,10 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 
     if (m == "xz") {
         return xz_decompress(p, n);
+    }
+
+    if (m == "labelac") {
+        return labelac_decompress(p, n);
     }
 
     return zstd_decompress(p, n);

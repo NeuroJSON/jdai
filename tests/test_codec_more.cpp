@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <random>
@@ -734,6 +735,112 @@ TEST(lz_family_errors) {
     CHECK(throws([&] {
         codec::xz_decompress(xz.data(), xz.size() / 2);
     }));
+}
+
+Value parse_bj(const std::string& b) {
+    return parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
+}
+
+TEST(labelac_labels) {
+    // a synthetic segmentation: nested spheres in a 40 x 48 x 56 volume (z, y, x; x fastest)
+    const int nz = 40, ny = 48, nx = 56;
+    std::vector<std::uint8_t> v(static_cast<std::size_t>(nz * ny * nx));
+
+    for (int z = 0; z < nz; ++z) {
+        for (int y = 0; y < ny; ++y) {
+            for (int x = 0; x < nx; ++x) {
+                const double r = std::sqrt((z - 20.0) * (z - 20.0) + (y - 24.0) * (y - 24.0) + (x - 28.0) * (x - 28.0));
+                v[static_cast<std::size_t>((z * ny + y) * nx + x)] = static_cast<std::uint8_t>(r < 8 ? 3 : r < 14 ? 2 : r < 19 ? 1 : 0);
+            }
+        }
+    }
+
+    // the stream every implementation writes (jsonlab, pyjdata, zmat): MATLAB's magic(6) > 18
+    // in its memory order
+    {
+        const int m6[36] = {35, 3, 31, 8, 30, 4, 1, 32, 9, 28, 5, 36, 6, 7, 2, 33, 34, 29, 26, 21, 22, 17, 12, 13,
+                            19, 23, 27, 10, 14, 18, 24, 25, 20, 15, 16, 11};
+        std::vector<std::uint8_t> mk(36);
+
+        for (int k = 0; k < 36; ++k) {
+            mk[static_cast<std::size_t>(k)] = m6[k] > 18;
+        }
+
+        const codec::Bytes want = {1, 1, 6, 6, 36, 2, 0, 1, 1, 200, 255, 211, 93, 57, 173, 181, 220};
+        CHECK(codec::labelac_compress(mk.data(), mk.size(), 1, 6, 6) == want);
+    }
+
+    const codec::Bytes z = codec::labelac_compress(v.data(), v.size(), 1, nx, ny);
+    CHECK(codec::labelac_decompress(z.data(), z.size()) == codec::Bytes(v.begin(), v.end()));
+    const std::size_t xz = codec::compress("xz", v.data(), v.size()).size();
+    std::fprintf(stderr, "  labelac: spheres %zu bytes -> %zu (xz %zu)\n", v.size(), z.size(), xz);
+    CHECK(z.size() < xz);
+    CHECK(codec::decompress("labelac", z.data(), z.size()) == codec::Bytes(v.begin(), v.end()));
+
+    // other element sizes, values that are not small (the table maps them), 1-D, one value, empty
+    std::mt19937 rng(7);
+    const std::uint32_t big[] = {7u, 70000u, 4000000000u, 12u};
+
+    for (std::size_t es : {2u, 4u, 8u}) {
+        std::vector<std::uint8_t> w(v.size() * es, 0);
+
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            const std::uint64_t val = big[v[k]] & (es == 2 ? 0xFFFFu : 0xFFFFFFFFu);
+            std::memcpy(&w[k * es], &val, es);
+        }
+
+        const codec::Bytes zw = codec::labelac_compress(w.data(), w.size(), es, nx, ny);
+        CHECK(codec::labelac_decompress(zw.data(), zw.size()) == codec::Bytes(w.begin(), w.end()));
+    }
+
+    std::vector<std::uint8_t> one(1000, 9), noise(5000);
+
+    for (std::size_t k = 0; k < noise.size(); ++k) {
+        noise[k] = static_cast<std::uint8_t>(rng() % 5);
+    }
+
+    for (const std::vector<std::uint8_t>* t : {&one, &noise}) {
+        const codec::Bytes zt = codec::labelac_compress(t->data(), t->size(), 1, 0, 0);
+        CHECK(codec::labelac_decompress(zt.data(), zt.size()) == codec::Bytes(t->begin(), t->end()));
+    }
+
+    CHECK(codec::labelac_decompress(codec::labelac_compress(nullptr, 0, 1, 0, 0).data(), 6).empty());
+    bool refused = false;
+
+    try {
+        codec::labelac_compress(v.data(), 3, 2, 1, 1);                                // not whole elements
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+
+    CHECK(refused);
+    CHECK(throws([&] { codec::labelac_decompress(z.data(), 3); }));                    // a cut header
+
+    // damaged data: decoded to something or refused, never a crash or a read past the end
+    codec::Bytes bad = z;
+    bad[bad.size() / 2] ^= 0x5A;
+
+    try {
+        codec::labelac_decompress(bad.data(), bad.size());
+    } catch (const codec::BadData&) {
+    }
+
+    // through JData: whole arrays and 3-D tiles, row-major and column-major
+    NDArray a = NDArray::make(DType::UInt8, {static_cast<std::uint64_t>(nz), static_cast<std::uint64_t>(ny), static_cast<std::uint64_t>(nx)});
+    std::memcpy(a.buf.data, v.data(), v.size());
+    EncodeOptions eo;
+    eo.compression = "labelac";
+    eo.shuffle = -1;                        // (not applied to labelac)
+    const Value enc = jdata_encode(Value(a), eo);
+    CHECK(jdata_field(enc, "_ArrayShuffle_") == nullptr);
+    CHECK(jdata_field(enc, "_ArrayZipData_")->nd().numel() == z.size());
+    CHECK(jdata_decode(parse_bj(dump_bjdata(enc))) == Value(a));
+    eo.chunks = {16, 16, 16};
+    CHECK(jdata_decode(parse_bj(dump_bjdata(jdata_encode(Value(a), eo)))) == Value(a));
+    eo.chunks.clear();
+    eo.keep_order = true;
+    const NDArray cm = a.to_order(Order::ColMajor);
+    CHECK(jdata_decode(parse_bj(dump_bjdata(jdata_encode(Value(cm), eo)))) == Value(a));
 }
 
 JDAI_TEST_MAIN
