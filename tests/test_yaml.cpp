@@ -52,6 +52,8 @@ TEST(scalars) {
     CHECK(v["n"].str() == "t\tn\nu\xc3\xa9");
     CHECK(v["o"].is_string() && v["o"].str() == "12:30");
     CHECK(v["p"].as_double() == 1000);
+    // a number too large for a double stays text (hex digits with an E in them)
+    CHECK(y("q: 040000001400000003000000474E5500\n")["q"].str() == "040000001400000003000000474E5500");
 }
 
 TEST(comments_and_quotes) {

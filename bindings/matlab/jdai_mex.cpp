@@ -2679,7 +2679,7 @@ public:
     std::string key(const char* f) {
         const std::string n(f);
 
-        if (!unpackhex_ || n.find("x0x") == std::string::npos) {
+        if (!unpackhex_ || n.find("0x") == std::string::npos) {   // (x0x.._ and Octave's _0x.._)
             return n;
         }
 
@@ -3570,7 +3570,7 @@ private:
     std::string key(const char* f) {
         const std::string n(f);
 
-        if (!unpackhex_ || n.find("x0x") == std::string::npos) {
+        if (!unpackhex_ || n.find("0x") == std::string::npos) {   // (x0x.._ and Octave's _0x.._)
             return n;
         }
 
@@ -4694,7 +4694,7 @@ private:
 
     /** @brief decodevarname of a field name, cached */
     std::string decode(const std::string& n) {
-        if (!unpackhex_ || n.find("x0x") == std::string::npos) {
+        if (!unpackhex_ || n.find("0x") == std::string::npos) {   // (x0x.._ and Octave's _0x.._)
             return n;
         }
 

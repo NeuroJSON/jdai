@@ -204,7 +204,8 @@ Value resolve_plain(const std::string& s, const JsonReadOptions& o) {
 
     double d = 0;
 
-    if (parse_float(s, d)) {
+    // (a number too large for a double, as hex digits with an "E" in them can be, stays text)
+    if (parse_float(s, d) && std::isfinite(d)) {
         return Value(d);
     }
 
