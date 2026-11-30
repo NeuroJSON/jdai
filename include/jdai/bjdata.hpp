@@ -109,8 +109,10 @@ void save_bjdata(const std::string& path, const Value& v, const WriteOptions& o 
  *  ext an Extension) and write one */
 Value parse_msgpack(const std::uint8_t* p, std::size_t n, std::size_t& at, const ReadOptions& o = ReadOptions());
 Value parse_msgpack(const std::uint8_t* p, std::size_t n, const ReadOptions& o = ReadOptions());
-/// doubles_as_int: integer-valued doubles (up to 2^53) as integers, as jsonlab's savemsgpack does
-std::string dump_msgpack(const Value& v, bool doubles_as_int = false);
+/// doubles_as_int: integer-valued doubles (up to 2^53) as integers, as jsonlab's savemsgpack does;
+/// packed: N-D arrays as typed N-D arrays (0xc1 [type] [D] [dims] [values], msgpack PR 267), which
+/// parse_msgpack reads, as it reads 0xc1 containers of unknown length
+std::string dump_msgpack(const Value& v, bool doubles_as_int = false, bool packed = false);
 
 /** @brief The bytes of a file */
 std::string read_file(const std::string& path);

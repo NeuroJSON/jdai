@@ -2,7 +2,8 @@ function test_jdai(mode, filter)
 % test_jdai: jdai against jsonlab's own .m implementation, input by input
 %
 %   test_jdai                       % loadbj cases; jsonlab must be on the path
-%   test_jdai('loadjson')           % loadjson cases
+%   test_jdai('loadjson')           % loadjson cases (also 'savebj', 'savejson', 'mmap',
+%                                     'loadmsgpack', 'savemsgpack')
 %   test_jdai(mode, 'full')         % also the large files (> 200 KB; slow in the .m reference)
 %   test_jdai(mode, 'pattern')      % only the cases whose name contains pattern
 %
@@ -44,6 +45,16 @@ end
 
 if strcmp(mode, 'savejson')
     test_save(@savejson, 'savejson', @loadjson, filter);
+    return
+end
+
+if strcmp(mode, 'savemsgpack')
+    test_save(@savemsgpack, 'savemsgpack', @loadmsgpack, filter);
+    return
+end
+
+if strcmp(mode, 'loadmsgpack')
+    test_loadmsgpack(root);
     return
 end
 
@@ -199,6 +210,10 @@ if strcmp(op, 'savejson')
                {'ParseLogical', 1}, {'EmptyArrayAsNull', 1}, {'ArrayIndent', 0}, {'ForceRootName', 1}, ...
                {'NaN', 'null', 'Inf', '1e999'}, {'Compression', 'zstd', 'Compact', 1, 'SingletArray', 1}};
 end
+if strcmp(op, 'savemsgpack')
+    optsets = {{}, {'Compression', ''}, {'Compression', 'zlib', 'CompressArraySize', 0}, {'PackedArray', 1}, ...
+               {'PackedArray', 1, 'Compression', ''}, {'KeepType', 1}, {'ForceRootName', 1}, {'UnpackHex', 0}};
+end
 roots = {'', 'obj'};
 nok = 0; nfail = 0; nskip = 0; nbytes = 0; ntot = 0; nknown = 0;
 for k = 1:numel(vals)
@@ -229,6 +244,18 @@ for k = 1:numel(vals)
             end
             ntot = ntot + 1;
             nbytes = nbytes + isequal(char(ref), char(got));
+            if strcmp(op, 'savemsgpack')
+                % bytes: the same bytes (jsonlab's own compressor does the compressing), or a failure
+                if isequal(char(ref), char(got))
+                    nok = nok + 1;
+                else
+                    nfail = nfail + 1;
+                    r = double(ref); g = double(got);
+                    at = find([r(1:min(end, numel(g))) ~= g(1:min(end, numel(r))), true], 1);
+                    fprintf('FAIL %s: bytes differ at %d (lengths %d, %d)\n', name, at, numel(r), numel(g));
+                end
+                continue
+            end
             if strcmp(op, 'savejson')
                 % text: the same characters, or it is a failure
                 if isequal(char(ref), char(got))
@@ -292,6 +319,40 @@ fprintf('jdai %s vs %s.m: %d read back the same (%d of %d byte for byte), %d dif
 if nfail
     error('test_jdai: %d outputs differ', nfail);
 end
+end
+
+function test_loadmsgpack(root)
+% MessagePack inputs: msgpack's own packings (python-msgpack), savemsgpack.m's output of the sample
+% values in both layouts, and hand-made bytes (lists for loadbj's join rule, 0xc1 typed arrays and
+% containers of unknown length, errors)
+cases = {};
+files = dir(fullfile(root, 'tests', 'reference', 'python-msgpack', 'msgpack', '*.msgpack'));
+for k = 1:numel(files)
+    cases{end + 1} = {files(k).name, fullfile(files(k).folder, files(k).name), {}, []};
+end
+vals = sample_values();
+optsets = {{}, {'PackedArray', 1}, {'Compression', ''}, {'KeepType', 1}};
+for k = 1:numel(vals)
+    for o = 1:numel(optsets)
+        try
+            b = savemsgpack('', vals{k}{2}, optsets{o}{:}, 'Backend', 'm');
+        catch
+            continue
+        end
+        cases{end + 1} = {sprintf('%s %s', vals{k}{1}, opt_text(optsets{o})), uint8(b), {}, vals(k)};
+    end
+end
+hex = {'93010203', '9291019102', '9292010292030492', '92920102920304', '929292010292030492920506920708', '9201cd03e8', ...
+       '9201a161', '9105', '90', '80', '82a16101a16102', '83a3612062010102a003', 'c4030102fa', 'd40541', '01a161', ...
+       '92c3c2', '92c0c0', '9290 90', 'c1d102000000020000000200010002fed40004', 'c1cc01000000030102fa', ...
+       'c1cc03000000020000000100000003010203040506', 'c1cf000000010000000000', 'c1c301a161c1c2', 'c1c3c1c2', ...
+       'c101a16101a162c1c30102c1c2c100', '92c1cc01000000020102c1cc01000000020304', 'c19201', '92c1c2', 'a568', 'c7', ...
+       '92ca3fc00000cb3ff8000000000000', '9292cb3ff0000000000000cb400000000000000092cb4008000000000000cb4010000000000000'};
+for k = 1:numel(hex)
+    cases{end + 1} = {['hex ' hex{k}], uint8(sscanf(hex{k}, '%2x')'), {}, []};
+end
+cases{end + 1} = {'SimplifyCell 0', uint8(sscanf('92920102920304', '%2x')'), {'SimplifyCell', 0}, []};
+run_cases(cases, @loadmsgpack, 'loadmsgpack');
 end
 
 function test_loadjson(root, jl)

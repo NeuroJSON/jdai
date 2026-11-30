@@ -14,6 +14,8 @@
  *   text               = jdai_mex('savejson',   rootname, obj, opt)
  *   [data, needdecode] = jdai_mex('loadyaml',   input, opt)   % YAML file name or text (experimental)
  *   text               = jdai_mex('saveyaml',   rootname, obj, opt)
+ *   [data, needdecode] = jdai_mex('loadmsgpack', input, opt)  % MessagePack file name or bytes
+ *   bytes              = jdai_mex('savemsgpack', rootname, obj, opt)
  *   ver                = jdai_mex('version')
  *   n                  = jdai_mex('threads' [, n])
  *
@@ -320,6 +322,12 @@ public:
         yaml_ = true;
     }
 
+    /** @brief Convert as loadmsgpack.m builds its values: loadbj's, with bin a uint8 row, an
+     *  extension struct('type', int8, 'data', uint8 row), {} struct() */
+    void msgpack_mode() {
+        msgpack_ = true;
+    }
+
     mxArray* convert(const Value& v, bool& numeric_origin) {
         numeric_origin = false;
 
@@ -348,10 +356,40 @@ public:
                 return v.is_string() ? text(v.str()) : byte_chars(v.str().data(), v.str().size(), false);
 
             case Value::ND:
+                if (msgpack_ && v.nd().dtype == DType::Byte) {
+                    numeric_origin = true;  // a bin: a uint8 row
+                    const std::size_t n = static_cast<std::size_t>(v.nd().numel());
+                    mxArray* r = mxCreateNumericMatrix(1, static_cast<mwSize>(n), mxUINT8_CLASS, mxREAL);
+
+                    if (n) {
+                        std::memcpy(mxGetData(r), v.nd().bytes(), n);
+                    }
+
+                    return r;
+                }
+
                 numeric_origin = v.nd().dtype != DType::Bool && v.nd().dtype != DType::Char && v.nd().dtype != DType::Byte;
                 return array_of(v.nd());
 
             case Value::Ext:
+                if (msgpack_) {
+                    // struct('type', int8, 'data', uint8 row)
+                    const Extension& e = v.ext();
+                    const char* names[] = {"type", "data"};
+                    mxArray* s = mxCreateStructMatrix(1, 1, 2, names);
+                    mxArray* t = mxCreateNumericMatrix(1, 1, mxINT8_CLASS, mxREAL);
+                    *static_cast<std::int8_t*>(mxGetData(t)) = static_cast<std::int8_t>(static_cast<std::int64_t>(e.type));
+                    mxArray* d = mxCreateNumericMatrix(1, static_cast<mwSize>(e.bytes.size()), mxUINT8_CLASS, mxREAL);
+
+                    if (!e.bytes.empty()) {
+                        std::memcpy(mxGetData(d), e.bytes.data(), e.bytes.size());
+                    }
+
+                    mxSetFieldByNumber(s, 0, 0, t);
+                    mxSetFieldByNumber(s, 0, 1, d);
+                    return s;
+                }
+
                 return extension(v.ext(), numeric_origin);
 
             case Value::Array:
@@ -374,7 +412,7 @@ public:
 
 private:
     const Opts& opt_;
-    bool json_ = false, yaml_ = false, utf8_ = false, simplifycellarray_ = false;
+    bool json_ = false, yaml_ = false, msgpack_ = false, utf8_ = false, simplifycellarray_ = false;
     int fastarray_ = 1, depth_ = 0;
     bool simplifycell_ = true;
 
@@ -1602,8 +1640,8 @@ private:
         }
 
         if (m.empty()) {
-            if (yaml_) {
-                return mxCreateStructMatrix(1, 1, 0, nullptr);   // loadyaml: struct()
+            if (yaml_ || msgpack_) {
+                return mxCreateStructMatrix(1, 1, 0, nullptr);   // loadyaml, loadmsgpack: struct()
             }
 
             return mxCreateDoubleMatrix(0, 0, mxREAL);   // {} leaves loadbj's object as []
@@ -4621,6 +4659,939 @@ void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
     }
 }
 
+// ----------------------------------------------------------------------
+// savemsgpack: mxArrays to MessagePack, as savemsgpack.m writes them (savebj's layout: one type
+// per array, rows of matrices, zlib for large arrays, PackedArray: 0xc1 typed N-D arrays)
+// ----------------------------------------------------------------------
+
+class MsgpackSaver {
+public:
+    explicit MsgpackSaver(const Opts& o) : o_(o) {
+        packed_ = o.num("PackedArray", 0) == 1;
+        keeptype_ = o.num("KeepType", 0) == 1;
+        unpackhex_ = o.num("UnpackHex", 1) != 0;
+        preencode_ = o.num("PreEncode", 1) == 1;
+        zip_ = o.str("Compression", "zlib");
+        zipsize_ = o.num("CompressArraySize", 300);
+
+        // what savemsgpack.m gives to jdataencode for the whole value first: left to it
+        if (o.num("UseArrayShape", 0) != 0 || o.num("ArrayToStruct", 0) != 0 || o.num("AnnotateArray", 0) != 0 ||
+                o.num("NestArray", 0) != 0 || o.get("ArrayChunks") || o.num("FormatVersion", 4) < 4 ||
+                zip_.compare(0, 6, "blosc2") == 0) {
+            unsupported("these options");
+        }
+    }
+
+    ~MsgpackSaver() {
+        if (jdopt_) {
+            mxDestroyArray(jdopt_);
+        }
+    }
+
+    std::string out;
+
+    void value(const mxArray* x) {
+        const std::size_t n = mxGetNumberOfElements(x);
+
+        if (n == 0 && !mxIsStruct(x) && !mxIsClass(x, "containers.Map")) {
+            byte(mxIsChar(x) ? 0xA0 : mxIsCell(x) ? 0x90 : 0xC0);   // '', {} (an empty array), [] (nil)
+        } else if (mxIsChar(x)) {
+            chars(x);
+        } else if (mxIsNumeric(x) || mxIsLogical(x)) {
+            const bool real = !mxIsComplex(x), sp = mxIsSparse(x);
+
+            if (n == 1 && real && !sp) {
+                scalar(x);
+            } else if (!real || sp ||
+                       (mxGetNumberOfDimensions(x) > 2 && !packed_ && (zip_.empty() || static_cast<double>(n) <= zipsize_))) {
+                encoded(x);
+            } else {
+                numeric(x);
+            }
+        } else if (mxIsStruct(x)) {
+            structure(x);
+        } else if (mxIsCell(x)) {
+            cells(x);
+        } else if (mxIsClass(x, "containers.Map")) {
+            map(x);
+        } else if (mxIsClass(x, "string")) {
+            mxArray* c = call1("char", x);
+            value(c);
+            mxDestroyArray(c);
+        } else {
+            encoded(x);
+        }
+    }
+
+    void str(const std::string& s) {
+        const std::size_t n = s.size();
+
+        if (n < 32) {
+            byte(0xA0 + n);
+        } else if (n < 256) {
+            byte(0xD9);
+            byte(n);
+        } else {
+            header(n, 0, 0xDA, -1);
+        }
+
+        out += s;
+    }
+
+private:
+    const Opts& o_;
+    bool packed_ = false, keeptype_ = false, unpackhex_ = true, preencode_ = true;
+    std::string zip_;
+    double zipsize_ = 300;
+    mxArray* jdopt_ = nullptr;
+    std::map<std::string, std::string> names_;
+
+    void byte(std::size_t b) {
+        out.push_back(static_cast<char>(b & 0xFF));
+    }
+
+    void be(std::uint64_t v, int nb) {
+        for (int k = nb - 1; k >= 0; --k) {
+            byte(static_cast<std::size_t>((v >> (8 * k)) & 0xFF));
+        }
+    }
+
+    /** @brief mp_header: n up to maxfix in the fix byte, else the 16- or 32-bit form */
+    void header(std::size_t n, unsigned fix, unsigned base16, long maxfix) {
+        if (static_cast<long>(n) <= maxfix) {
+            byte(fix + n);
+        } else if (n < 65536) {
+            byte(base16);
+            be(n, 2);
+        } else {
+            byte(base16 + 1);
+            be(n, 4);
+        }
+    }
+
+    static mxArray* call1(const char* fn, const mxArray* x) {
+        mxArray* in = const_cast<mxArray*>(x);
+        mxArray* r = nullptr;
+
+        if (mexCallMATLAB(1, &r, 1, &in, fn) != 0 || !r) {
+            unsupported(std::string("values ") + fn + " refuses");
+        }
+
+        return r;
+    }
+
+    std::string text(const mxArray* x) {
+        return utf8_of(mxGetChars(x), mxGetNumberOfElements(x));
+    }
+
+    /** @brief A field name as written (decodevarname when it holds an encoded character) */
+    std::string name(const char* f) {
+        const std::string n(f);
+
+        if (!unpackhex_ || n.find("0x") == std::string::npos) {
+            return n;
+        }
+
+        std::map<std::string, std::string>::const_iterator hit = names_.find(n);
+
+        if (hit != names_.end()) {
+            return hit->second;
+        }
+
+        mxArray* in = mxCreateString(f);
+        mxArray* r = call1("decodevarname", in);
+        const std::string d = text(r);
+        mxDestroyArray(in);
+        mxDestroyArray(r);
+        names_[n] = d;
+        return d;
+    }
+
+    // ---- numbers ----
+
+    /** @brief Element k of a real numeric or logical array as a double */
+    static double get(const mxArray* x, std::size_t k) {
+        const void* d = mxGetData(x);
+
+        switch (mxGetClassID(x)) {
+            case mxDOUBLE_CLASS: return static_cast<const double*>(d)[k];
+            case mxSINGLE_CLASS: return static_cast<const float*>(d)[k];
+            case mxINT8_CLASS: return static_cast<const std::int8_t*>(d)[k];
+            case mxUINT8_CLASS: return static_cast<const std::uint8_t*>(d)[k];
+            case mxINT16_CLASS: return static_cast<const std::int16_t*>(d)[k];
+            case mxUINT16_CLASS: return static_cast<const std::uint16_t*>(d)[k];
+            case mxINT32_CLASS: return static_cast<const std::int32_t*>(d)[k];
+            case mxUINT32_CLASS: return static_cast<const std::uint32_t*>(d)[k];
+            case mxINT64_CLASS: return static_cast<double>(static_cast<const std::int64_t*>(d)[k]);
+            case mxUINT64_CLASS: return static_cast<double>(static_cast<const std::uint64_t*>(d)[k]);
+            case mxLOGICAL_CLASS: return static_cast<const mxLogical*>(d)[k] ? 1 : 0;
+            default: unsupported("values of this class");
+        }
+    }
+
+    /** @brief The bits of element k cast to type t (MATLAB's cast: integers round and saturate) */
+    static std::uint64_t bits(const mxArray* x, std::size_t k, DType t) {
+        const mxClassID c = mxGetClassID(x);
+
+        // a 64-bit integer kept as it is (no double in between)
+        if ((c == mxINT64_CLASS && t == DType::Int64) || (c == mxUINT64_CLASS && t == DType::UInt64)) {
+            std::uint64_t u;
+            std::memcpy(&u, static_cast<const std::uint64_t*>(mxGetData(x)) + k, 8);
+            return u;
+        }
+
+        const double d = get(x, k);
+
+        switch (t) {
+            case DType::Double: {
+                std::uint64_t u;
+                std::memcpy(&u, &d, 8);
+                return u;
+            }
+
+            case DType::Single: {
+                const float f = static_cast<float>(d);
+                std::uint32_t u;
+                std::memcpy(&u, &f, 4);
+                return u;
+            }
+
+            case DType::Int8: case DType::Int16: case DType::Int32: case DType::Int64: {
+                const int nb = static_cast<int>(dtype_size(t)) * 8;
+                const double lo = -std::ldexp(1.0, nb - 1), hi = std::ldexp(1.0, nb - 1) - 1;
+                const double r = std::isnan(d) ? 0 : std::max(lo, std::min(hi, std::round(d)));
+                const std::int64_t i = r >= 9223372036854775807.0 ? INT64_MAX : static_cast<std::int64_t>(r);
+                return static_cast<std::uint64_t>(i) & (nb == 64 ? ~std::uint64_t(0) : ((std::uint64_t(1) << nb) - 1));
+            }
+
+            default: {
+                const int nb = static_cast<int>(dtype_size(t)) * 8;
+                const double hi = std::ldexp(1.0, nb) - 1;
+                const double r = std::isnan(d) ? 0 : std::max(0.0, std::min(hi, std::round(d)));
+                return r >= 18446744073709551615.0 ? UINT64_MAX : static_cast<std::uint64_t>(r);
+            }
+        }
+    }
+
+    static unsigned marker(DType t) {
+        switch (t) {
+            case DType::Single: return 0xCA;
+            case DType::Double: return 0xCB;
+            case DType::UInt8: return 0xCC;
+            case DType::UInt16: return 0xCD;
+            case DType::UInt32: return 0xCE;
+            case DType::UInt64: return 0xCF;
+            case DType::Int8: return 0xD0;
+            case DType::Int16: return 0xD1;
+            case DType::Int32: return 0xD2;
+            default: return 0xD3;
+        }
+    }
+
+    static DType class_type(const mxArray* x) {
+        switch (mxGetClassID(x)) {
+            case mxSINGLE_CLASS: return DType::Single;
+            case mxINT8_CLASS: return DType::Int8;
+            case mxUINT8_CLASS: case mxLOGICAL_CLASS: return DType::UInt8;
+            case mxINT16_CLASS: return DType::Int16;
+            case mxUINT16_CLASS: return DType::UInt16;
+            case mxINT32_CLASS: return DType::Int32;
+            case mxUINT32_CLASS: return DType::UInt32;
+            case mxINT64_CLASS: return DType::Int64;
+            case mxUINT64_CLASS: return DType::UInt64;
+            default: return DType::Double;
+        }
+    }
+
+    /** @brief mp_type: the one type of an array's numbers (savebj's choice) */
+    DType type_of(const mxArray* x) const {
+        const std::size_t n = mxGetNumberOfElements(x);
+        const mxClassID c = mxGetClassID(x);
+
+        if (c == mxLOGICAL_CLASS) {
+            return DType::UInt8;
+        }
+
+        const bool isint = c != mxDOUBLE_CLASS && c != mxSINGLE_CLASS;
+
+        if (isint && keeptype_) {
+            return class_type(x);
+        }
+
+        double mn = 0, mx = 0;
+        bool whole = true;
+
+        for (std::size_t k = 0; k < n; ++k) {
+            const double d = get(x, k);
+            whole = whole && std::isfinite(d) && d == std::trunc(d);
+            mn = k == 0 || d < mn ? d : mn;
+            mx = k == 0 || d > mx ? d : mx;
+        }
+
+        if (!isint && (keeptype_ || !whole)) {
+            return c == mxSINGLE_CLASS ? DType::Single : DType::Double;
+        }
+
+        if (mn >= 0) {
+            if (mx <= 255) return DType::UInt8;
+            if (mx <= 65535) return DType::UInt16;
+            if (mx <= 4294967295.0) return DType::UInt32;
+            if (mx <= 18446744073709551615.0) return DType::UInt64;
+        } else {
+            if (mn >= -128 && mx <= 127) return DType::Int8;
+            if (mn >= -32768 && mx <= 32767) return DType::Int16;
+            if (mn >= -2147483648.0 && mx <= 2147483647.0) return DType::Int32;
+            if (mn >= -9223372036854775808.0 && mx <= 9223372036854775807.0) return DType::Int64;
+        }
+
+        return c == mxSINGLE_CLASS ? DType::Single : DType::Double;   // beyond 64 bits: a float
+    }
+
+    /** @brief mp_scalar */
+    void scalar(const mxArray* x) {
+        if (mxIsLogical(x)) {
+            byte(*mxGetLogicals(x) ? 0xC3 : 0xC2);
+            return;
+        }
+
+        const double d = get(x, 0);
+
+        if (std::isfinite(d) && d == std::trunc(d) && !keeptype_ && std::fabs(d) < 9007199254740992.0) {
+            if (d >= 0 && d < 128) {
+                byte(static_cast<std::size_t>(d));   // a positive fixint
+                return;
+            }
+
+            if (d < 0 && d >= -32) {
+                byte(static_cast<std::size_t>(256 + d));   // a negative fixint
+                return;
+            }
+
+            if (d >= 0 && d < 256) {
+                byte(0xCC);
+                byte(static_cast<std::size_t>(d));
+                return;
+            }
+
+            if (d >= 0 && d < 65536) {
+                byte(0xCD);
+                be(static_cast<std::uint64_t>(d), 2);
+                return;
+            }
+
+            if (d >= 0 && d < 4294967296.0) {
+                byte(0xCE);
+                be(static_cast<std::uint64_t>(d), 4);
+                return;
+            }
+
+            if (d < 0 && d >= -128) {
+                byte(0xD0);
+                byte(static_cast<std::size_t>(256 + d));
+                return;
+            }
+        }
+
+        const DType t = type_of(x);
+        byte(marker(t));
+        be(bits(x, 0, t), static_cast<int>(dtype_size(t)));
+    }
+
+    /** @brief The row-major order of a MATLAB (column-major) array: element k's linear index */
+    static std::vector<std::size_t> row_major(const mxArray* x) {
+        const mwSize nd = mxGetNumberOfDimensions(x);
+        const mwSize* dm = mxGetDimensions(x);
+        const std::size_t n = mxGetNumberOfElements(x);
+        std::vector<std::size_t> idx(n);
+        std::vector<std::size_t> sub(nd, 0), stride(nd, 1);
+
+        for (mwSize k = 1; k < nd; ++k) {
+            stride[k] = stride[k - 1] * dm[k - 1];
+        }
+
+        for (std::size_t k = 0; k < n; ++k) {
+            std::size_t c = 0;
+
+            for (mwSize q = 0; q < nd; ++q) {
+                c += sub[q] * stride[q];
+            }
+
+            idx[k] = c;
+
+            for (mwSize q = nd; q-- > 0;) {
+                if (++sub[q] < dm[q]) {
+                    break;
+                }
+
+                sub[q] = 0;
+            }
+        }
+
+        return idx;
+    }
+
+    /** @brief mp_numbers: the elements at idx written with type t (fixints for uint8 below 128) */
+    void numbers(const mxArray* x, const std::vector<std::size_t>& idx, DType t, std::size_t from, std::size_t count, bool fix) {
+        const unsigned mk = marker(t);
+        const int nb = static_cast<int>(dtype_size(t));
+
+        for (std::size_t k = from; k < from + count; ++k) {
+            const std::uint64_t u = bits(x, idx[k], t);
+
+            if (fix) {
+                byte(static_cast<std::size_t>(u));
+            } else {
+                byte(mk);
+                be(u, nb);
+            }
+        }
+    }
+
+    /** @brief Whether all elements cast to uint8 are below 128 (written as fixints) */
+    static bool fixints(const mxArray* x, DType t) {
+        if (t != DType::UInt8) {
+            return false;
+        }
+
+        const std::size_t n = mxGetNumberOfElements(x);
+
+        for (std::size_t k = 0; k < n; ++k) {
+            if (bits(x, k, t) >= 128) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @brief mp_numeric: an array of numbers */
+    void numeric(const mxArray* x0) {
+        mxArray* full = nullptr;
+        const mxArray* x = x0;
+
+        if (mxIsSparse(x0)) {
+            full = call1("full", x0);
+            x = full;
+        }
+
+        const std::size_t n = mxGetNumberOfElements(x);
+        const mwSize nd = mxGetNumberOfDimensions(x);
+        const mwSize* dm = mxGetDimensions(x);
+        const bool row = nd == 2 && dm[0] == 1;
+
+        if (mxIsUint8(x) && row && !packed_) {
+            // a uint8 row: a bin
+            if (n < 256) {
+                byte(0xC4);
+                byte(n);
+            } else {
+                header(n, 0, 0xC5, -1);
+            }
+
+            out.append(static_cast<const char*>(mxGetData(x)), n);
+        } else if (!zip_.empty() && static_cast<double>(n) > zipsize_) {
+            zipped(x);
+        } else {
+            DType t = type_of(x);
+
+            if (packed_) {
+                if (nd > 2) {
+                    t = class_type(x);   // an N-D array keeps its class (as savebj's _ArrayType_)
+                }
+
+                std::vector<std::uint64_t> dims;
+
+                if (row) {
+                    dims.push_back(dm[1]);
+                } else {
+                    for (mwSize k = 0; k < nd; ++k) {
+                        dims.push_back(dm[k]);
+                    }
+                }
+
+                typed(x, row_major(x), dims, t);
+            } else {
+                const std::vector<std::size_t> idx = row_major(x);
+                const bool fix = fixints(x, t);
+
+                if (row) {
+                    header(n, 0x90, 0xDC, 15);
+                    numbers(x, idx, t, 0, n, fix);
+                } else {
+                    std::vector<std::size_t> dims(dm, dm + nd);
+                    std::size_t at = 0;
+                    nest(x, idx, t, fix, dims, 0, at);
+                }
+            }
+        }
+
+        if (full) {
+            mxDestroyArray(full);
+        }
+    }
+
+    /** @brief mp_nest: row-major numbers as nested arrays */
+    void nest(const mxArray* x, const std::vector<std::size_t>& idx, DType t, bool fix, const std::vector<std::size_t>& dims,
+              std::size_t level, std::size_t& at) {
+        header(dims[level], 0x90, 0xDC, 15);
+
+        if (level + 1 == dims.size()) {
+            numbers(x, idx, t, at, dims[level], fix);
+            at += dims[level];
+            return;
+        }
+
+        for (std::size_t k = 0; k < dims[level]; ++k) {
+            nest(x, idx, t, fix, dims, level + 1, at);
+        }
+    }
+
+    /** @brief mp_packed: 0xc1, the type, D, the dimensions (big-endian uint32), the values */
+    void typed(const mxArray* x, const std::vector<std::size_t>& idx, const std::vector<std::uint64_t>& dims, DType t) {
+        byte(0xC1);
+        byte(marker(t));
+        byte(dims.size());
+
+        for (std::size_t k = 0; k < dims.size(); ++k) {
+            be(dims[k], 4);
+        }
+
+        const int nb = static_cast<int>(dtype_size(t));
+
+        for (std::size_t k = 0; k < idx.size(); ++k) {
+            be(bits(x, idx[k], t), nb);
+        }
+    }
+
+    /** @brief mp_zipped: a compressed array as savebj writes it, the compressed bytes a bin */
+    void zipped(const mxArray* x) {
+        const std::size_t n = mxGetNumberOfElements(x);
+        const std::vector<std::size_t> idx = row_major(x);
+        const std::size_t es = mxIsLogical(x) ? 1 : mxGetElementSize(x);
+        mxArray* raw = mxCreateNumericMatrix(1, static_cast<mwSize>(n * es), mxUINT8_CLASS, mxREAL);
+        std::uint8_t* r = static_cast<std::uint8_t*>(mxGetData(raw));
+        const std::uint8_t* src = static_cast<const std::uint8_t*>(mxGetData(x));
+
+        for (std::size_t k = 0; k < n; ++k) {
+            std::memcpy(r + k * es, src + idx[k] * mxGetElementSize(x), es);
+        }
+
+        // jsonlab's own encoder (zlibencode, ...): the bytes savemsgpack.m writes
+        mxArray* z = call1((zip_ + "encode").c_str(), raw);
+        mxDestroyArray(raw);
+        const std::string method = zip_;
+        zip_.clear();                       // (its small arrays are not compressed again)
+
+        byte(0x85);
+        str("_ArrayType_");
+        str(mxIsLogical(x) ? "logical" : mxGetClassName(x));
+        str("_ArraySize_");
+        row_of(std::vector<double>(mxGetDimensions(x), mxGetDimensions(x) + mxGetNumberOfDimensions(x)));
+        str("_ArrayZipSize_");
+        row_of(std::vector<double>{1, static_cast<double>(n)});
+        str("_ArrayZipType_");
+        str(method);
+        str("_ArrayZipData_");
+        const std::size_t zn = mxGetNumberOfElements(z);
+
+        if (zn < 256) {
+            byte(0xC4);
+            byte(zn);
+        } else {
+            header(zn, 0, 0xC5, -1);
+        }
+
+        if (mxIsUint8(z) || mxIsInt8(z)) {
+            out.append(static_cast<const char*>(mxGetData(z)), zn);
+        } else {
+            for (std::size_t k = 0; k < zn; ++k) {
+                byte(static_cast<std::size_t>(get(z, k)));
+            }
+        }
+
+        mxDestroyArray(z);
+        zip_ = method;
+    }
+
+    /** @brief A row of doubles, as mp_numeric writes it (a vector of sizes) */
+    void row_of(const std::vector<double>& v) {
+        mxArray* a = mxCreateDoubleMatrix(1, static_cast<mwSize>(v.size()), mxREAL);
+        std::copy(v.begin(), v.end(), mxGetPr(a));
+        value(a);
+        mxDestroyArray(a);
+    }
+
+    // ---- other values ----
+
+    /** @brief mp_encoded: jdataencode of a value MessagePack has no form for */
+    void encoded(const mxArray* x) {
+        if (!preencode_) {
+            unsupported("PreEncode 0 with values that need encoding");
+        }
+
+        if (!jdopt_) {
+            // the options with the compression in effect (zlib by default): jdataencode compresses
+            // the data of what it encodes (complex, sparse), as savebj does
+            jdopt_ = o_.s ? mxDuplicateArray(o_.s) : mxCreateStructMatrix(1, 1, 0, nullptr);
+
+            for (int k = mxGetNumberOfFields(jdopt_); k-- > 0;) {
+                std::string f = mxGetFieldNameByNumber(jdopt_, k);
+                std::transform(f.begin(), f.end(), f.begin(), ::tolower);
+
+                if (f == "compression" || f == "compressarraysize") {
+                    mxRemoveField(jdopt_, k);
+                }
+            }
+
+            mxSetFieldByNumber(jdopt_, 0, mxAddField(jdopt_, "Compression"), mxCreateString(zip_.c_str()));
+            mxSetFieldByNumber(jdopt_, 0, mxAddField(jdopt_, "CompressArraySize"), mxCreateDoubleScalar(zipsize_));
+        }
+
+        std::vector<mxArray*> args;
+        args.push_back(const_cast<mxArray*>(x));
+        args.push_back(mxCreateString("Base64"));
+        args.push_back(mxCreateDoubleScalar(0));
+        args.push_back(mxCreateString("UseArrayZipSize"));
+        args.push_back(mxCreateDoubleScalar(0));
+        args.push_back(jdopt_);
+        mxArray* y = nullptr;
+        const int err = mexCallMATLAB(1, &y, static_cast<int>(args.size()), args.data(), "jdataencode");
+
+        for (std::size_t k = 1; k < 5; ++k) {
+            mxDestroyArray(args[k]);
+        }
+
+        if (err != 0 || !y) {
+            unsupported("values jdataencode refuses");
+        }
+
+        const bool same = mxGetClassID(y) == mxGetClassID(x) && mxGetNumberOfDimensions(y) == mxGetNumberOfDimensions(x) &&
+                          std::equal(mxGetDimensions(x), mxGetDimensions(x) + mxGetNumberOfDimensions(x), mxGetDimensions(y)) &&
+                          !mxIsStruct(y);
+
+        if (same) {
+            mxDestroyArray(y);
+
+            if ((mxIsNumeric(x) || mxIsLogical(x)) && !mxIsComplex(x)) {
+                numeric(x);
+                return;
+            }
+
+            unsupported("values of this class");
+        }
+
+        const bool pre = preencode_;
+        preencode_ = false;                 // (what it gives needs no more encoding)
+        value(y);
+        preencode_ = pre;
+        mxDestroyArray(y);
+    }
+
+    /** @brief mp_char: a char row a string, a char matrix an array of its rows */
+    void chars(const mxArray* x) {
+        const mwSize nd = mxGetNumberOfDimensions(x);
+        const mwSize rows = mxGetDimensions(x)[0];
+
+        if (rows <= 1 && nd == 2) {
+            str(text(x));
+            return;
+        }
+
+        const std::size_t n = mxGetNumberOfElements(x), cols = n / rows;
+        const mxChar* c = mxGetChars(x);
+        header(rows, 0x90, 0xDC, 15);
+
+        for (mwSize r = 0; r < rows; ++r) {
+            str(utf8_of(c + r, cols, rows));
+        }
+    }
+
+    /** @brief mp_struct */
+    void structure(const mxArray* x) {
+        const std::size_t n = mxGetNumberOfElements(x);
+
+        if (n == 1) {
+            one_struct(x, 0);
+            return;
+        }
+
+        if (n == 0) {
+            byte(0x90);                     // an empty struct array: an empty array
+            return;
+        }
+
+        const mwSize d1 = mxGetDimensions(x)[0], d2 = n / d1;
+        header(d2, 0x90, 0xDC, 15);
+
+        for (mwSize j = 0; j < d2; ++j) {
+            if (d1 > 1) {
+                header(d1, 0x90, 0xDC, 15);
+            }
+
+            for (mwSize i = 0; i < d1; ++i) {
+                one_struct(x, i + j * d1);
+            }
+        }
+    }
+
+    void one_struct(const mxArray* x, std::size_t e) {
+        const int nf = mxGetNumberOfFields(x);
+        std::vector<std::string> raw(static_cast<std::size_t>(nf));
+
+        for (int k = 0; k < nf; ++k) {
+            raw[static_cast<std::size_t>(k)] = mxGetFieldNameByNumber(x, k);
+        }
+
+        const bool annotation = std::find(raw.begin(), raw.end(), "_ArrayType_") != raw.end() ||
+                                std::find(raw.begin(), raw.end(), "x0x5F_ArrayType_") != raw.end();
+
+        if (packed_ && nf == 3 && annotated(x, e, raw)) {
+            return;
+        }
+
+        const std::string zip = zip_;
+
+        if (annotation) {
+            zip_.clear();                   // a JData annotation: its arrays as they are
+        }
+
+        header(static_cast<std::size_t>(nf), 0x80, 0xDE, 15);
+
+        for (int k = 0; k < nf; ++k) {
+            str(name(raw[static_cast<std::size_t>(k)].c_str()));
+            const mxArray* v = mxGetFieldByNumber(x, static_cast<mwIndex>(e), k);
+
+            if (v) {
+                value(v);
+            } else {
+                byte(0xC0);
+            }
+        }
+
+        zip_ = zip;
+    }
+
+    /** @brief mp_annotated: a plain N-D array annotation as a typed N-D array */
+    bool annotated(const mxArray* x, std::size_t e, const std::vector<std::string>& raw) {
+        const mxArray *tp = nullptr, *sz = nullptr, *data = nullptr;
+
+        for (std::size_t k = 0; k < raw.size(); ++k) {
+            const std::string d = name(raw[k].c_str());
+            const mxArray* v = mxGetFieldByNumber(x, static_cast<mwIndex>(e), static_cast<int>(k));
+            if (d == "_ArrayType_") {
+                tp = v;
+            } else if (d == "_ArraySize_") {
+                sz = v;
+            } else if (d == "_ArrayData_") {
+                data = v;
+            }
+        }
+
+        if (!tp || !sz || !data || !mxIsChar(tp) || !(mxIsNumeric(sz) || mxIsLogical(sz)) || !(mxIsNumeric(data) || mxIsLogical(data)) ||
+                mxIsComplex(data) || mxIsSparse(data)) {
+            return false;
+        }
+
+        const std::string cls = text(tp);
+        static const char* const ok[] = {"double", "single", "uint8", "int8", "uint16", "int16", "uint32", "int32", "uint64", "int64", "logical"};
+
+        if (std::find_if(std::begin(ok), std::end(ok), [&](const char* c) { return cls == c; }) == std::end(ok)) {
+            return false;
+        }
+
+        std::vector<std::uint64_t> dims;
+        double count = 1;
+
+        for (std::size_t k = 0; k < mxGetNumberOfElements(sz); ++k) {
+            dims.push_back(static_cast<std::uint64_t>(get(sz, k)));
+            count *= get(sz, k);
+        }
+
+        if (count != static_cast<double>(mxGetNumberOfElements(data))) {
+            return false;
+        }
+
+        static const DType types[] = {DType::Double, DType::Single, DType::UInt8, DType::Int8, DType::UInt16, DType::Int16,
+                                      DType::UInt32, DType::Int32, DType::UInt64, DType::Int64, DType::UInt8};
+        const DType t = types[std::find_if(std::begin(ok), std::end(ok), [&](const char* c) { return cls == c; }) - std::begin(ok)];
+        // _ArrayData_ is row-major already: its elements in their stored order
+        std::vector<std::size_t> idx(mxGetNumberOfElements(data));
+
+        for (std::size_t k = 0; k < idx.size(); ++k) {
+            idx[k] = k;
+        }
+
+        typed(data, idx, dims, t);
+        return true;
+    }
+
+    /** @brief mp_cell: an array (a matrix: its rows, row-major, as savebj) */
+    void cells(const mxArray* x) {
+        const mwSize nd = mxGetNumberOfDimensions(x);
+        const mwSize* dm = mxGetDimensions(x);
+        const std::size_t n = mxGetNumberOfElements(x);
+        const bool vec = nd == 2 && (dm[0] == 1 || dm[1] == 1);
+        std::vector<std::size_t> order(n);
+        mwSize d1;
+
+        if (vec) {
+            for (std::size_t k = 0; k < n; ++k) {
+                order[k] = k;
+            }
+
+            d1 = dm[0];
+        } else {
+            // permute(x, ndims:-1:1), then (column-major) element k of that: the row-major order
+            order = row_major(x);
+            d1 = dm[nd - 1];
+        }
+
+        const std::size_t d2 = n / d1;
+        header(d2, 0x90, 0xDC, 15);
+
+        for (std::size_t j = 0; j < d2; ++j) {
+            if (d1 > 1) {
+                header(d1, 0x90, 0xDC, 15);
+            }
+
+            for (std::size_t i = 0; i < d1; ++i) {
+                const mxArray* v = mxGetCell(x, static_cast<mwIndex>(order[i + j * d1]));
+
+                if (v) {
+                    value(v);
+                } else {
+                    byte(0xC0);
+                }
+            }
+        }
+    }
+
+    /** @brief mp_map: a containers.Map */
+    void map(const mxArray* x) {
+        mxArray* ks = call1("keys", x);
+        mxArray* vs = call1("values", x);
+        const std::size_t n = mxGetNumberOfElements(ks);
+        header(n, 0x80, 0xDE, 15);
+
+        for (std::size_t k = 0; k < n; ++k) {
+            const mxArray* key = mxGetCell(ks, static_cast<mwIndex>(k));
+
+            if (mxIsChar(key)) {
+                str(text(key));
+            } else {
+                char buf[40];
+                std::snprintf(buf, sizeof buf, "%.17g", get(key, 0));
+                str(buf);
+            }
+
+            value(mxGetCell(vs, static_cast<mwIndex>(k)));
+        }
+
+        mxDestroyArray(ks);
+        mxDestroyArray(vs);
+    }
+};
+
+/** @brief savemsgpack: as savemsgpack.m writes it */
+void save_msgpack(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
+    if (nrhs < 3) {
+        mexErrMsgIdAndTxt("jdai:usage", "jdai.savemsgpack(rootname, obj, opt)");
+    }
+
+    char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
+    std::string root(rn ? rn : "");
+    mxFree(rn);
+    const mxArray* obj = prhs[2];
+
+    if (root.empty() && o.num("ForceRootName", 0) != 0 && (mxIsStruct(obj) || mxIsCell(obj))) {
+        root = "root";
+    }
+
+    MsgpackSaver ms(o);
+
+    if (!root.empty()) {
+        ms.out.push_back(static_cast<char>(0x81));   // {rootname: obj}
+        ms.str(root);
+    }
+
+    ms.value(obj);
+    const std::string filename = o.str("FileName", "");
+
+    if (!filename.empty()) {
+        write_file(filename, ms.out);
+    }
+
+    if (nlhs > 0 || filename.empty()) {
+        plhs[0] = byte_chars(ms.out.data(), ms.out.size(), false);
+    }
+}
+
+/** @brief loadmsgpack: the values of MessagePack bytes (or a file) as loadmsgpack.m gives them */
+void load_msgpack(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
+    if (o.num("UseMap", 0) != 0 || nlhs > 2) {
+        unsupported("these options");
+    }
+
+    const std::string bytes = input_bytes(input);
+    const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    std::vector<Value> docs;
+    std::size_t at = 0;
+
+    while (at < bytes.size()) {
+        docs.push_back(parse_msgpack(p, bytes.size(), at));
+    }
+
+    Converter c(o);
+    c.msgpack_mode();
+
+    if (o.num("JDataDecode", 1) != 0) {
+        std::vector<const Value*> nodes;
+
+        for (std::size_t k = 0; k < docs.size(); ++k) {
+            annotated(docs[k], nodes);
+        }
+
+        if (!nodes.empty()) {
+            std::vector<Value> out;
+            std::vector<bool> ok;
+            DecodeOptions d;
+            d.order = DecodeOptions::ColMajor;
+
+            try {
+                jdata_decode_many(nodes, out, ok, d);
+            } catch (const Error&) {
+                unsupported("an annotation the native decoder refuses");
+            }
+
+            for (std::size_t k = 0; k < nodes.size(); ++k) {
+                if (ok[k]) {
+                    c.decoded[nodes[k]] = out[k];
+                } else {
+                    c.needdecode = true;
+                }
+            }
+        }
+    }
+
+    bool numeric;
+
+    if (docs.empty()) {
+        plhs[0] = mxCreateDoubleMatrix(0, 0, mxREAL);
+    } else if (docs.size() == 1) {
+        plhs[0] = c.convert(docs[0], numeric);
+    } else {
+        plhs[0] = mxCreateCellMatrix(1, docs.size());
+
+        for (std::size_t k = 0; k < docs.size(); ++k) {
+            mxSetCell(plhs[0], k, c.convert(docs[k], numeric));
+        }
+    }
+
+    if (nlhs > 1) {
+        plhs[1] = mxCreateLogicalScalar(c.needdecode);
+    }
+}
+
 /** @brief loadyaml: the documents of a YAML file or text as loadyaml.m gives them */
 void load_yaml(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
     if (o.num("UseMap", 0) != 0 || o.get("ObjectID") || o.num("Raw", 0) != 0 || o.get("Encoding") || o.get("WebOptions") ||
@@ -5459,7 +6430,7 @@ void save_yaml(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
 
 void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
     if (nrhs < 1 || !mxIsChar(prhs[0])) {
-        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai_mex('loadbj'|'loadubjson'|'loadjson'|'loadyaml', input, opt), jdai_mex('savebj'|'savejson'|'saveyaml', rootname, obj, opt), jdai_mex('version'), jdai_mex('threads', n); the jdai class calls it (help jdai)");
+        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai_mex('loadbj'|'loadubjson'|'loadjson'|'loadyaml'|'loadmsgpack', input, opt), jdai_mex('savebj'|'savejson'|'saveyaml'|'savemsgpack', rootname, obj, opt), jdai_mex('version'), jdai_mex('threads', n); the jdai class calls it (help jdai)");
     }
 
     char* cmd = mxArrayToString(prhs[0]);
@@ -5487,6 +6458,16 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             Opts so;
             so.s = nrhs > 3 ? prhs[3] : nullptr;
             save_json(nlhs, plhs, nrhs, prhs, so);
+        } else if (op == "savemsgpack") {
+            Opts so;
+            so.s = nrhs > 3 ? prhs[3] : nullptr;
+            save_msgpack(nlhs, plhs, nrhs, prhs, so);
+        } else if (op == "loadmsgpack") {
+            if (nrhs < 2) {
+                mexErrMsgIdAndTxt("jdai:usage", "jdai.loadmsgpack(input, opt): no input");
+            }
+
+            load_msgpack(nlhs, plhs, prhs[1], o);
         } else if (op == "loadyaml") {
             if (nrhs < 2) {
                 mexErrMsgIdAndTxt("jdai:usage", "jdai.loadyaml(input, opt): no input");

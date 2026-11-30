@@ -531,6 +531,61 @@ TEST(msgpack_reference) {
     }
 }
 
+TEST(msgpack_typed_arrays) {
+    // 0xc1 forms (msgpack PR 267, issue 268): typed N-D arrays, containers of unknown length
+    const auto mp = [](const std::string& hex) {
+        std::string b;
+
+        for (std::size_t k = 0; k + 1 < hex.size(); k += 2) {
+            b.push_back(static_cast<char>(std::stoi(hex.substr(k, 2), nullptr, 16)));
+        }
+
+        return parse_msgpack(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
+    };
+    const Value a = mp("c1d102000000020000000200010002fed40004");      // int16 [[1, 2], [-300, 4]]
+    CHECK(a.is_ndarray() && a.nd().dtype == DType::Int16 && a.nd().dims == std::vector<std::uint64_t>({2, 2}));
+    CHECK(a.nd().get(2) == -300 && a.nd().get(3) == 4);
+    const Value f = mp("c1cb0100000002400c000000000000bff8000000000000");   // double [3.5, -1.5]
+    CHECK(f.is_ndarray() && f.nd().dims.size() == 1 && f.nd().get(0) == 3.5 && f.nd().get(1) == -1.5);
+    const Value s = mp("c1cf000000010000000000");          // D = 0: one uint64
+    CHECK(s.is_number() && s.dtype() == DType::UInt64 && s.as_uint64() == (std::uint64_t(1) << 40));
+    const Value l = mp("c1c301a161c1c2");                  // [1, "a"] of unknown length
+    CHECK(l.is_array() && l.size() == 2 && l[1].str() == "a");
+    const Value m = mp("c101a16101a162c1c30102c1c2c100");  // {"a": 1, "b": [1, 2]} of unknown length
+    CHECK(m.is_object() && m.size() == 2 && m["b"].size() == 2);
+    CHECK(mp("c1c3c1c2").is_array() && mp("c1c3c1c2").size() == 0);
+    bool threw = false;
+
+    try {
+        mp("c19201");                                       // a record template: not read
+    } catch (const Error&) {
+        threw = true;
+    }
+
+    CHECK(threw);
+    threw = false;
+
+    try {
+        mp("92c1c2");                                       // an end where none is open
+    } catch (const Error&) {
+        threw = true;
+    }
+
+    CHECK(threw);
+
+    // the writer's packed form reads back the same array
+    NDArray x = NDArray::make(DType::Single, {2, 3});
+
+    for (int k = 0; k < 6; ++k) {
+        x.mutable_data<float>()[k] = static_cast<float>(k) - 2.5f;
+    }
+
+    const std::string packed = dump_msgpack(Value(x), false, true);
+    CHECK(static_cast<std::uint8_t>(packed[0]) == 0xC1 && static_cast<std::uint8_t>(packed[1]) == 0xCA && packed[2] == 2);
+    const Value back = parse_msgpack(reinterpret_cast<const std::uint8_t*>(packed.data()), packed.size());
+    CHECK(back == Value(x));
+}
+
 TEST(soa_text_with_nulls) {
     // a text field of a structure-of-arrays has no form for null: such records stay objects
     Value somenull = Value::array({Value::object({{"s", "a"}}), Value::object({{"s", Value()}})});

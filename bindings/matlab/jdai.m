@@ -1,19 +1,21 @@
 classdef jdai
 % jdai: the compiled backend of jsonlab (from the jdai library), for MATLAB and GNU Octave
 %
-% jsonlab's loadbj, loadjson, loadyaml, savebj, savejson and saveyaml use it by themselves when it
-% is on the path (their 'Backend' option: 'auto', the default; 'mex' requires it; 'm' never uses
-% it). Its methods can also be called directly:
+% jsonlab's loadbj, loadjson, loadyaml, loadmsgpack, savebj, savejson, saveyaml and savemsgpack
+% use it by themselves when it is on the path (their 'Backend' option: 'auto', the default; 'mex'
+% requires it; 'm' never uses it). Its methods can also be called directly:
 %
 %   [data, needdecode] = jdai.loadbj(input, opt)          % BJData (input: a file name, or the bytes)
 %   [data, needdecode] = jdai.loadubjson(input, opt)      % UBJSON
 %   [data, needdecode] = jdai.loadjson(input, opt)        % JSON (a file name, or the text)
 %   [data, needdecode] = jdai.loadyaml(input, opt)        % YAML (a file name, or the text; experimental)
+%   [data, needdecode] = jdai.loadmsgpack(input, opt)     % MessagePack (a file name, or the bytes)
 %   [data, needdecode, mmap] = jdai.loadbj(input, opt)    % also the JSON-Mmap table (loadjson as well);
 %                                                         % opt.MmapOnly: data is the table
 %   bytes = jdai.savebj(rootname, obj, opt)               % BJData; opt.FileName writes a file
 %   text  = jdai.savejson(rootname, obj, opt)             % JSON
 %   text  = jdai.saveyaml(rootname, obj, opt)             % YAML
+%   bytes = jdai.savemsgpack(rootname, obj, opt)          % MessagePack; opt.PackedArray: typed N-D arrays
 %   ver   = jdai.version()
 %   n     = jdai.threads()  /  jdai.threads(n)            % threads for compression and decoding
 %   tf    = jdai.available()                              % whether the MEX file is built
@@ -44,6 +46,15 @@ classdef jdai
 
         function varargout = loadyaml(input, varargin)
             [varargout{1:max(nargout, 1)}] = jdai_mex('loadyaml', input, jdai.options(varargin));
+        end
+
+        function varargout = loadmsgpack(input, varargin)
+            [varargout{1:max(nargout, 1)}] = jdai_mex('loadmsgpack', input, jdai.options(varargin));
+        end
+
+        function varargout = savemsgpack(rootname, obj, varargin)
+            opt = jdai.options(varargin);
+            [varargout{1:jdai.saveouts(nargout, opt)}] = jdai_mex('savemsgpack', rootname, obj, opt);
         end
 
         function varargout = savebj(rootname, obj, varargin)

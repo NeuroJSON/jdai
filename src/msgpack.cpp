@@ -10,11 +10,18 @@
  * loadmsgpack gives them); bin becomes a Byte NDArray and ext an Extension (its signed type id
  * stored as uint64); non-text map keys become their text. The writer uses the smallest encoding
  * of each value, as msgpack's own packers do; doubles stay float64 unless asked otherwise.
+ *
+ * Also read (and, with packed, written): the typed N-D arrays and containers of unknown length
+ * proposed for MessagePack in https://github.com/msgpack/msgpack/pull/267 and issue #268:
+ *   0xc1 [type 0xca-0xd3] [D] [N1..ND, big-endian uint32] [values, big-endian, row-major]
+ *   0xc1 0xc3 ... 0xc1 0xc2 (an array of unknown length), 0xc1 0x01 ... 0xc1 0x00 (a map)
+ * 0xc1 before an array or map marker (records with a template) is not read.
  */
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "jdai/bjdata.hpp"
 
@@ -63,6 +70,182 @@ struct MpReader {
         return Value::array(std::move(items));
     }
 
+    /** @brief Whether 0xc1 and the given byte (the end of a container of unknown length) come at p */
+    bool end_marker(std::size_t p, std::uint8_t b) const {
+        need(p, 2);
+        return s[p] == 0xC1 && s[p + 1] == b;
+    }
+
+    /** @brief An array of unknown length (0xc1 0xc3 read): its values up to 0xc1 0xc2 */
+    Value open_list(std::size_t& p) {
+        std::vector<Value> items;
+
+        while (!end_marker(p, 0xC2)) {
+            items.push_back(value(p));
+        }
+
+        p += 2;
+        return Value::array(std::move(items));
+    }
+
+    /** @brief A map of unknown length (0xc1 0x01 read): its keys and values up to 0xc1 0x00 */
+    Value open_map(std::size_t& p) {
+        Members m;
+
+        while (!end_marker(p, 0x00)) {
+            std::string key = map_key(p);
+            m.push_back(std::make_pair(std::move(key), value(p)));
+        }
+
+        p += 2;
+        return Value::object(std::move(m));
+    }
+
+    /** @brief A typed N-D array (0xc1 and its type read): D, the dimensions, the values */
+    Value typed_array(std::size_t& p, std::uint8_t type) {
+        static const DType types[] = {DType::Single, DType::Double, DType::UInt8, DType::UInt16, DType::UInt32,
+                                      DType::UInt64, DType::Int8, DType::Int16, DType::Int32, DType::Int64};
+        const DType t = types[type - 0xCA];
+        const std::size_t es = dtype_size(t);
+        const std::size_t at = p;
+        const int nd = static_cast<int>(be(p, 1));
+        std::vector<std::uint64_t> dims;
+        std::uint64_t count = 1;
+
+        for (int k = 0; k < nd; ++k) {
+            const std::uint64_t d = be(p, 4);
+
+            if (d && count > (std::numeric_limits<std::uint64_t>::max() / es) / d) {
+                throw Error("msgpack: a typed array too large", at);
+            }
+
+            dims.push_back(d);
+            count *= d;
+        }
+
+        need(p, count * es);
+        const std::uint8_t* q = s + p;
+        p += static_cast<std::size_t>(count * es);
+
+        if (nd == 0) {
+            // no dimensions: one value
+            std::uint64_t u = 0;
+
+            for (std::size_t b = 0; b < es; ++b) {
+                u = (u << 8) | q[b];
+            }
+
+            return scalar(t, u);
+        }
+
+        NDArray a = NDArray::make(t, dims, Order::RowMajor, false, o.allocator);
+        std::uint8_t* d = a.buf.data;
+
+        // big-endian values: in the host's order
+        const std::uint16_t one = 1;
+
+        if (*reinterpret_cast<const std::uint8_t*>(&one) == 0 || es == 1) {
+            std::memcpy(d, q, static_cast<std::size_t>(count * es));
+        } else {
+            for (std::uint64_t k = 0; k < count; ++k) {
+                for (std::size_t b = 0; b < es; ++b) {
+                    d[k * es + b] = q[k * es + es - 1 - b];
+                }
+            }
+        }
+
+        return Value(std::move(a));
+    }
+
+    /** @brief A number of type t from its big-endian bits */
+    static Value scalar(DType t, std::uint64_t u) {
+        switch (t) {
+            case DType::Single: {
+                const std::uint32_t w = static_cast<std::uint32_t>(u);
+                float f;
+                std::memcpy(&f, &w, 4);
+                return Value::number(DType::Single, f);
+            }
+
+            case DType::Double: {
+                double d;
+                std::memcpy(&d, &u, 8);
+                return Value(d);
+            }
+
+            case DType::Int8:
+                return Value::integer(static_cast<std::int8_t>(u), t);
+
+            case DType::Int16:
+                return Value::integer(static_cast<std::int16_t>(u), t);
+
+            case DType::Int32:
+                return Value::integer(static_cast<std::int32_t>(u), t);
+
+            case DType::Int64:
+                return Value::integer(static_cast<std::int64_t>(u), t);
+
+            default:
+                return Value::uinteger(u, t);
+        }
+    }
+
+    /** @brief After 0xc1: a typed N-D array or a container of unknown length */
+    Value extended(std::size_t& p) {
+        need(p, 1);
+        const std::size_t at = p - 1;
+        const std::uint8_t t = s[p++];
+
+        if (t >= 0xCA && t <= 0xD3) {
+            return typed_array(p, t);
+        }
+
+        if (t == 0xC3) {
+            return open_list(p);
+        }
+
+        if (t == 0x01) {
+            return open_map(p);
+        }
+
+        if (t == 0xC2 || t == 0x00) {
+            throw Error("msgpack: the end of a container of unknown length (0xc1) where none is open", at);
+        }
+
+        if ((t >= 0x80 && t <= 0x9F) || (t >= 0xDC && t <= 0xDF)) {
+            throw Error("msgpack: records with a template (0xc1 before an array or map) are not read", at);
+        }
+
+        throw Error("msgpack: an unknown 0xc1 form", at);
+    }
+
+    /** @brief A map key: text, or a number, boolean or nil as text */
+    std::string map_key(std::size_t& p) {
+        const std::size_t at = p;
+        const Value kv = value(p);
+        std::string key;
+
+        if (kv.is_string()) {
+            key = kv.str();
+        } else if (kv.is_number()) {
+            if (dtype_is_integer(kv.dtype())) {
+                key = dtype_is_signed(kv.dtype()) ? std::to_string(kv.as_int64()) : std::to_string(kv.as_uint64());
+            } else {
+                char buf[40];
+                std::snprintf(buf, sizeof buf, "%.17g", kv.as_double());
+                key = buf;
+            }
+        } else if (kv.is_bool()) {
+            key = kv.as_bool() ? "true" : "false";
+        } else if (kv.is_null()) {
+            key = "null";
+        } else {
+            throw Error("msgpack: a map key must be text, a number, a boolean or nil", at);
+        }
+
+        return key;
+    }
+
     Value map(std::size_t& p, std::uint64_t len) {
         if (len > n - p) {
             throw Error("msgpack: a map longer than the data", p);
@@ -72,29 +255,8 @@ struct MpReader {
         m.reserve(static_cast<std::size_t>(len));
 
         for (std::uint64_t k = 0; k < len; ++k) {
-            const std::size_t at = p;
-            const Value kv = value(p);
-            std::string key;
-
-            if (kv.is_string()) {
-                key = kv.str();
-            } else if (kv.is_number()) {
-                if (dtype_is_integer(kv.dtype())) {
-                    key = dtype_is_signed(kv.dtype()) ? std::to_string(kv.as_int64()) : std::to_string(kv.as_uint64());
-                } else {
-                    char buf[40];
-                    std::snprintf(buf, sizeof buf, "%.17g", kv.as_double());
-                    key = buf;
-                }
-            } else if (kv.is_bool()) {
-                key = kv.as_bool() ? "true" : "false";
-            } else if (kv.is_null()) {
-                key = "null";
-            } else {
-                throw Error("msgpack: a map key must be text, a number, a boolean or nil", at);
-            }
-
-            m.push_back(std::make_pair(key, value(p)));
+            std::string key = map_key(p);
+            m.push_back(std::make_pair(std::move(key), value(p)));
         }
 
         return Value::object(std::move(m));
@@ -166,6 +328,9 @@ struct MpReader {
         switch (c) {
             case 0xC0:
                 return Value();
+
+            case 0xC1:
+                return extended(p);
 
             case 0xC2:
                 return Value(false);
@@ -250,8 +415,9 @@ struct MpReader {
 struct MpWriter {
     std::string& out;
     bool doubles_as_int;
+    bool packed;                            ///< N-D arrays as 0xc1 typed arrays (msgpack PR 267)
 
-    MpWriter(std::string& o, bool d) : out(o), doubles_as_int(d) {}
+    MpWriter(std::string& o, bool d, bool pk) : out(o), doubles_as_int(d), packed(pk) {}
 
     void be(std::uint64_t v, int nb) {
         for (int k = nb - 1; k >= 0; --k) {
@@ -424,8 +590,71 @@ struct MpWriter {
         }
 
         const NDArray a = a0.order == Order::RowMajor || a0.order_free() ? a0 : a0.to_order(Order::RowMajor);
+
+        if (packed) {
+            typed(a);
+            return;
+        }
+
         std::uint64_t k = 0;
         nested(a, 0, k);
+    }
+
+    /** @brief A row-major array as a typed N-D array: 0xc1, its type marker, D, the dimensions
+     *  (big-endian uint32), the values (big-endian); bool, char and byte as uint8, half as float32 */
+    void typed(const NDArray& a) {
+        DType t = a.dtype;
+        unsigned mk;
+
+        switch (t) {
+            case DType::Single: mk = 0xCA; break;
+            case DType::Double: mk = 0xCB; break;
+            case DType::UInt16: mk = 0xCD; break;
+            case DType::UInt32: mk = 0xCE; break;
+            case DType::UInt64: mk = 0xCF; break;
+            case DType::Int8: mk = 0xD0; break;
+            case DType::Int16: mk = 0xD1; break;
+            case DType::Int32: mk = 0xD2; break;
+            case DType::Int64: mk = 0xD3; break;
+            case DType::Half: mk = 0xCA; t = DType::Single; break;
+            default: mk = 0xCC; t = DType::UInt8; break;
+        }
+
+        if (a.dims.size() > 255) {
+            throw Error("msgpack: a typed array has at most 255 dimensions");
+        }
+
+        out.push_back('\xC1');
+        out.push_back(static_cast<char>(mk));
+        out.push_back(static_cast<char>(a.dims.size()));
+
+        for (std::size_t k = 0; k < a.dims.size(); ++k) {
+            if (a.dims[k] > 0xFFFFFFFFULL) {
+                throw Error("msgpack: a typed array's dimension is above 2^32 - 1");
+            }
+
+            be(a.dims[k], 4);
+        }
+
+        const std::uint64_t n = a.numel();
+        const std::size_t es = dtype_size(t);
+
+        for (std::uint64_t k = 0; k < n; ++k) {
+            std::uint64_t u = 0;
+
+            if (t == a.dtype) {
+                std::memcpy(&u, a.bytes() + static_cast<std::size_t>(k) * es, es);
+            } else if (t == DType::Single) {
+                const float f = static_cast<float>(a.get(k));
+                std::uint32_t w;
+                std::memcpy(&w, &f, 4);
+                u = w;
+            } else {
+                u = a.bytes()[static_cast<std::size_t>(k)];   // bool, char, byte: one byte each
+            }
+
+            be(u, static_cast<int>(es));
+        }
     }
 
     void any(const Value& v) {
@@ -511,9 +740,9 @@ Value parse_msgpack(const std::uint8_t* p, std::size_t n, const ReadOptions& o) 
     return docs.size() == 1 ? docs[0] : Value::array(std::move(docs));
 }
 
-std::string dump_msgpack(const Value& v, bool doubles_as_int) {
+std::string dump_msgpack(const Value& v, bool doubles_as_int, bool packed) {
     std::string out;
-    MpWriter w(out, doubles_as_int);
+    MpWriter w(out, doubles_as_int, packed);
     w.any(v);
     return out;
 }
