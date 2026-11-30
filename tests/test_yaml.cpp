@@ -94,6 +94,24 @@ TEST(block_scalars) {
     CHECK(v["e"].as_int64() == 1);
 }
 
+TEST(folding) {
+    // multi-line quoted and plain scalars: blanks around a break go, one break is a space, an
+    // empty line a newline; an escaped break joins the lines
+    const Value v = y("a: \"one  \n   two\n\n  three\"\nb: 'x\n\n\n  y'\nc: \"p\\\n    q\"\nd: plain\n  text\n\n  more\n"
+                      "e: Changes\n  - not a list\nf: [O'Connell, b]\n");
+    CHECK(v["a"].str() == "one two\nthree");
+    CHECK(v["b"].str() == "x\n\ny");
+    CHECK(v["c"].str() == "pq");
+    CHECK(v["d"].str() == "plain text\nmore");
+    CHECK(v["e"].str() == "Changes - not a list");
+    CHECK(v["f"][0].str() == "O'Connell");
+    // folded scalars keep the breaks around more-indented lines
+    const Value w = y("a: >\n  text\n    more\n\n  next\nb: |\n  x\n    \n  y\nc: |+\n  k\n");
+    CHECK(w["a"].str() == "text\n  more\n\nnext\n");
+    CHECK(w["b"].str() == "x\n  \ny\n");
+    CHECK(w["c"].str() == "k\n");
+}
+
 TEST(anchors_merges_tags) {
     const Value v = y("base: &b\n  x: 1\n  y: 2\nuse: *b\nmerged:\n  <<: *b\n  y: 3\ns: !!str 123\nf: !!float 1\n");
     CHECK(v["use"]["x"].as_int64() == 1);
@@ -101,6 +119,11 @@ TEST(anchors_merges_tags) {
     CHECK(v["merged"].members()[0].first == "x");   // merged keys first
     CHECK(v["s"].is_string() && v["s"].str() == "123");
     CHECK(v["f"].is_float() && v["f"].as_double() == 1);
+    // an own key overriding a merged one keeps its place; properties on keys; an empty !!str
+    const Value w = y("b: &b {x: 1, y: 2, z: 3}\nm:\n  <<: *b\n  y: 9\n  w: 0\n!!str k: 1\n&a j: 2\nl:\n- !!str\n");
+    CHECK(w["m"].members()[1].first == "y" && w["m"]["y"].as_int64() == 9 && w["m"].members()[3].first == "w");
+    CHECK(w["k"].as_int64() == 1 && w["j"].as_int64() == 2);
+    CHECK(w["l"][0].is_string() && w["l"][0].str().empty());
 }
 
 TEST(documents) {

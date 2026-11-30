@@ -23,6 +23,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -256,7 +257,7 @@ class Parser {
 public:
     Parser(const char* p, std::size_t n, const JsonReadOptions& o) : s_(p), n_(n), o_(o) {}
 
-    Value run() {
+    std::vector<Value> documents() {
         split();
         std::vector<Value> docs;
         std::size_t k = 0;
@@ -319,15 +320,7 @@ public:
             }
         }
 
-        if (docs.empty()) {
-            return Value();
-        }
-
-        if (docs.size() == 1) {
-            return docs[0];
-        }
-
-        return Value::array(std::move(docs));
+        return docs;
     }
 
 private:
@@ -372,7 +365,8 @@ private:
             a = 3;
         }
 
-        while (a <= n_) {
+        // (no line after the last line break)
+        while (a < n_) {
             const char* nl = static_cast<const char*>(std::memchr(s_ + a, '\n', n_ - a));
             const std::size_t end = nl ? static_cast<std::size_t>(nl - s_) : n_;
             Line L;
@@ -632,6 +626,11 @@ private:
             if (a >= L.ce) {
                 ++i_;
                 Value v = block(parent, depth + 1);
+
+                if (v.is_null() && p.tag == "!str") {
+                    v = Value(std::string());   // "!!str" with no node: an empty string
+                }
+
                 remember(p, v);
                 return v;
             }
@@ -696,6 +695,18 @@ private:
 
         if (a < e && s_[a] == '?') {
             bad(line, "complex keys (\"? \") are not read");
+        }
+
+        if (a < e && (s_[a] == '&' || s_[a] == '!')) {
+            // "!!str key:", "&a key:": the key after its properties
+            std::size_t b = a;
+            const Props p = props(b, e);
+
+            if (b < e && b > a) {
+                const std::string k = key_text(line, b, e);
+                remember(p, Value(k));
+                return k;
+            }
         }
 
         return std::string(s_ + a, e - a);
@@ -786,10 +797,6 @@ private:
                 for (std::size_t q = 0; q < sm.size(); ++q) {
                     bool have = false;
 
-                    for (std::size_t r = 0; r < m.size() && !have; ++r) {
-                        have = m[r].first == sm[q].first;
-                    }
-
                     for (std::size_t r = 0; r < merged.size() && !have; ++r) {
                         have = merged[r].first == sm[q].first;   // an earlier merge wins
                     }
@@ -801,8 +808,27 @@ private:
             }
         }
 
-        // the merged keys first, then the mapping's own (as PyYAML orders them)
-        merged.insert(merged.end(), m.begin(), m.end());
+        // the merged keys first, then the mapping's own (as PyYAML orders them); an own key that
+        // was merged keeps the merged key's place
+        if (merged.empty()) {
+            return Value::object(std::move(m));
+        }
+
+        for (std::size_t k = 0; k < m.size(); ++k) {
+            bool have = false;
+
+            for (std::size_t r = 0; r < merged.size() && !have; ++r) {
+                if (merged[r].first == m[k].first) {
+                    merged[r].second = m[k].second;
+                    have = true;
+                }
+            }
+
+            if (!have) {
+                merged.push_back(m[k]);
+            }
+        }
+
         return Value::object(std::move(merged));
     }
 
@@ -849,7 +875,7 @@ private:
             // the brackets may close on a later line
             while (!balanced(t) && i_ < end_) {
                 if (!lines_[i_].blank) {
-                    t += ' ';
+                    t += '\n';
                     t.append(s_ + lines_[i_].b, lines_[i_].ce - lines_[i_].b);
                 }
 
@@ -873,10 +899,11 @@ private:
             std::string t(s_ + a, L.e - a);
             ++i_;
 
-            // a quoted string may continue on the next lines (each line break folds to a space)
+            // a quoted string may continue on the next lines (quoted() folds the line breaks)
             while (!closed_quote(t) && i_ < end_) {
                 const Line& N = lines_[i_];
-                t += N.b < N.e ? std::string(" ") + std::string(s_ + N.b, N.e - N.b) : std::string("\n");
+                t += '\n';
+                t.append(s_ + N.b, N.e - N.b);
                 ++i_;
             }
 
@@ -893,7 +920,8 @@ private:
             return v;
         }
 
-        // a plain scalar, continued on deeper lines (a line break folds to a space)
+        // a plain scalar, continued on deeper lines (a line break folds to a space, empty lines to
+        // newlines)
         std::string t(s_ + a, L.ce - a);
         ++i_;
 
@@ -907,7 +935,7 @@ private:
                     ++k;
                 }
 
-                if (k < end_ && lines_[k].indent > parent && !seq_entry(lines_[k]) && key_colon(lines_[k]) == std::string::npos) {
+                if (k < end_ && lines_[k].indent > parent && key_colon(lines_[k]) == std::string::npos) {
                     t += std::string(k - i_, '\n');
                     i_ = k;
                     continue;
@@ -916,14 +944,17 @@ private:
                 break;
             }
 
-            if (N.indent <= parent || seq_entry(N) || key_colon(N) != std::string::npos) {
+            // (a deeper "- x" continues the text: it is no list there)
+            if (N.indent <= parent || key_colon(N) != std::string::npos) {
                 break;
             }
 
-            t += ' ';
+            t += '\n';
             t.append(s_ + N.b, N.ce - N.b);
             ++i_;
         }
+
+        t = fold_plain(t);
 
         Value v = tagged(p, p.tag == "!str" ? Value(t) : resolve_plain(t, o_), true, t);
         remember(p, v);
@@ -961,7 +992,9 @@ private:
             const bool empty = N.b >= N.e;   // nothing at all (a comment here is content)
 
             if (empty) {
-                rows.push_back(std::string());
+                // (spaces beyond the indentation are content)
+                const std::size_t w = N.e - N.start;
+                rows.push_back(ind >= 0 && w > static_cast<std::size_t>(ind) ? std::string(s_ + N.start + ind, w - ind) : std::string());
                 ++i_;
                 continue;
             }
@@ -992,23 +1025,40 @@ private:
         // lines after the scalar that were blank: give them back to the document
         std::string r;
 
-        for (std::size_t k = 0; k < used; ++k) {
-            if (folded && k > 0) {
-                const bool prev_more = !rows[k - 1].empty() && (rows[k - 1][0] == ' ' || rows[k - 1][0] == '\t');
-                const bool more = !rows[k].empty() && (rows[k][0] == ' ' || rows[k][0] == '\t');
+        if (folded) {
+            // a line break between two text lines folds to a space, or goes when empty lines
+            // follow it (each a newline); it stays around more-indented lines
+            std::size_t empties = 0;
+            int prev = -1;                  // the last text line: -1 none, 0 normal, 1 more-indented
 
+            for (std::size_t k = 0; k < used; ++k) {
                 if (rows[k].empty()) {
-                    r += '\n';
-                } else if (!rows[k - 1].empty() && !prev_more && !more) {
-                    r += ' ';
-                } else if (!rows[k - 1].empty()) {
+                    ++empties;
+                    continue;
+                }
+
+                const int more = rows[k][0] == ' ' || rows[k][0] == '\t';
+
+                if (prev < 0) {
+                    r += std::string(empties, '\n');
+                } else if (prev == 0 && more == 0) {
+                    r += empties ? std::string(empties, '\n') : std::string(" ");
+                } else {
+                    r += std::string(empties + 1, '\n');
+                }
+
+                r += rows[k];
+                empties = 0;
+                prev = more;
+            }
+        } else {
+            for (std::size_t k = 0; k < used; ++k) {
+                if (k > 0) {
                     r += '\n';
                 }
-            } else if (k > 0) {
-                r += '\n';
-            }
 
-            r += rows[k];
+                r += rows[k];
+            }
         }
 
         if (chomp != '-' && used > 0) {
@@ -1058,8 +1108,8 @@ private:
                 continue;
             }
 
-            if (c == '"' || c == '\'') {
-                q = c;
+            if ((c == '"' || c == '\'') && (k == 0 || std::strchr(" \t\n[{,:", t[k - 1]))) {
+                q = c;              // (an apostrophe inside a plain scalar opens nothing)
             } else if (c == '[' || c == '{') {
                 ++depth;
             } else if (c == ']' || c == '}') {
@@ -1082,6 +1132,7 @@ private:
     std::string quoted(const std::string& t, std::size_t& at, std::size_t line) const {
         const char q = t[at++];
         std::string r;
+        std::size_t hard = 0;               // r up to here may not lose trailing blanks (escapes)
 
         while (true) {
             if (at >= t.size()) {
@@ -1089,6 +1140,17 @@ private:
             }
 
             const char c = t[at++];
+
+            if (c == '\n') {
+                // a line break in a multi-line string: the blanks around it go; one break folds
+                // to a space, n breaks (n - 1 empty lines) to n - 1 newlines
+                while (r.size() > hard && (r[r.size() - 1] == ' ' || r[r.size() - 1] == '\t')) {
+                    r.erase(r.size() - 1);
+                }
+
+                r += fold_breaks(t, at);
+                continue;
+            }
 
             if (q == '\'') {
                 if (c == '\'') {
@@ -1120,6 +1182,13 @@ private:
 
             const char e = t[at++];
             int hex = 0;
+
+            if (e == '\n') {
+                const std::string f = fold_breaks(t, at);   // an escaped line break: joined
+                r.append(f == " " ? std::string() : f);
+                hard = r.size();
+                continue;
+            }
 
             switch (e) {
                 case '0': r += '\0'; break;
@@ -1175,7 +1244,49 @@ private:
                     put_utf8(r, cp);
                 }
             }
+
+            hard = r.size();
         }
+    }
+
+    /** @brief A plain scalar's lines (joined by '\n') folded: the blanks around each break go */
+    static std::string fold_plain(const std::string& t) {
+        if (t.find('\n') == std::string::npos) {
+            return t;
+        }
+
+        std::string r;
+        r.reserve(t.size());
+
+        for (std::size_t at = 0; at < t.size();) {
+            const char c = t[at++];
+
+            if (c != '\n') {
+                r += c;
+                continue;
+            }
+
+            while (!r.empty() && (r[r.size() - 1] == ' ' || r[r.size() - 1] == '\t')) {
+                r.erase(r.size() - 1);
+            }
+
+            r += fold_breaks(t, at);
+        }
+
+        return r;
+    }
+
+    /** @brief The folding of a line break just before t[at], with the blanks and further breaks
+     *  after it (at moves past them): one break is a space, n breaks are n - 1 newlines */
+    static std::string fold_breaks(const std::string& t, std::size_t& at) {
+        std::size_t n = 1;
+
+        while (at < t.size() && (t[at] == '\n' || t[at] == ' ' || t[at] == '\t' || t[at] == '\r')) {
+            n += t[at] == '\n';
+            ++at;
+        }
+
+        return n == 1 ? std::string(" ") : std::string(n - 1, '\n');
     }
 
     /** @brief A flow node at t[at]: [..], {..}, a quoted or plain scalar, an alias */
@@ -1313,7 +1424,7 @@ private:
                     break;
                 }
 
-                if (d == '#' && k > at && (t[k - 1] == ' ' || t[k - 1] == '\t')) {
+                if (d == '#' && k > at && (t[k - 1] == ' ' || t[k - 1] == '\t' || t[k - 1] == '\n')) {
                     break;
                 }
 
@@ -1326,7 +1437,7 @@ private:
                 --e;
             }
 
-            const std::string s = t.substr(at, e - at);
+            const std::string s = fold_plain(t.substr(at, e - at));
             at = k;
             v = tagged(p, p.tag == "!str" ? Value(s) : resolve_plain(s, o_), true, s);
         }
@@ -1367,8 +1478,26 @@ private:
 // Writing
 // ----------------------------------------------------------------------
 
-/** @brief Whether s can be written as a plain scalar: it reads back as the same string, and no
- *  character in it is taken as YAML syntax */
+/** @brief Whether YAML 1.1 readers (PyYAML, libyaml's resolvers) take plain s as something other
+ *  than a string: booleans, nulls, ints (0b, 0o, 017, 1_000, base 60), floats, timestamps, << and = */
+bool yaml11_typed(const std::string& s) {
+    const char c = s[0];
+
+    if (!((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.' || c == '<' || c == '=')) {
+        return false;
+    }
+
+    static const std::regex typed(
+        "[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+"
+        "|[-+]?(?:[0-9][0-9_]*)\\.[0-9_]*(?:[eE][-+][0-9]+)?|\\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?"
+        "|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\\.[0-9_]*|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN)"
+        "|[0-9][0-9][0-9][0-9]-[0-9][0-9]?-[0-9][0-9]?(?:(?:[Tt]|[ \\t]+)[0-9][0-9]?:[0-9][0-9]:[0-9][0-9]"
+        "(?:\\.[0-9]*)?(?:[ \\t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?)?|<<|=");
+    return std::regex_match(s, typed);
+}
+
+/** @brief Whether s can be written as a plain scalar: it reads back as the same string (to this
+ *  reader, jsonlab's and YAML 1.1 readers), and no character in it is taken as YAML syntax */
 bool plain_ok(const std::string& s) {
     if (s.empty() || s[0] == ' ' || s[s.size() - 1] == ' ' || s[s.size() - 1] == ':') {
         return false;
@@ -1394,7 +1523,7 @@ bool plain_ok(const std::string& s) {
         }
     }
 
-    return reads_as_string(s);
+    return reads_as_string(s) && !yaml11_typed(s);
 }
 
 void quote(std::string& out, const std::string& s) {
@@ -1723,9 +1852,23 @@ private:
 
 } // namespace
 
-Value parse_yaml(const char* p, std::size_t n, const JsonReadOptions& o) {
+std::vector<Value> parse_yaml_documents(const char* p, std::size_t n, const JsonReadOptions& o) {
     Parser x(p, n, o);
-    return x.run();
+    return x.documents();
+}
+
+Value parse_yaml(const char* p, std::size_t n, const JsonReadOptions& o) {
+    std::vector<Value> docs = parse_yaml_documents(p, n, o);
+
+    if (docs.empty()) {
+        return Value();
+    }
+
+    if (docs.size() == 1) {
+        return docs[0];
+    }
+
+    return Value::array(std::move(docs));
 }
 
 Value parse_yaml(const std::string& text, const JsonReadOptions& o) {
