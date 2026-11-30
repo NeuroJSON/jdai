@@ -100,6 +100,7 @@ end
 
 function run_cases(cases, loadfun, op)
 global JDAIMEX_TEST_FILTER
+jdaifun = str2func(['jdai.' op]);   % (a handle: Octave's feval of a static method mixes up the outputs)
 if ~isempty(JDAIMEX_TEST_FILTER) && ~strcmp(JDAIMEX_TEST_FILTER, 'full')
     keep = cellfun(@(c) ~isempty(strfind(c{1}, JDAIMEX_TEST_FILTER)), cases);
     cases = cases(keep);
@@ -126,7 +127,7 @@ for k = 1:numel(cases)
     catch err
         % the reference refuses it: jdai must refuse it too (any error)
         try
-            jdai(op, input, varargin2struct(opt{:}));
+            jdaifun(input, varargin2struct(opt{:}));
             fprintf('FAIL %s: loadbj.m errors (%s), jdai does not\n', name, err.message);
             nfail = nfail + 1;
         catch
@@ -136,7 +137,7 @@ for k = 1:numel(cases)
     end
 
     try
-        [got, needdecode] = jdai(op, input, varargin2struct(opt{:}));
+        [got, needdecode] = jdaifun(input, varargin2struct(opt{:}));
         if needdecode
             got = jdatadecode(got, 'Base64', strcmp(op, 'loadjson'), 'Recursive', 1, opt{:});
         end
@@ -186,6 +187,7 @@ end
 end
 
 function test_save(savefun, op, loadfun, filter)
+jdaifun = str2func(['jdai.' op]);
 % the saved bytes must read back (through the .m reader) as the .m writer's do
 vals = sample_values();
 optsets = {{}, {'Compression', ''}, {'Compression', 'zlib', 'CompressArraySize', 0}, {'SoAFormat', 'row'}, ...
@@ -212,7 +214,7 @@ for k = 1:numel(vals)
                 continue
             end
             try
-                got = jdai(op, roots{r}, vals{k}{2}, varargin2struct(optsets{o}{:}));
+                got = jdaifun(roots{r}, vals{k}{2}, varargin2struct(optsets{o}{:}));
             catch err
                 if strcmp(err.identifier, 'jdai:unsupported')
                     nskip = nskip + 1;
@@ -557,9 +559,9 @@ for k = 1:numel(files)
     end
     try
         if isjson
-            b = jdai('loadjson', f, struct('MmapOnly', 1));
+            b = jdai.loadjson(f, struct('MmapOnly', 1));
         else
-            b = jdai('loadbj', f, struct('MmapOnly', 1));
+            b = jdai.loadbj(f, struct('MmapOnly', 1));
         end
     catch err
         nfail = nfail + 1;

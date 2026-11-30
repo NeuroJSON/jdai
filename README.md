@@ -190,9 +190,10 @@ other Python values).
 
 ## Using jdai in MATLAB and GNU Octave
 
-jdai gives [jsonlab](https://github.com/NeuroJSON/jsonlab) a compiled backend: the MEX file
-`jdai.mexa64` (MATLAB) or `jdai.mex` (Octave). Once it is on the path, jsonlab's `loadjson`,
-`loadbj`, `savejson` and `savebj` use it by themselves (their `Backend` option: `'auto'`, the
+jdai gives [jsonlab](https://github.com/NeuroJSON/jsonlab) a compiled backend: the `jdai` class
+(`jdai.m`) and the MEX file behind it, `jdai_mex.mexa64` (MATLAB) or `jdai_mex.mex` (Octave). Once
+they are on the path, jsonlab's `loadjson`, `loadbj`, `loadyaml`, `savejson`, `savebj` and
+`saveyaml` use them by themselves (their `Backend` option: `'auto'`, the
 default; `'mex'` requires it; `'m'` never uses it), with the same results as jsonlab's `.m`
 code, 4 to 600 times faster. Options or values jdai does not handle fall back to the `.m` code.
 
@@ -212,12 +213,14 @@ data = loadbj('scan.bjd');    % jdai does the work
 savejson('', data, 'FileName', 'scan.json', 'Compression', 'zlib');
 ```
 
-It can also be called directly:
+Its methods can also be called directly (options as a struct or name/value pairs; `help jdai`):
 
 ```matlab
-[data, needdecode] = jdai('loadbj', 'scan.bjd', struct());
-bytes = jdai('savebj', '', data, struct('Compression', 'zstd'));
-jdai('threads', 4);
+[data, needdecode] = jdai.loadbj('scan.bjd');
+bytes = jdai.savebj('', data, 'Compression', 'zstd');
+text = jdai.saveyaml('', data);
+jdai.threads(4);
+jdai.version()
 ```
 
 `test_jdai` checks the MEX file against jsonlab's `.m` readers and writers (`test_jdai('loadbj')`,

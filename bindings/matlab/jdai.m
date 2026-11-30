@@ -1,28 +1,103 @@
-function varargout = jdai(varargin)
-% jdai: the compiled backend of jsonlab (from the jdai library), a MEX file for MATLAB and GNU Octave
+classdef jdai
+% jdai: the compiled backend of jsonlab (from the jdai library), for MATLAB and GNU Octave
 %
-% jsonlab's loadbj, loadjson, savebj and savejson use it by themselves when it is on the path
-% (their 'Backend' option: 'auto', the default; 'mex' requires it; 'm' never uses it). It can also
-% be called directly:
+% jsonlab's loadbj, loadjson, loadyaml, savebj, savejson and saveyaml use it by themselves when it
+% is on the path (their 'Backend' option: 'auto', the default; 'mex' requires it; 'm' never uses
+% it). Its methods can also be called directly:
 %
-%   [data, needdecode] = jdai('loadbj', input, opt)        % BJData (input: a file name, or the bytes)
-%   [data, needdecode] = jdai('loadubjson', input, opt)    % UBJSON
-%   [data, needdecode] = jdai('loadjson', input, opt)      % JSON (a file name, or the text)
-%   [data, needdecode, mmap] = jdai('loadbj', input, opt)  % also the JSON-Mmap table (loadjson as well);
+%   [data, needdecode] = jdai.loadbj(input, opt)          % BJData (input: a file name, or the bytes)
+%   [data, needdecode] = jdai.loadubjson(input, opt)      % UBJSON
+%   [data, needdecode] = jdai.loadjson(input, opt)        % JSON (a file name, or the text)
+%   [data, needdecode] = jdai.loadyaml(input, opt)        % YAML (a file name, or the text; experimental)
+%   [data, needdecode, mmap] = jdai.loadbj(input, opt)    % also the JSON-Mmap table (loadjson as well);
 %                                                         % opt.MmapOnly: data is the table
-%   bytes = jdai('savebj', rootname, obj, opt)             % BJData; opt.FileName writes a file
-%   text  = jdai('savejson', rootname, obj, opt)           % JSON
-%   ver   = jdai('version')
-%   n     = jdai('threads')  /  jdai('threads', n)          % threads for compression and decoding
+%   bytes = jdai.savebj(rootname, obj, opt)               % BJData; opt.FileName writes a file
+%   text  = jdai.savejson(rootname, obj, opt)             % JSON
+%   text  = jdai.saveyaml(rootname, obj, opt)             % YAML
+%   ver   = jdai.version()
+%   n     = jdai.threads()  /  jdai.threads(n)            % threads for compression and decoding
+%   tf    = jdai.available()                              % whether the MEX file is built
 %
-% opt is a struct of jsonlab's options for the matching .m function (names are case-insensitive).
-% The results are the ones the .m functions give. needdecode is true when annotations that jdai
-% leaves to jsonlab (maps, tables, graphs, ...) remain: run jdatadecode on data then. An option or
-% value jdai does not handle raises the error 'jdai:unsupported', and the .m code is used instead.
+% opt is a struct of jsonlab's options for the matching .m function, or name/value pairs (names
+% are case-insensitive): jdai.loadbj('scan.bjd', 'SimplifyCell', 1). The results are the ones the
+% .m functions give. needdecode is true when annotations that jdai leaves to jsonlab (maps, tables,
+% graphs, ...) remain: run jdatadecode on data then. An option or value jdai does not handle
+% raises the error 'jdai:unsupported', and jsonlab uses its .m code instead.
 %
-% Build: make_jdai (in this folder), after building the jdai library with CMake.
+% The methods call the MEX file jdai_mex. Build it with make_jdai (in this folder), after building
+% the jdai library with CMake.
 %
-% -- this file is part of jdai (https://github.com/NeuroJSON/jdai); the help of the MEX file of the
-%    same name, which MATLAB and Octave run instead of this file when it is built
+% -- this file is part of jdai (https://github.com/NeuroJSON/jdai)
 
-error('jdai:notbuilt', 'jdai: the MEX file is not built; run make_jdai in %s', fileparts(mfilename('fullpath')));
+    methods (Static)
+        function varargout = loadbj(input, varargin)
+            [varargout{1:max(nargout, 1)}] = jdai_mex('loadbj', input, jdai.options(varargin));
+        end
+
+        function varargout = loadubjson(input, varargin)
+            [varargout{1:max(nargout, 1)}] = jdai_mex('loadubjson', input, jdai.options(varargin));
+        end
+
+        function varargout = loadjson(input, varargin)
+            [varargout{1:max(nargout, 1)}] = jdai_mex('loadjson', input, jdai.options(varargin));
+        end
+
+        function varargout = loadyaml(input, varargin)
+            [varargout{1:max(nargout, 1)}] = jdai_mex('loadyaml', input, jdai.options(varargin));
+        end
+
+        function varargout = savebj(rootname, obj, varargin)
+            opt = jdai.options(varargin);
+            [varargout{1:jdai.saveouts(nargout, opt)}] = jdai_mex('savebj', rootname, obj, opt);
+        end
+
+        function varargout = savejson(rootname, obj, varargin)
+            opt = jdai.options(varargin);
+            [varargout{1:jdai.saveouts(nargout, opt)}] = jdai_mex('savejson', rootname, obj, opt);
+        end
+
+        function varargout = saveyaml(rootname, obj, varargin)
+            opt = jdai.options(varargin);
+            [varargout{1:jdai.saveouts(nargout, opt)}] = jdai_mex('saveyaml', rootname, obj, opt);
+        end
+
+        function ver = version()
+            ver = jdai_mex('version');
+        end
+
+        function n = threads(varargin)
+            n = jdai_mex('threads', varargin{:});
+        end
+
+        function tf = available()
+            tf = exist('jdai_mex', 'file') == 3;
+        end
+    end
+
+    methods (Static, Access = private)
+        function opt = options(args)
+            % a struct of options, from one struct or name/value pairs
+            if (isempty(args))
+                opt = struct();
+            elseif (length(args) == 1 && isstruct(args{1}))
+                opt = args{1};
+            elseif (mod(length(args), 2) == 0 && all(cellfun(@ischar, args(1:2:end))))
+                opt = struct();
+                for k = 1:2:length(args)
+                    opt.(args{k}) = args{k + 1};
+                end
+            else
+                error('jdai:usage', 'jdai: options are a struct or name/value pairs');
+            end
+        end
+
+        function n = saveouts(n, opt)
+            % a save without an output argument still gives the text or bytes when no file is named
+            if (n == 0)
+                k = find(strcmpi(fieldnames(opt), 'FileName'), 1);
+                fn = fieldnames(opt);
+                n = double(isempty(k) || isempty(opt.(fn{k})));
+            end
+        end
+    end
+end

@@ -3,17 +3,19 @@
 
 /**
  * \file    jdai_mex.cpp
- * @brief   the jdai MEX file (built as jdai.mex*): jdai as the compiled backend of jsonlab (MATLAB and GNU Octave)
+ * @brief   the jdai MEX file (built as jdai_mex.mex*): jdai as the compiled backend of jsonlab (MATLAB and GNU Octave)
  *
- *   [data, needdecode] = jdai('loadbj',     input, opt)   % BJData file name or bytes
- *   [data, needdecode] = jdai('loadubjson', input, opt)
- *   [data, needdecode] = jdai('loadjson',   input, opt)
- *   bytes              = jdai('savebj',     rootname, obj, opt)
- *   text               = jdai('savejson',   rootname, obj, opt)
- *   [data, needdecode] = jdai('loadyaml',   input, opt)   % YAML file name or text (experimental)
- *   text               = jdai('saveyaml',   rootname, obj, opt)
- *   ver                = jdai('version')
- *   n                  = jdai('threads' [, n])
+ * Called through the jdai class (jdai.m: jdai.loadbj(input, opt), ...) as jdai_mex(op, ...):
+ *
+ *   [data, needdecode] = jdai_mex('loadbj',     input, opt)   % BJData file name or bytes
+ *   [data, needdecode] = jdai_mex('loadubjson', input, opt)
+ *   [data, needdecode] = jdai_mex('loadjson',   input, opt)
+ *   bytes              = jdai_mex('savebj',     rootname, obj, opt)
+ *   text               = jdai_mex('savejson',   rootname, obj, opt)
+ *   [data, needdecode] = jdai_mex('loadyaml',   input, opt)   % YAML file name or text (experimental)
+ *   text               = jdai_mex('saveyaml',   rootname, obj, opt)
+ *   ver                = jdai_mex('version')
+ *   n                  = jdai_mex('threads' [, n])
  *
  * The values follow jsonlab's loadbj.m exactly: typed scalars keep their class, strings are
  * their bytes as chars, lists of same-sized numbers are joined as loadbj joins them (row-major),
@@ -3220,7 +3222,7 @@ private:
 
 void save_binary(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai('savebj', rootname, obj, opt)");
+        mexErrMsgIdAndTxt("jdai:usage", "jdai.savebj(rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -4589,7 +4591,7 @@ private:
 
 void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai('savejson', rootname, obj, opt)");
+        mexErrMsgIdAndTxt("jdai:usage", "jdai.savejson(rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -5352,7 +5354,7 @@ bool needs_encode(const mxArray* v) {
 /** @brief saveyaml: jdataencode (as saveyaml.m calls it), then saveyaml.m's writer */
 void save_yaml(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai('saveyaml', rootname, obj, opt)");
+        mexErrMsgIdAndTxt("jdai:usage", "jdai.saveyaml(rootname, obj, opt)");
     }
 
     if (o.get("Encoding")) {
@@ -5457,7 +5459,7 @@ void save_yaml(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
 
 void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
     if (nrhs < 1 || !mxIsChar(prhs[0])) {
-        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai('loadbj'|'loadubjson'|'loadjson'|'loadyaml', input, opt), jdai('savebj'|'savejson'|'saveyaml', rootname, obj, opt), jdai('version'), jdai('threads', n); see help jdai");
+        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai_mex('loadbj'|'loadubjson'|'loadjson'|'loadyaml', input, opt), jdai_mex('savebj'|'savejson'|'saveyaml', rootname, obj, opt), jdai_mex('version'), jdai_mex('threads', n); the jdai class calls it (help jdai)");
     }
 
     char* cmd = mxArrayToString(prhs[0]);
@@ -5477,7 +5479,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             plhs[0] = mxCreateDoubleScalar(threads());
         } else if (op == "loadjson") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai('loadjson', input, opt): no input");
+                mexErrMsgIdAndTxt("jdai:usage", "jdai.loadjson(input, opt): no input");
             }
 
             load_json(nlhs, plhs, prhs[1], o);
@@ -5487,7 +5489,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             save_json(nlhs, plhs, nrhs, prhs, so);
         } else if (op == "loadyaml") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai('loadyaml', input, opt): no input");
+                mexErrMsgIdAndTxt("jdai:usage", "jdai.loadyaml(input, opt): no input");
             }
 
             load_yaml(nlhs, plhs, prhs[1], o);
@@ -5501,7 +5503,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             save_binary(nlhs, plhs, nrhs, prhs, so);
         } else if (op == "loadbj" || op == "loadubjson") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai('%s', input, opt): no input", op.c_str());
+                mexErrMsgIdAndTxt("jdai:usage", "jdai.%s(input, opt): no input", op.c_str());
             }
 
             load_binary(nlhs, plhs, prhs[1], o, op == "loadubjson");
