@@ -1901,8 +1901,71 @@ private:
         }
     }
 
-    /** @brief Record e of a column, as loadbj's decode_soa_column gives it */
-    mxArray* cell_of(const Value& col, std::size_t e, std::size_t count) {
+    /**
+     * @brief One record's nested array field from a row-major column (elements from at, which
+     * moves past them), as loadbj.m's decode_array_value builds it: scalars join into a row, rows
+     * of one size into the rows of a matrix, anything else into a 1 x n cell
+     */
+    static mxArray* soa_array(const NDArray& a, std::size_t& at, const std::vector<std::uint64_t>& shape, std::size_t level) {
+        const std::size_t n = static_cast<std::size_t>(shape[level]);
+        const std::size_t es = dtype_size(a.dtype);
+        const bool b = a.dtype == DType::Bool;
+
+        if (n == 0) {
+            return mxCreateDoubleMatrix(0, 0, mxREAL);
+        }
+
+        if (level + 1 == shape.size()) {
+            mxArray* r = b ? mxCreateLogicalMatrix(1, static_cast<mwSize>(n)) : mxCreateNumericMatrix(1, static_cast<mwSize>(n), class_of(a.dtype), mxREAL);
+            std::memcpy(mxGetData(r), a.bytes() + at * es, n * es);
+            at += n;
+            return r;
+        }
+
+        std::vector<mxArray*> c(n);
+        bool scalars = true, rows = true;
+
+        for (std::size_t k = 0; k < n; ++k) {
+            c[k] = soa_array(a, at, shape, level + 1);
+            scalars = scalars && !mxIsCell(c[k]) && mxGetNumberOfElements(c[k]) == 1;
+            rows = rows && !mxIsCell(c[k]) && mxGetNumberOfDimensions(c[k]) == 2 && mxGetM(c[k]) == 1 && mxGetN(c[k]) > 0 &&
+                   mxGetN(c[k]) == mxGetN(c[0]);
+        }
+
+        mxArray* r = nullptr;
+
+        if (scalars || rows) {
+            // [elems{:}] for scalars, vertcat(elems{:}) for rows
+            const std::size_t m = scalars ? 1 : mxGetN(c[0]);
+            const mwSize rr = scalars ? 1 : static_cast<mwSize>(n), cc = scalars ? static_cast<mwSize>(n) : static_cast<mwSize>(m);
+            r = b ? mxCreateLogicalMatrix(rr, cc) : mxCreateNumericMatrix(rr, cc, class_of(a.dtype), mxREAL);
+            std::uint8_t* d = static_cast<std::uint8_t*>(mxGetData(r));
+
+            for (std::size_t k = 0; k < n; ++k) {
+                const std::uint8_t* x = static_cast<const std::uint8_t*>(mxGetData(c[k]));
+
+                for (std::size_t j = 0; j < m; ++j) {
+                    std::memcpy(d + (scalars ? k : k + j * n) * es, x + j * es, es);
+                }
+
+                mxDestroyArray(c[k]);
+            }
+
+            return r;
+        }
+
+        r = mxCreateCellMatrix(1, static_cast<mwSize>(n));
+
+        for (std::size_t k = 0; k < n; ++k) {
+            mxSetCell(r, static_cast<mwIndex>(k), c[k]);
+        }
+
+        return r;
+    }
+
+    /** @brief Record e of a column, as loadbj's decode_soa_column gives it (nrec: the number of
+     *  record dims leading the column's dims; the rest are an array field's shape) */
+    mxArray* cell_of(const Value& col, std::size_t e, std::size_t count, std::size_t nrec) {
         if (col.is_ndarray()) {
             const NDArray& a = col.nd();
             const std::size_t k = a.numel() / std::max<std::size_t>(count, 1);   // elements per record
@@ -1918,11 +1981,20 @@ private:
                 return r;
             }
 
-            // a fixed array: a 1 x k row (records are rows of the column, row-major)
             const NDArray rm = a.order == Order::RowMajor || a.order_free() ? a : a.to_order(Order::RowMajor);
+            const std::uint8_t* src = rm.bytes() + e * k * es;
+
+            if (a.dims.size() > nrec + 1) {
+                // a nested array field ([[U U U][U U U]]), as loadbj's decode_array_value builds it
+                const std::vector<std::uint64_t> shape(a.dims.begin() + static_cast<std::ptrdiff_t>(nrec), a.dims.end());
+                std::size_t at = e * k;
+                return soa_array(rm, at, shape, 0);
+            }
+
+            // a fixed 1-D array: a 1 x k row (records are rows of the column, row-major)
             mxArray* r = a.dtype == DType::Bool ? mxCreateLogicalMatrix(1, static_cast<mwSize>(k))
                          : mxCreateNumericMatrix(1, static_cast<mwSize>(k), class_of(a.dtype), mxREAL);
-            std::memcpy(mxGetData(r), rm.bytes() + e * k * es, k * es);
+            std::memcpy(mxGetData(r), src, k * es);
             return r;
         }
 
@@ -1988,7 +2060,7 @@ private:
 
         for (std::size_t e = 0; e < count; ++e) {
             for (std::size_t l = 0; l < ls.size(); ++l) {
-                set_path(s, e, ls[l].path, 0, cell_of(*ls[l].column, e, count), v, ls);
+                set_path(s, e, ls[l].path, 0, cell_of(*ls[l].column, e, count, dims.size()), v, ls);
             }
         }
 
