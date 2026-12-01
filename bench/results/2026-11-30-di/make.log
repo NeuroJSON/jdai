@@ -1,0 +1,107 @@
+Consolidate compiler generated dependencies of target jdai_thirdparty
+Consolidate compiler generated dependencies of target jdai_objs
+[ 15%] Building CXX object CMakeFiles/jdai_objs.dir/src/zmat.cpp.o
+[ 15%] Building CXX object CMakeFiles/jdai_objs.dir/src/deflate.cpp.o
+[ 15%] Building CXX object CMakeFiles/jdai_objs.dir/src/labelac.cpp.o
+[ 15%] Building CXX object CMakeFiles/jdai_objs.dir/src/zstd.cpp.o
+[ 16%] Building CXX object CMakeFiles/jdai_objs.dir/src/lzcodecs.cpp.o
+[ 16%] Building CXX object CMakeFiles/jdai_objs.dir/src/threads.cpp.o
+[ 17%] Building CXX object CMakeFiles/jdai_objs.dir/src/value.cpp.o
+[ 39%] Built target jdai_thirdparty
+[ 40%] Building CXX object CMakeFiles/jdai_objs.dir/src/ndops.cpp.o
+[ 42%] Building CXX object CMakeFiles/jdai_objs.dir/src/bjdata_read.cpp.o
+[ 42%] Building CXX object CMakeFiles/jdai_objs.dir/src/bjdata_write.cpp.o
+[ 43%] Building CXX object CMakeFiles/jdai_objs.dir/src/fileio.cpp.o
+[ 44%] Building CXX object CMakeFiles/jdai_objs.dir/src/msgpack.cpp.o
+[ 45%] Building CXX object CMakeFiles/jdai_objs.dir/src/json.cpp.o
+[ 46%] Building CXX object CMakeFiles/jdai_objs.dir/src/yaml.cpp.o
+[ 47%] Building CXX object CMakeFiles/jdai_objs.dir/src/chunks.cpp.o
+[ 48%] Building CXX object CMakeFiles/jdai_objs.dir/src/jdata.cpp.o
+[ 50%] Building CXX object CMakeFiles/jdai_objs.dir/src/mmap.cpp.o
+[ 51%] Building CXX object CMakeFiles/jdai_objs.dir/src/builder.cpp.o
+[ 52%] Building CXX object CMakeFiles/jdai_objs.dir/src/api.cpp.o
+[ 53%] Building CXX object CMakeFiles/jdai_objs.dir/src/capi.cpp.o
+[ 54%] Building CXX object CMakeFiles/jdai_objs.dir/src/jdata_class.cpp.o
+[ 55%] Built target jdai_objs
+[ 56%] Linking CXX static library libjdai.a
+[ 57%] Linking CXX shared library libjdai.so
+[ 57%] Built target jdai_shared
+[ 57%] Built target jdai_static
+Consolidate compiler generated dependencies of target jdaiconv
+Consolidate compiler generated dependencies of target example_c_hello_jdata_c11
+Consolidate compiler generated dependencies of target example_c_hello_jdata_c99
+Consolidate compiler generated dependencies of target example_hello_jdata
+Consolidate compiler generated dependencies of target example_arrays
+Consolidate compiler generated dependencies of target test_value
+Consolidate compiler generated dependencies of target example_user_types
+Consolidate compiler generated dependencies of target test_codec
+[ 58%] Linking CXX executable example_c_hello_jdata_c11
+[ 60%] Linking CXX executable example_c_hello_jdata_c99
+[ 60%] Building CXX object CMakeFiles/jdaiconv.dir/tools/jdaiconv.cpp.o
+[ 62%] Building CXX object CMakeFiles/example_hello_jdata.dir/examples/cpp/hello_jdata.cpp.o
+[ 64%] Building CXX object CMakeFiles/example_user_types.dir/examples/cpp/user_types.cpp.o
+[ 64%] Building CXX object CMakeFiles/example_arrays.dir/examples/cpp/arrays.cpp.o
+[ 64%] Building CXX object tests/CMakeFiles/test_value.dir/test_value.cpp.o
+[ 65%] Building CXX object tests/CMakeFiles/test_codec.dir/test_codec.cpp.o
+[ 66%] Built target example_c_hello_jdata_c11
+[ 67%] Built target example_c_hello_jdata_c99
+Consolidate compiler generated dependencies of target test_bjdata
+Consolidate compiler generated dependencies of target test_json
+[ 68%] Building CXX object tests/CMakeFiles/test_bjdata.dir/test_bjdata.cpp.o
+[ 69%] Building CXX object tests/CMakeFiles/test_json.dir/test_json.cpp.o
+[ 70%] Linking CXX executable example_hello_jdata
+[ 71%] Linking CXX executable jdaiconv
+[ 71%] Built target example_hello_jdata
+Consolidate compiler generated dependencies of target test_jdata
+[ 72%] Building CXX object tests/CMakeFiles/test_jdata.dir/test_jdata.cpp.o
+[ 73%] Linking CXX executable test_value
+[ 73%] Built target jdaiconv
+Consolidate compiler generated dependencies of target test_api
+[ 74%] Building CXX object tests/CMakeFiles/test_api.dir/test_api.cpp.o
+[ 74%] Built target test_value
+[ 75%] Linking CXX executable example_arrays
+Consolidate compiler generated dependencies of target test_mmap
+[ 76%] Building CXX object tests/CMakeFiles/test_mmap.dir/test_mmap.cpp.o
+[ 77%] Linking CXX executable test_codec
+[ 77%] Built target example_arrays
+[ 77%] Built target test_codec
+Consolidate compiler generated dependencies of target test_jdata_class
+[ 78%] Building CXX object tests/CMakeFiles/test_jdata_class.dir/test_jdata_class.cpp.o
+Consolidate compiler generated dependencies of target test_codec_more
+[ 79%] Building CXX object tests/CMakeFiles/test_codec_more.dir/test_codec_more.cpp.o
+[ 80%] Linking CXX executable example_user_types
+[ 80%] Built target example_user_types
+Consolidate compiler generated dependencies of target test_more
+[ 81%] Building CXX object tests/CMakeFiles/test_more.dir/test_more.cpp.o
+[ 82%] Linking CXX executable test_json
+[ 82%] Built target test_json
+[ 83%] Building CXX object tests/CMakeFiles/test_yaml.dir/test_yaml.cpp.o
+[ 84%] Linking CXX executable test_bjdata
+[ 84%] Built target test_bjdata
+Consolidate compiler generated dependencies of target test_capi
+[ 85%] Linking CXX executable test_capi
+[ 86%] Linking CXX executable test_api
+[ 87%] Built target test_capi
+Consolidate compiler generated dependencies of target test_capi_jdata_c99
+[ 88%] Linking CXX executable test_capi_jdata_c99
+[ 89%] Linking CXX executable test_jdata
+[ 89%] Built target test_api
+Consolidate compiler generated dependencies of target test_capi_jdata_c11
+[ 90%] Linking CXX executable test_mmap
+[ 91%] Linking CXX executable test_capi_jdata_c11
+[ 92%] Built target test_capi_jdata_c99
+[ 92%] Built target test_jdata
+Consolidate compiler generated dependencies of target jdai_python
+[ 93%] Building CXX object bindings/python/CMakeFiles/jdai_python.dir/jdai_python.cpp.o
+[ 93%] Built target test_mmap
+[ 94%] Built target test_capi_jdata_c11
+[ 95%] Linking CXX executable test_yaml
+[ 95%] Built target test_yaml
+[ 96%] Linking CXX executable test_codec_more
+[ 96%] Built target test_codec_more
+[ 97%] Linking CXX executable test_jdata_class
+[ 97%] Built target test_jdata_class
+[ 98%] Linking CXX shared module jdai.cpython-310-x86_64-linux-gnu.so
+[100%] Linking CXX executable test_more
+[100%] Built target test_more
+[100%] Built target jdai_python

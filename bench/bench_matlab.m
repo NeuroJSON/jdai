@@ -16,7 +16,7 @@ if nargin < 2
     repeats = 3;
 end
 isoct = exist('OCTAVE_VERSION', 'builtin') ~= 0;
-if exist('jdai', 'file') ~= 3
+if exist('jdai_mex', 'file') ~= 3
     error('bench_matlab: jdai is not on the path');
 end
 
@@ -39,7 +39,7 @@ if isoct
 else
     engine = ['MATLAB ' version];
 end
-fprintf('# %s, jdai %s (%d threads), best of %d, files in %s\n', engine, jdai('version'), jdai('threads'), repeats, folder);
+fprintf('# %s, jdai %s (%d threads), best of %d, files in %s\n', engine, jdai.version(), jdai.threads(), repeats, folder);
 fprintf('case,format,save_s,load_s,bytes\n');
 
 names = fieldnames(C);
@@ -65,10 +65,10 @@ end
 
 function F = formats(isoct, big, reference)
 % {name, extension, save(path, value), load(path)}
-F = {'jdai_bj', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', ''), @(p) loadbj(p); ...
-     'jdai_bj_zlib', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0), @(p) loadbj(p); ...
-     'jdai_bj_zstd', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zstd', 'CompressArraySize', 0), @(p) loadbj(p); ...
-     'jdai_json_zlib', 'json', @(p, v) savejson('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0), @(p) loadjson(p)};
+F = {'jdai_bj', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', '', 'Backend', 'mex'), @(p) loadbj(p, 'Backend', 'mex'); ...
+     'jdai_bj_zlib', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0, 'Backend', 'mex'), @(p) loadbj(p, 'Backend', 'mex'); ...
+     'jdai_bj_zstd', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zstd', 'CompressArraySize', 0, 'Backend', 'mex'), @(p) loadbj(p, 'Backend', 'mex'); ...
+     'jdai_json_zlib', 'json', @(p, v) savejson('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0, 'Backend', 'mex'), @(p) loadjson(p, 'Backend', 'mex')};
 if ~big || reference
     F = [F; {'m_bj_zlib', 'bjd', @(p, v) savebj('', v, 'FileName', p, 'Compression', 'zlib', 'CompressArraySize', 0, 'Backend', 'm'), ...
              @(p) loadbj(p, 'Backend', 'm'); ...
