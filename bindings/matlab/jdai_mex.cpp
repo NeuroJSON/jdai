@@ -760,7 +760,8 @@ private:
         const bool row = mxGetM(c) == 1;
 
         if (n == 0) {
-            return octave() ? mxCreateDoubleMatrix(0, 1, mxREAL) : mxCreateDoubleMatrix(0, 0, mxREAL);
+            // zeros(size(c)) in Octave, [] in MATLAB
+            return octave() ? mxCreateDoubleMatrix(mxGetM(c), mxGetN(c), mxREAL) : mxCreateDoubleMatrix(0, 0, mxREAL);
         }
 
         const mxArray* e0 = mxGetCell(c, 0);
@@ -786,8 +787,8 @@ private:
                 return nullptr;
             }
 
-            if (mxGetNumberOfElements(e) == 0 && !cells) {
-                continue;                    // [] contributes nothing to a concatenation
+            if (mxGetNumberOfElements(e) == 0 && (!cells || (mxGetM(e) == 0 && mxGetN(e) == 0))) {
+                continue;                    // [] (and in Octave {}) adds nothing to a concatenation
             }
 
             const std::size_t f = row ? mxGetM(e) : mxGetN(e);
@@ -803,6 +804,10 @@ private:
         }
 
         if (parts.empty()) {
+            if (cells) {
+                return mxCreateCellMatrix(0, 0);
+            }
+
             return mxCreateNumericMatrix(0, 0, cls == mxCHAR_CLASS || cls == mxLOGICAL_CLASS ? mxDOUBLE_CLASS : cls, mxREAL);
         }
 
@@ -915,8 +920,25 @@ private:
         return n;
     }
 
-    /** @brief nestbracket2dim's testuniform: whether loadjson takes the list as an N-D array */
-    static bool testuniform(const int* c, std::size_t len, int maxval) {
+    /**
+     * @brief nestbracket2dim's testuniform: whether loadjson takes the list as an N-D array.
+     * hasval: the list holds a value (not only brackets); without one, the earlier rules apply
+     * (the count of [[]] is that of [[7]])
+     */
+    static bool testuniform(const int* c, std::size_t len, int maxval, bool hasval) {
+        if (hasval && len > 1) {
+            // a flat list such as [1,2,3]: uniform, however many commas
+            int mx = c[0];
+
+            for (std::size_t i = 1; i + 1 < len; ++i) {
+                mx = std::max(mx, c[i]);
+            }
+
+            if (mx == c[0]) {
+                return true;
+            }
+        }
+
         if (len <= 2) {
             return false;
         }
@@ -935,7 +957,7 @@ private:
         }
 
         if (idx == len - 2 && c[0] < maxval) {
-            return testuniform(c + 1, len - 2, maxval);
+            return testuniform(c + 1, len - 2, maxval, hasval);
         }
 
         const std::size_t rows = idx + 1;
@@ -953,19 +975,43 @@ private:
                     return false;
                 }
             }
-
-            return true;
-        }
-
-        for (std::size_t col = 0; col + 1 < ncols; ++col) {
-            for (std::size_t r = 0; r < rows; ++r) {
-                if (c[r + col * rows] != c[r + (col + 1) * rows]) {
-                    return false;
+        } else {
+            for (std::size_t col = 0; col + 1 < ncols; ++col) {
+                for (std::size_t r = 0; r < rows; ++r) {
+                    if (c[r + col * rows] != c[r + (col + 1) * rows]) {
+                        return false;
+                    }
                 }
             }
         }
 
-        return true;
+        // every element has the same bracket pattern; the first must also be uniform, or a
+        // repeated ragged block such as [[[1,2,3],[4]],[[1,2,3],[4]]] passes
+        if (!hasval || c[1] == c[0] || idx < 3) {
+            return true;
+        }
+
+        std::vector<int> first(c + 1, c + idx + 1);
+
+        for (std::size_t i = 0; i < first.size(); ++i) {
+            --first[i];
+        }
+
+        return testuniform(first.data(), first.size(), maxval - 1, hasval);
+    }
+
+    /**
+     * @brief nestbracket2dim's verdict on a list: uniform (an N-D array), or ragged (the earlier
+     * rules took it for one and these do not; loadjson then reads it item by item)
+     */
+    static void bracket_verdict(const Value& v, int depth, bool& uniform, bool& ragged, double& want) {
+        std::vector<int> cnt;
+        int lev = 0;
+        skeleton(v, cnt, lev);
+        const bool hasval = leaf_count(v) > 0;
+        uniform = testuniform(cnt.data(), cnt.size(), depth, hasval);
+        ragged = !uniform && hasval && testuniform(cnt.data(), cnt.size(), depth, false);
+        want = histc_numel(cnt, depth);
     }
 
     /**
@@ -982,7 +1028,8 @@ private:
 
         for (std::size_t k = 0; k < m; ++k) {
             const mxArray* x = mxGetCell(e, static_cast<mwIndex>(k));
-            mxArray* r = x && mxIsCell(x) ? cell2mat(x) : nullptr;
+            // cell2mat returns an empty input as an empty double before it checks for a cell
+            mxArray* r = x && (mxIsCell(x) || mxIsEmpty(x)) ? cell2mat(x) : nullptr;
 
             if (!r) {
                 mxDestroyArray(col);
@@ -1033,13 +1080,15 @@ private:
             }
 
             if (sc.depth >= 2 && items[0].is_array()) {
-                std::vector<int> cnt;
-                int lev = 0;
-                skeleton(v, cnt, lev);
                 std::vector<std::size_t> dims;
+                bool uniform = false, ragged = false;
+                double want = 0;
+                bracket_verdict(v, sc.depth, uniform, ragged, want);
 
-                if (testuniform(cnt.data(), cnt.size(), sc.depth)) {
-                    if (!rectangular(v, 0, dims) || static_cast<double>(leaf_count(v)) != histc_numel(cnt, sc.depth)) {
+                if (ragged) {
+                    noeval = true;
+                } else if (uniform) {
+                    if (!rectangular(v, 0, dims) || static_cast<double>(leaf_count(v)) != want) {
                         noeval = true;
                     } else {
                         return true;
@@ -1135,19 +1184,17 @@ private:
                 }
 
                 std::vector<std::size_t> dims;
-                bool uniform = false;
+                bool uniform = false, ragged = false;
                 double want = 0;
 
                 if (sc.depth >= 2 && items[0].is_array()) {
-                    std::vector<int> cnt;
-                    int lev = 0;
-                    skeleton(v, cnt, lev);
-                    uniform = testuniform(cnt.data(), cnt.size(), sc.depth);
-                    want = histc_numel(cnt, sc.depth);
+                    bracket_verdict(v, sc.depth, uniform, ragged, want);
                 }
 
                 // parsendarray's reshape(obj, dims) needs as many numbers as the dims hold
-                if (uniform && (!rectangular(v, 0, dims) || static_cast<double>(leaf_count(v)) != want)) {
+                if (ragged) {
+                    noeval = true;              // a ragged block: the item-by-item path
+                } else if (uniform && (!rectangular(v, 0, dims) || static_cast<double>(leaf_count(v)) != want)) {
                     noeval = true;              // parsendarray's reshape fails: the item-by-item path
                 } else if (uniform) {
                     // an N-D array: element (i, j, ...) is list[i][j]...

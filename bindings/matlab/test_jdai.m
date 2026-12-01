@@ -3,7 +3,7 @@ function test_jdai(mode, filter)
 %
 %   test_jdai                       % loadbj cases; jsonlab must be on the path
 %   test_jdai('loadjson')           % loadjson cases (also 'savebj', 'savejson', 'mmap',
-%                                     'loadmsgpack', 'savemsgpack')
+%                                     'loadmsgpack', 'savemsgpack', 'loadyaml', 'saveyaml')
 %   test_jdai(mode, 'full')         % also the large files (> 200 KB; slow in the .m reference)
 %   test_jdai(mode, 'pattern')      % only the cases whose name contains pattern
 %
@@ -55,6 +55,16 @@ end
 
 if strcmp(mode, 'loadmsgpack')
     test_loadmsgpack(root);
+    return
+end
+
+if strcmp(mode, 'loadyaml')
+    test_loadyaml(jl);
+    return
+end
+
+if strcmp(mode, 'saveyaml')
+    test_save(@saveyaml, 'saveyaml', @loadyaml, filter);
     return
 end
 
@@ -150,7 +160,7 @@ for k = 1:numel(cases)
     try
         [got, needdecode] = jdaifun(input, varargin2struct(opt{:}));
         if needdecode
-            got = jdatadecode(got, 'Base64', strcmp(op, 'loadjson'), 'Recursive', 1, opt{:});
+            got = jdatadecode(got, 'Base64', any(strcmp(op, {'loadjson', 'loadyaml'})), 'Recursive', 1, opt{:});
         end
     catch err
         if strcmp(err.identifier, 'jdai:unsupported')
@@ -209,6 +219,11 @@ if strcmp(op, 'savejson')
                {'ArrayToStruct', 1}, {'SingletArray', 1}, {'SingletCell', 0}, {'FloatFormat', '%.5g'}, ...
                {'ParseLogical', 1}, {'EmptyArrayAsNull', 1}, {'ArrayIndent', 0}, {'ForceRootName', 1}, ...
                {'NaN', 'null', 'Inf', '1e999'}, {'Compression', 'zstd', 'Compact', 1, 'SingletArray', 1}};
+end
+if strcmp(op, 'saveyaml')
+    optsets = {{}, {'Compression', ''}, {'Compression', 'zlib', 'CompressArraySize', 0}, {'ArrayToStruct', 1}, ...
+               {'SingletArray', 1}, {'SingletCell', 0}, {'FloatFormat', '%.5g'}, {'IntFormat', '%d'}, ...
+               {'ParseLogical', 1}, {'Indent', 4}, {'FlowStyle', 1}, {'EmptyArrayAsNull', 1}, {'ForceRootName', 1}};
 end
 if strcmp(op, 'savemsgpack')
     optsets = {{}, {'Compression', ''}, {'Compression', 'zlib', 'CompressArraySize', 0}, {'PackedArray', 1}, ...
@@ -270,6 +285,10 @@ for k = 1:numel(vals)
                             strrep(r(max(1, at - 30):min(end, at + 40)), sprintf('\n'), '|'), ...
                             strrep(g(max(1, at - 30):min(end, at + 40)), sprintf('\n'), '|'));
                 end
+                continue
+            end
+            if strcmp(op, 'saveyaml') && isequal(char(ref), char(got))
+                nok = nok + 1;              % the same text (whether or not loadyaml.m reads it back)
                 continue
             end
             try
@@ -353,6 +372,42 @@ for k = 1:numel(hex)
 end
 cases{end + 1} = {'SimplifyCell 0', uint8(sscanf('92920102920304', '%2x')'), {'SimplifyCell', 0}, []};
 run_cases(cases, @loadmsgpack, 'loadmsgpack');
+end
+
+function test_loadyaml(jl)
+% YAML: jsonlab's YAML files, saveyaml's output of the sample values, and the subset loadyaml reads
+global JDAIMEX_TEST_FILTER
+cases = {};
+files = [dir(fullfile(jl, 'test', '*.yaml')); dir(fullfile(jl, 'examples', '*.yaml')); dir(fullfile(jl, 'examples', '*.yml'))];
+for k = 1:numel(files)
+    if files(k).bytes <= 2e5 || strcmp(JDAIMEX_TEST_FILTER, 'full')
+        cases{end + 1} = {files(k).name, fullfile(files(k).folder, files(k).name), {}, []};
+    end
+end
+vals = sample_values();
+optsets = {{}, {'Compression', 'zlib'}, {'FlowStyle', 1}, {'Indent', 4}, {'SingletArray', 1}};
+for k = 1:numel(vals)
+    for o = 1:numel(optsets)
+        try
+            t = saveyaml('', vals{k}{2}, optsets{o}{:}, 'Backend', 'm');
+        catch
+            continue
+        end
+        cases{end + 1} = {sprintf('%s %s', vals{k}{1}, opt_text(optsets{o})), t, {}, vals(k)};
+    end
+end
+nl = sprintf('\n');
+texts = {'a: 1', 'a: 1\nb: two\nc: [1, 2, 3]', '- 1\n- 2\n- 3', '- a\n- b', '- [1, 2]\n- [3, 4]', ...
+         'x:\n  - id: 1\n    v: 1.5\n  - id: 2\n    v: 2.5', 'k: "quoted: text"', 'k: ''single''''s''', ...
+         'b: [true, false]', 'n: ~\nm: null', 'f: .inf\ng: -.inf\nh: .nan', 'h: 0x1F\no: 0o17', ...
+         'y: yes\nz: no\nu: on\nw: off', '# a comment\na: 1  # trailing', 'm: {a: 1, b: [2, 3]}', ...
+         'e: []\nf: {}', 's: ""', '- - 1\n  - 2\n- - 3\n  - 4', 'nested:\n  deep:\n    v: [1.5e3, -2, 0.25]', ...
+         '---\na: 1\n---\nb: 2', 'a: 1\n...', 'list:\n- 1\n- 2', '"key with space": 1', 'a b: 1', ...
+         'v: [[1, 2], [3, 4]]', 'v: [[1], [2, 3]]', 'v: [[]]', 'v: [[7]]', 'k: it''s', 'm: -0\nn: 1e10'};
+for k = 1:numel(texts)
+    cases{end + 1} = {sprintf('yaml %s', strrep(texts{k}, '\n', '|')), strrep(texts{k}, '\n', nl), {}, []};
+end
+run_cases(cases, @loadyaml, 'loadyaml');
 end
 
 function test_loadjson(root, jl)

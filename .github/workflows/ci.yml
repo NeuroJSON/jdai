@@ -12,7 +12,7 @@ concurrency:
 env:
   # jsonlab, the reference implementation jdai is checked against (test_jdai.m)
   JSONLAB_REPO: NeuroJSON/jsonlab
-  JSONLAB_REF: efaaea730d4954de20eeb064d06dc572b56239d4
+  JSONLAB_REF: ee98cc86cf06bfed3fb08ee2134a5645b40d3445
 
 jobs:
   linux:
@@ -143,7 +143,7 @@ jobs:
       - name: jdai against jsonlab's .m readers and writers
         run: >
           octave --no-gui --eval "try, pkg load zmat; end; addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
-          test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack')"
+          test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack'); test_jdai('loadyaml'); test_jdai('saveyaml')"
 
   matlab:
     name: matlab (jdai vs jsonlab)
@@ -171,4 +171,4 @@ jobs:
           command: >
             cd('bindings/matlab'); make_jdai('../../build/libjdai.a'); cd('../..');
             addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
-            test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack');
+            test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack'); test_jdai('loadyaml'); test_jdai('saveyaml');
