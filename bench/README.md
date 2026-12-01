@@ -19,6 +19,20 @@ fixed commit; the volume is a seeded synthetic field the shape of colin27 unless
 `machine.txt` and `summary.md`, the tables in Markdown, by `summarize.py`). The script's header lists
 the environment variables (`OUT`, `WORK`, `VENV`, `DOCS`, `VOLUME`, `JDAI_BENCH_THREADS`).
 
+For the full set behind jdai's published comparisons (the format ranking, the 3-D volume, pyjdata,
+MATLAB and Octave), on a quiet machine:
+
+    sh bench/run_all.sh [repeats]                # from the jdai folder
+
+It runs `run_best.sh` (build, tests, `bench_best.py`), `bench_volume.py`, `bench_pyjdata.py`, and
+`bench_matlab.m` in MATLAB and in Octave when they are installed (the MEX files rebuilt from that
+build first), one after another, into one folder: `best.csv`, `volume.csv`, `pyjdata.csv`,
+`matlab.csv`, `octave.csv`. Its log notes, before each step, the load, the free 2 MiB memory blocks
+and the time to fill a fresh 32 MiB array: 1-3 ms is healthy, tens of ms mean fragmented memory,
+which slows every reader that allocates arrays (on a long-running Linux machine, compact it first:
+`echo 1 > /proc/sys/vm/compact_memory` as root). Settings: `OUT`, `VOLUME`, `PYJDATA`, `JSONLAB`,
+`SKIP`, `MATLAB_VMEM`/`OCTAVE_VMEM` (memory caps), `MATLAB_PRELOAD` (the script's header).
+
 CI runs the same script on every push and pull request (`.github/workflows/bench.yml`, Ubuntu and
 macOS runners): the tables are on the run's summary page and the CSV files in its artifact. Shared
 runners have few cores and noisy neighbours, so compare formats within one run rather than runs
@@ -30,7 +44,9 @@ with each other; the numbers below are from a quiet machine.
 | `bench_python.py` | `python bench_python.py FOLDER REPEATS [doc.json ...]` | the jdai module, numpy `.npz`, HDF5 (h5py), Arrow IPC and Parquet (pyarrow), pyjdata, `json`, orjson, msgpack, bjdata |
 | `bench_matlab.m` | `bench_matlab(FOLDER, REPEATS)` in MATLAB or Octave | jsonlab with the jdai MEX file, jsonlab's own `.m` code, `save -v7`/`-v7.3` (MATLAB), `-binary`/`-v7`/`-hdf5` (Octave) |
 | `bench_volume.py` | `python bench_volume.py VOLUME.bnii\|synthetic [out.csv]` | a chunked 3-D float32 volume: jdai N-D tiles (`load_region`, `update_region`) against Blosc2 NDim and chunked HDF5, the same tile shapes and codecs |
+| `bench_pyjdata.py` | `python bench_pyjdata.py FOLDER REPEATS` | the jdai module against pyjdata (the `jdata` package), BJData and JSON with zlib: the counterpart of `bench_matlab.m` |
 | `compare.sh` | `sh bench/compare.sh [repeats] [--full]` | all of the above that run without MATLAB, in one go (above) |
+| `run_all.sh` | `sh bench/run_all.sh [repeats]` | `run_best.sh`, `bench_volume.py`, `bench_pyjdata.py` and `bench_matlab.m` (MATLAB, Octave), in one go (above) |
 
 Cases: `rand_big` (2048 x 2048 normal doubles, 32 MiB, incompressible), `smooth_big` (a smooth signal,
 32 MiB), `zero_big` (zeros), `int_big` (int32 below 10^6, 16 MiB), `small` (1000 members of 1 x 100

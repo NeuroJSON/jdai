@@ -9,7 +9,7 @@
 # Builds into build-<host>, makes a Python venv with the formats compared (venv-<host>, outside the
 # source tree: $BENCH_VENV, default /dev/shm/jdaibench_$USER/venv-<host>), checks the build with the
 # test suites, writes the files to /dev/shm/jdaibench_$USER (a RAM disk) and the results to
-# bench/results/<date>-<host>/best.csv. Documents: jsonlab's test/ folder ($JSONLAB_TEST).
+# bench/results/<date>-<host>/best.csv ($OUT: another folder). Documents: jsonlab's test/ folder ($JSONLAB_TEST).
 set -e
 host=$(hostname -s)
 repeats=${1:-3}
@@ -17,7 +17,7 @@ here=$(pwd)
 work=/dev/shm/jdaibench_$USER
 venv=${BENCH_VENV:-$work/venv-$host}
 docs=${JSONLAB_TEST:-$here/../../jsonlab/test}
-out=$here/bench/results/$(date +%F)-$host
+out=${OUT:-$here/bench/results/$(date +%F)-$host}
 mkdir -p "$work" "$out"
 
 pkgs="pybind11 numpy h5py hdf5plugin blosc2 pyarrow orjson msgpack ormsgpack msgspec pysimdjson bjdata pytest"
