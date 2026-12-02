@@ -65,7 +65,12 @@ struct WriteOptions {
     /// chunked arrays with an _ArrayChunkIndex_: no-op slack after each chunk, 1/chunk_slack of its
     /// size (at least 64 bytes), so an updated chunk can grow in place (0: none)
     std::size_t chunk_slack = 0;
-    bool ubjson = false;                    ///< UBJSON Draft 12: big-endian, no u/m/M/h/B/E markers
+    /// uncompressed typed arrays: no-op bytes before the array (before its key in an object) so
+    /// that its elements start at a multiple of this many bytes from the start of the output (and
+    /// of the file: a JSON-Mmap table is padded to a multiple too), for zero-copy views of a
+    /// mapped file (DLPack, numpy, SIMD loads). 0 or 1: none; 64 is a cache line. Not with compact
+    std::size_t align = 0;
+    bool ubjson = false;                   ///< UBJSON Draft 12: big-endian, no u/m/M/h/B/E markers
     /// N-D arrays: write column-major arrays as #[[...]] (true), or convert them to row-major
     /// (false, the most portable)
     bool keep_order = true;

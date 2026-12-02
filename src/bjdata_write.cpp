@@ -145,6 +145,57 @@ struct Writer {
         word(c, marker_bytes(m));
     }
 
+    // ---- alignment (o.align) ----
+
+    /** @brief The bytes count(c) writes */
+    std::size_t count_bytes(std::uint64_t c) const {
+        return 1 + static_cast<std::size_t>(marker_bytes(count_marker(c)));
+    }
+
+    /** @brief The bytes of the header ndarray() writes before an uncompressed payload of v's
+     *  elements; 0 when it writes none (no N-D array, booleans, UBJSON, compact, empty) */
+    std::size_t payload_header(const Value& v) const {
+        if (o.align < 2 || !v.is_ndarray() || o.compact || big) {
+            return 0;
+        }
+
+        const NDArray& a = v.nd();
+
+        if (a.complex || a.dtype == DType::Bool || a.numel() == 0) {
+            return 0;
+        }
+
+        if (a.dims.size() == 1) {
+            return 4 + count_bytes(a.dims[0]);   // [ $ t # count
+        }
+
+        const bool write_cm = a.order == Order::ColMajor && !a.order_free() && o.keep_order;
+        const std::uint64_t mx = *std::max_element(a.dims.begin(), a.dims.end());
+        // [ $ t # ([) [ $ m # count dims... (])
+        return 4 + (write_cm ? 2 : 0) + 4 + count_bytes(a.dims.size()) +
+               a.dims.size() * static_cast<std::size_t>(marker_bytes(count_marker(mx)));
+    }
+
+    /** @brief Whether a member's array is aligned: not those of JData annotations (sizes, compressed
+     *  bytes, indices: small or of no use aligned), except the plain data of _ArrayData_ */
+    static bool aligned_member(const std::string& key) {
+        return key.size() < 3 || key.front() != '_' || key.back() != '_' || key == "_ArrayData_";
+    }
+
+    /** @brief No-op bytes so that a payload `ahead` bytes from here starts at a multiple of
+     *  o.align (written where a no-op may stand: before an item, a key or a root) */
+    void pad(std::size_t ahead) {
+        if (o.align < 2 || ahead == 0) {
+            return;
+        }
+
+        const std::size_t r = (pos() + ahead) % o.align;
+
+        if (r) {
+            cur.append(o.align - r, 'N');
+        }
+    }
+
     void key(const std::string& s) {
         count(s.size());
         put(s.data(), s.size());
@@ -1398,6 +1449,8 @@ struct Writer {
         ++level;
 
         for (std::size_t k = 0; k < items.size(); ++k) {
+            pad(payload_header(items[k]));
+
             if (o.locate && level == 1 && (items[k].is_array() || items[k].is_object() || items[k].is_ndarray())) {
                 // the containers in a root list: each one located (records, rows; not single numbers)
                 member = mmap_item("$", k);
@@ -1447,6 +1500,14 @@ struct Writer {
         const bool indexed = indexed_chunks(m);
 
         for (std::size_t k = 0; k < m.size(); ++k) {
+            if (o.align > 1 && aligned_member(m[k].first)) {
+                const std::size_t h = payload_header(m[k].second);
+
+                if (h) {
+                    pad(count_bytes(m[k].first.size()) + m[k].first.size() + h);
+                }
+            }
+
             key(m[k].first);
 
             if (o.locate && (level == 1 || (level == 2 && mmapi::payload_key(m[k].first)))) {
@@ -1537,6 +1598,7 @@ bool bjdata_soa_eligible(const Value& list, const WriteOptions& o) {
 void dump_bjdata(const Value& v, std::string& out, const WriteOptions& o) {
     Writer w(o, out, nullptr);
     w.origin = out.size();
+    w.pad(w.payload_header(v));
     const std::size_t a = w.pos();
     w.any(v);
 
@@ -1560,6 +1622,7 @@ std::size_t bjdata_pieces(const Value& v, const WriteOptions& o, std::vector<Pie
     std::shared_ptr<Held> h = std::make_shared<Held>();
     h->v = v;                               // its arrays stay alive with the pieces
     Writer w(o, h->cur, &h->chunks);
+    w.pad(w.payload_header(h->v));
     w.any(h->v);
     pieces.clear();
 
@@ -1637,6 +1700,10 @@ void BjdataStream::encoded_value(const Value& v, const std::string& member) {
         w.level = 3;                        // deeper: no locators
     }
 
+    if (pos() == 0) {
+        w.pad(w.payload_header(d_->held.back()));   // the root
+    }
+
     w.any(d_->held.back());
     d_->flushed = w.flushed;
 }
@@ -1659,7 +1726,7 @@ void BjdataStream::save(const std::string& path) {
         locate("$", 0, docsize);
     }
 
-    const std::string head = d_->table ? mmapi::table_for_document(d_->loc, docsize) : std::string();
+    const std::string head = d_->table ? mmapi::table_for_document(d_->loc, docsize, d_->w.align) : std::string();
     std::vector<Piece> ps;
 
     if (!head.empty()) {
@@ -1681,7 +1748,7 @@ std::string BjdataStream::bytes() {
         locate("$", 0, docsize);
     }
 
-    std::string out = d_->table ? mmapi::table_for_document(d_->loc, docsize) : std::string();
+    std::string out = d_->table ? mmapi::table_for_document(d_->loc, docsize, d_->w.align) : std::string();
     std::vector<Piece> ps;
     d_->pieces(ps);
 
@@ -1705,10 +1772,12 @@ void save_bjdata_prefixed(const std::string& path, const Value& v, const WriteOp
     std::string cur;
     std::vector<Chunk> chunks;
     Writer w(o, cur, &chunks);
+    w.pad(w.payload_header(v));
+    const std::size_t a = w.pos();
     w.any(v);
 
     if (o.locate) {
-        w.locate("$", 0, w.pos());
+        w.locate("$", a, w.pos());
     }
 
     // bytes before the document (a JSON-Mmap table), made once its size is known

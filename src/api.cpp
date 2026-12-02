@@ -1772,8 +1772,24 @@ std::string table_for(const MmapTable& loc, std::uint64_t docsize, bool json, st
 
 } // namespace
 
-std::string mmapi::table_for_document(const MmapTable& loc, std::uint64_t docsize) {
-    return table_for(loc, docsize, false, 0, 0);
+std::string mmapi::table_for_document(const MmapTable& loc, std::uint64_t docsize, std::size_t align) {
+    if (align < 2) {
+        return table_for(loc, docsize, false, 0, 0);
+    }
+
+    // the table, then no-op bytes up to a multiple of align, so that the document's aligned
+    // payloads stay aligned in the file; the locators count from the end of the table, so they
+    // move by the padding (the table's numbers have fixed widths: its size stays the same)
+    const std::size_t n = table_for(loc, docsize, false, 0, 0).size();
+    const std::size_t pad = (align - n % align) % align;
+    std::string t = table_for(loc, docsize, false, pad, pad);
+
+    if (t.size() != n) {
+        throw Error("bjdata: the JSON-Mmap table changed size when padded");
+    }
+
+    t.append(pad, 'N');
+    return t;
 }
 
 namespace {
@@ -1803,7 +1819,7 @@ std::string save_bytes(const Value& v, const SaveOptions& o) {
             MmapTable loc;
             w.locate = &loc;
             const std::string doc = dump_bjdata(e, w);
-            return table_for(loc, doc.size(), false, 0, 0) + doc;
+            return mmapi::table_for_document(loc, doc.size(), w.align) + doc;
         }
 
         throw Error("JSON-Mmap tables are written for JSON and BJData");
@@ -1855,7 +1871,7 @@ void save(const std::string& path, const Value& v, const SaveOptions& o) {
         }
 
         save_bjdata_prefixed(path, encoded(v, o, f), w, [&](std::uint64_t docsize) {
-            return table ? table_for(loc, docsize, false, 0, 0) : std::string();
+            return table ? mmapi::table_for_document(loc, docsize, w.align) : std::string();
         });
         return;
     }

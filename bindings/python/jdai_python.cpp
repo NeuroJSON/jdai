@@ -800,6 +800,18 @@ public:
             return Value::bignum(py::str(o).cast<std::string>());
         }
 
+        if (PyObject_HasAttrString(p, "__dlpack__")) {
+            // PyTorch, JAX, CuPy ... tensors in host memory: a numpy view of them (no copy); others
+            // (on a GPU) through __array__ below, where the library copies them to the host
+            try {
+                return (*this)(py::module_::import("numpy").attr("from_dlpack")(o), depth);
+            } catch (const py::error_already_set&) {
+                if (!PyObject_HasAttrString(p, "__array__")) {
+                    throw;
+                }
+            }
+        }
+
         if (PyObject_HasAttrString(p, "__array__")) {
             return (*this)(py::module_::import("numpy").attr("asarray")(o), depth);
         }
@@ -1060,7 +1072,8 @@ LoadOptions load_options(const std::string& format, bool decode, const std::stri
 
 SaveOptions save_options(const std::string& format, bool encode, py::object compression, int level, std::uint64_t compress_min,
                          bool annotate, int shuffle, py::object chunks, py::object indent, int float_digits,
-                         const std::string& nonfinite, py::object soa, double soa_threshold, bool compact, py::object mmap = py::none(), bool enums = true) {
+                         const std::string& nonfinite, py::object soa, double soa_threshold, bool compact, py::object mmap = py::none(), bool enums = true,
+                         std::size_t align = 0) {
     SaveOptions o;
     o.format = format_arg(format);
     o.encode = encode;
@@ -1156,6 +1169,7 @@ SaveOptions save_options(const std::string& format, bool encode, py::object comp
     }
 
     o.jdata.enums = enums;
+    o.binary.align = align;
     return o;
 }
 
@@ -1588,9 +1602,9 @@ py::object py_mmap(py::object path, bool scan) {
 #define JDAI_SAVE_ARGS                                                                                                    \
     py::object compression, int level, std::uint64_t compress_min, bool annotate, int shuffle, py::object chunks,       \
         py::object indent, int float_digits, const std::string &nonfinite, py::object soa, double soa_threshold, bool compact, \
-        py::object mmap, bool enums
+        py::object mmap, bool enums, std::size_t align
 
-#define JDAI_SAVE_PASS compression, level, compress_min, annotate, shuffle, chunks, indent, float_digits, nonfinite, soa, soa_threshold, compact, mmap, enums
+#define JDAI_SAVE_PASS compression, level, compress_min, annotate, shuffle, chunks, indent, float_digits, nonfinite, soa, soa_threshold, compact, mmap, enums, align
 
 // ----------------------------------------------------------------------
 // Python objects straight to BJData (a jdai::BjdataStream): no jdai::Value tree for plain values
@@ -2156,7 +2170,8 @@ private:
 bool g_direct = true;                       ///< jdai._set_direct(False): the Value path (for tests)
 
 bool direct_bjdata(const SaveOptions& o) {
-    return g_direct && o.format == Format::BJData && !o.binary.compact && !o.binary.ubjson && !o.binary.typed_objects && o.binary.typed_list_min == 0;
+    return g_direct && o.format == Format::BJData && !o.binary.compact && !o.binary.ubjson && !o.binary.typed_objects && o.binary.typed_list_min == 0 &&
+           o.binary.align < 2;   // aligned payloads: the Value path places the padding
 }
 
 bool wants_table(const SaveOptions& o, const std::string& path) {
@@ -2389,7 +2404,7 @@ PYBIND11_MODULE(jdai, m) {
           py::arg("compression") = py::none(), py::arg("level") = 0, py::arg("compress_min") = 300, py::arg("annotate") = false,
           py::arg("shuffle") = 0, py::arg("chunks") = py::none(), py::arg("indent") = py::none(), py::arg("float_digits") = 0,
           py::arg("nonfinite") = "jdata", py::arg("soa") = "col", py::arg("soa_threshold") = 0.5, py::arg("compact") = false,
-          py::arg("mmap") = py::none(), py::arg("enum") = true, py::arg("repack") = 0.0);
+          py::arg("mmap") = py::none(), py::arg("enum") = true, py::arg("align") = 0, py::arg("repack") = 0.0);
 
     const char* save_doc =
         "Write a document. format: 'auto' (from the file name; BJData otherwise), 'json', 'bjdata', 'ubjson', 'msgpack'.\n"
@@ -2402,19 +2417,21 @@ PYBIND11_MODULE(jdai, m) {
         "same-shaped dicts, soa_threshold, compact (smallest integer types). mmap: a JSON-Mmap table before the\n"
         "document (None: for .pmat, .jmat, .bmmap and .jmmap files; JSON and BJData), for jdai.update and keys=.\n"
         "enum: lists of 16 or more strings with at most half as many distinct ones are stored as JData\n"
-        "enumerations (_EnumKey_ / _EnumValue_: each distinct string once, and integer codes); read back as lists.";
+        "enumerations (_EnumKey_ / _EnumValue_: each distinct string once, and integer codes); read back as lists.\n"
+        "align: BJData: uncompressed arrays start at multiples of this many bytes in the file (no-op padding), so\n"
+        "that load(..., view=True) gives aligned zero-copy views (64 is a cache line; 0: none).";
 
     m.def("save", &py_save, save_doc, py::arg("obj"), py::arg("path"), py::arg("format") = "auto", py::arg("encode") = true,
           py::arg("compression") = py::none(), py::arg("level") = 0, py::arg("compress_min") = 300, py::arg("annotate") = false,
           py::arg("shuffle") = 0, py::arg("chunks") = py::none(), py::arg("indent") = py::none(), py::arg("float_digits") = 0,
           py::arg("nonfinite") = "jdata", py::arg("soa") = "col", py::arg("soa_threshold") = 0.5, py::arg("compact") = false,
-          py::arg("mmap") = py::none(), py::arg("enum") = true);
+          py::arg("mmap") = py::none(), py::arg("enum") = true, py::arg("align") = 0);
     m.def("dumps", &py_dumps, "Write a document to bytes (BJData by default; format='json' or 'yaml' gives str). Options as for save().",
           py::arg("obj"), py::arg("format") = "bjdata", py::arg("encode") = true, py::arg("compression") = py::none(),
           py::arg("level") = 0, py::arg("compress_min") = 300, py::arg("annotate") = false, py::arg("shuffle") = 0,
           py::arg("chunks") = py::none(), py::arg("indent") = py::none(), py::arg("float_digits") = 0,
           py::arg("nonfinite") = "jdata", py::arg("soa") = "col", py::arg("soa_threshold") = 0.5, py::arg("compact") = false,
-          py::arg("mmap") = py::none(), py::arg("enum") = true);
+          py::arg("mmap") = py::none(), py::arg("enum") = true, py::arg("align") = 0);
 
     m.def("encode", &py_encode,
           "JData-annotate the numpy arrays in a value (as save() would): N-D, complex and compressed arrays become\n"

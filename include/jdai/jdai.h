@@ -74,7 +74,9 @@ enum {
     JDAI_LOAD_ROWMAJOR = 2,                  /**< decoded arrays in row-major memory */
     JDAI_LOAD_COLMAJOR = 4,                  /**< decoded arrays in column-major memory */
     JDAI_NUMERIC_ARRAYS = 8,                 /**< JSON: rectangular lists of numbers as N-D arrays */
-    JDAI_SOA_COLUMNS = 16                    /**< structure-of-arrays records as columns */
+    JDAI_SOA_COLUMNS = 16,                   /**< structure-of-arrays records as columns */
+    JDAI_ZERO_COPY = 32                      /**< jdai_load_file, BJData: uncompressed arrays are views
+                                                  of the mapped file (no copy; see the align option) */
 };
 
 /** @brief Save settings; jdai_save_options_init fills in the defaults */
@@ -90,7 +92,9 @@ typedef struct {
     int soa;                                /**< BJData records: 0 none, 1 columnar (default), 2 interleaved */
     int indent;                             /**< JSON: spaces per level (0: compact), -1 for a tab */
     int float_digits;                       /**< JSON: 0 for the shortest round trip, else %.Ng */
-    int reserved[8];
+    int align;                              /**< BJData: uncompressed arrays start at multiples of this
+                                                 many bytes in the file (0: no padding; 64 a cache line) */
+    int reserved[7];
 } jdai_save_options;
 
 /** @brief The library version ("major.minor.patch") */
@@ -176,6 +180,22 @@ JDAI_API int jdai_array_append(jdai_value* arr, jdai_value* item);
 JDAI_API int jdai_object_set(jdai_value* obj, const char* key, jdai_value* item);
 /** @brief Writable memory of an N-D array this caller owns */
 JDAI_API void* jdai_nd_mutable_data(jdai_value* v);
+
+/* ---- DLPack: N-D arrays shared with numpy, PyTorch, JAX, ... (include <dlpack/dlpack.h>) ---- */
+
+struct DLManagedTensorVersioned;
+struct DLManagedTensor;
+
+/** @brief An N-D array as a DLPack 1.x tensor sharing its memory (copied only when not aligned to
+ *  its elements); the tensor keeps the memory alive after jdai_free(v). The caller owns it: call its
+ *  deleter, or hand it to a consumer that will. NULL (with jdai_last_error) when v is not one */
+JDAI_API struct DLManagedTensorVersioned* jdai_to_dlpack(const jdai_value* v);
+/** @brief An N-D array over a DLPack 1.x tensor's memory (strided tensors are copied); it takes t,
+ *  and calls t's deleter when the value is freed. NULL on failure, and then t is not taken */
+JDAI_API jdai_value* jdai_from_dlpack(struct DLManagedTensorVersioned* t);
+/** @brief The same with DLPack 0.x tensors (DLManagedTensor) */
+JDAI_API struct DLManagedTensor* jdai_to_dlpack_unversioned(const jdai_value* v);
+JDAI_API jdai_value* jdai_from_dlpack_unversioned(struct DLManagedTensor* t);
 
 /* ---- shorter forms (also the members of JData) ---- */
 

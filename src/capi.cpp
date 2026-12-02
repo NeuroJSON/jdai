@@ -10,6 +10,7 @@
 
 #include "jdai/jdai.h"
 #include "jdai/jdai.hpp"
+#include "jdai/dlpack.hpp"
 
 // jdai_value stays an incomplete type: a jdai_value* is a jdai::Value*
 namespace {
@@ -82,6 +83,7 @@ jdai::LoadOptions load_options(jdai_format format, int flags) {
                     : jdai::DecodeOptions::Keep;
     o.json.numeric_arrays = (flags & JDAI_NUMERIC_ARRAYS) != 0;
     o.binary.soa_columns = (flags & JDAI_SOA_COLUMNS) != 0;
+    o.binary.zero_copy = (flags & JDAI_ZERO_COPY) != 0;
     return o;
 }
 
@@ -102,6 +104,7 @@ jdai::SaveOptions save_options(const jdai_save_options* p) {
     o.binary.soa = c.soa == 0 ? jdai::WriteOptions::SoAOff : c.soa == 2 ? jdai::WriteOptions::SoARow : jdai::WriteOptions::SoAColumn;
     o.json.indent = c.indent < 0 ? std::string("\t") : std::string(static_cast<std::size_t>(c.indent), ' ');
     o.json.float_digits = c.float_digits;
+    o.binary.align = c.align > 0 ? static_cast<std::size_t>(c.align) : 0;
     return o;
 }
 
@@ -695,3 +698,29 @@ jdai_value* jdai_new_matrix(jdai_dtype t, size_t rows, size_t cols, const void* 
 }
 
 } // extern "C"
+
+// ---- DLPack ----
+
+DLManagedTensorVersioned* jdai_to_dlpack(const jdai_value* v) {
+    return guard<DLManagedTensorVersioned*>(nullptr, [&]() {
+        return jdai::to_dlpack(*V(v));
+    });
+}
+
+jdai_value* jdai_from_dlpack(DLManagedTensorVersioned* t) {
+    return guard<jdai_value*>(nullptr, [&]() {
+        return own(jdai::from_dlpack(t));
+    });
+}
+
+DLManagedTensor* jdai_to_dlpack_unversioned(const jdai_value* v) {
+    return guard<DLManagedTensor*>(nullptr, [&]() {
+        return jdai::to_dlpack_unversioned(*V(v));
+    });
+}
+
+jdai_value* jdai_from_dlpack_unversioned(DLManagedTensor* t) {
+    return guard<jdai_value*>(nullptr, [&]() {
+        return own(jdai::from_dlpack(t));
+    });
+}

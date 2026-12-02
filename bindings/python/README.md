@@ -39,7 +39,9 @@ obj = jdai.decode(ann)
 | `decimal.Decimal`              | high-precision number (`H`)                             | `decimal.Decimal`             |
 | `jdai.Extension(type, data)`    | BJData extension (`E`)                                  | `jdai.Extension`               |
 
-Arrays read from a file share jdai's memory (no copy). Column-major data keeps its layout and gets
+Arrays read from a file share jdai's memory (no copy). Any other object with `__dlpack__` (a
+PyTorch, JAX or CuPy tensor in host memory) is stored through a numpy view of it, with no copy;
+one that refuses (on a GPU) through its `__array__`. Column-major data keeps its layout and gets
 Fortran strides (`order="C"` or `"F"` on load asks for one layout). Text that is not valid UTF-8 is
 kept with surrogate escapes and written back unchanged.
 
@@ -49,7 +51,7 @@ kept with surrogate escapes and written back unchanged.
 
 `save(obj, path, format="auto", encode=True, compression=None, level=0, compress_min=300, annotate=False,
 shuffle=0, chunks=None, indent=None, float_digits=0, nonfinite="jdata", soa="col", soa_threshold=0.5,
-compact=False)`
+compact=False, mmap=None, enum=True, align=0)`
 
 - `compression`, `level`: the codec and its level (0: the codec's default). `compress_min`: only
   arrays with more elements are compressed (0: all). `shuffle`: byte-shuffle before compressing.
@@ -66,6 +68,11 @@ compact=False)`
   (`"col"` or `"row"`; `None` turns it off); `compact` stores whole-valued numbers and arrays (also
   floating-point ones) in the smallest integer type, as jsonlab's savebj does: smaller files, but the
   element type is not kept.
+- `align` (BJData): no-op bytes before each uncompressed array so that its elements start at a
+  multiple of this many bytes in the file (64 is a cache line; 0: no padding). The views that
+  `load(path, view=True)` gives are then aligned, as SIMD code and DLPack consumers (PyTorch, JAX)
+  want them: `torch.from_dlpack(jdai.load(f, view=True)["x"])` is a tensor over the mapped file.
+  Without it an array starts wherever its header ends, and numpy marks the view unaligned.
 - `enum` (default on): a list of 16 or more strings with at most half as many distinct ones is
   stored as a JData enumeration (`_EnumKey_`: each distinct string once; `_EnumValue_`: 1-based
   integer codes, 0 for `None`), much smaller and faster to read; it loads back as the same list.

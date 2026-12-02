@@ -782,3 +782,51 @@ def test_yaml_reading():
     assert jdai.loads("---\na: 1\n---\nb: 2\n", format="yaml") == [{"a": 1}, {"b": 2}]
     with pytest.raises(ValueError):
         jdai.loads("a: [1, 2\n", format="yaml")
+
+
+@pytest.mark.parametrize("ext", ["bjd", "pmat"])
+def test_aligned_zero_copy_views(tmp_path, ext):
+    """align=64: every uncompressed array of the file starts at a multiple of 64 bytes, so the views
+    load(view=True) gives are aligned (and so are the DLPack tensors numpy makes of them)"""
+    rng = np.random.default_rng(3)
+    d = {"a": rng.random(1000), "key_of_odd_length": np.arange(693, dtype=np.int16).reshape(7, 9, 11),
+         "f": np.asfortranarray(rng.random((5, 6))), "n": {"w": np.arange(10, dtype=np.uint64), "s": "x"},
+         "l": [np.arange(13, dtype=np.int32), "y"]}
+    f = tmp_path / ("al." + ext)
+    jdai.save(d, f, align=64)
+    v = jdai.load(f, view=True)
+    arrs = [v["a"], v["key_of_odd_length"], v["f"], v["n"]["w"], v["l"][0]]
+    assert all(a.flags.aligned and a.ctypes.data % 64 == 0 for a in arrs)
+    assert all(np.array_equal(a, b) for a, b in zip(arrs, [d["a"], d["key_of_odd_length"], d["f"], d["n"]["w"], d["l"][0]]))
+    t = np.from_dlpack(v["a"])
+    assert np.shares_memory(t, v["a"])
+    assert jdai.loads(jdai.dumps(d, align=64))["f"].flags.f_contiguous
+    jdai.save(d, f, align=0)
+    u = jdai.load(f, view=True)             # without: the arrays start wherever their headers end
+    assert any(a.ctypes.data % 8 for a in (u["a"], u["key_of_odd_length"], u["f"], u["n"]["w"], u["l"][0]))
+
+
+def test_values_with_dlpack_only():
+    """objects that offer __dlpack__ (PyTorch, JAX ... tensors) are stored through a numpy view;
+    those that refuse it (on a GPU) through __array__"""
+    x = np.random.default_rng(4).random((4, 5))
+
+    class OnlyDLPack:
+        def __dlpack__(self, **kw):
+            return x.__dlpack__(**kw)
+
+        def __dlpack_device__(self):
+            return x.__dlpack_device__()
+
+    class OnDevice:
+        def __dlpack__(self, **kw):
+            raise BufferError("not in host memory")
+
+        def __dlpack_device__(self):
+            return (2, 0)
+
+        def __array__(self, dtype=None, copy=None):
+            return np.arange(3.0)
+
+    assert np.array_equal(jdai.loads(jdai.dumps({"t": OnlyDLPack()}))["t"], x)
+    assert np.array_equal(jdai.loads(jdai.dumps({"t": OnDevice()}))["t"], np.arange(3.0))

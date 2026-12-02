@@ -45,6 +45,13 @@
   256 MiB of compressed doubles is 2-3 times faster (zstd+shuffle 351 -> 97 ms on a 64-core
   machine).
 
+- **Aligned payloads and DLPack** — `align=64` (`WriteOptions::align`, `jdaiconv --align 64`)
+  pads a BJData file with no-op bytes so that every uncompressed array starts at a multiple of 64
+  bytes, in a JSON-Mmap file too; `load(..., view=True)` then gives aligned zero-copy views.
+  `jdai/dlpack.hpp` (and `jdai_to_dlpack`/`jdai_from_dlpack` in C) exchanges N-D arrays with
+  PyTorch, JAX, CuPy and numpy as DLPack tensors, sharing their memory; in Python, `jdai.save`
+  stores any object with `__dlpack__` through a numpy view of it.
+
 ### jdai 0.1.1
 
 - **Records with integer fields as a structure of arrays** — a list of dicts (or BJData records)
@@ -176,6 +183,9 @@ jdai.load_region("scan.pmat", "image", (90,))     # one slice: only the tiles it
 jdai.update("scan.pmat", "n", 8)                  # in place
 jdai.update_region("scan.pmat", "image", (slice(0, 32), slice(0, 32), slice(0, 32)), block)
 jdai.load("raw.pmat", view=True)                  # uncompressed arrays as zero-copy views of the file
+
+jdai.save({"x": x}, "raw.bjd", align=64)           # every array at a multiple of 64 bytes in the file
+t = torch.from_dlpack(jdai.load("raw.bjd", view=True)["x"])   # a tensor over the mapped file, no copy
 ```
 
 The options (`compression`, `level`, `shuffle`, `chunks`, `soa`, `indent`, `nonfinite`, ...),
@@ -370,10 +380,29 @@ Functions return NULL, or a negative number, on failure, and `JData.error()` say
 namespace, so the `JData` object is declared for C only). See
 [examples/c/hello_jdata.c](examples/c/hello_jdata.c).
 
+N-D arrays go to and come from other libraries as [DLPack](https://dmlc.github.io/dlpack) tensors,
+with no copy (`#include "jdai/dlpack.hpp"`; in C, `jdai_to_dlpack`, `jdai_from_dlpack` and their
+`_unversioned` forms for DLPack 0.x). A tensor made by `jdai::to_dlpack` keeps the array's memory
+alive after the value is gone; one given to `jdai::from_dlpack` is released, through its deleter,
+with the last copy of the value. Loaded with `ReadOptions::zero_copy` (C: `JDAI_ZERO_COPY`), the
+uncompressed arrays of a BJData file are views of the mapped file; written with
+`WriteOptions::align` (C: `jdai_save_options.align`), they are aligned there too:
+
+```cpp
+jdai::SaveOptions so;
+so.binary.align = 64;                              // no-op padding before each uncompressed array
+jdai::save("vol.bjd", doc, so);
+
+jdai::LoadOptions lo;
+lo.binary.zero_copy = true;                        // arrays point into the mapped file
+DLManagedTensorVersioned* t = jdai::to_dlpack(jdai::load("vol.bjd", lo)["vol"]);
+// ... hand t to a consumer, which calls t->deleter(t) when done (the file stays mapped till then)
+```
+
 The headers in `include/jdai` document the rest: `value.hpp` and `convert.hpp` (the value and
 its conversions), `json.hpp` and `bjdata.hpp` (the parsers and writers), `jdata.hpp` (the
-annotations), `codec.hpp` (the codecs), `mmap.hpp` (JSON-Mmap tables) and `builder.hpp` (parsing
-into your own objects).
+annotations), `codec.hpp` (the codecs), `mmap.hpp` (JSON-Mmap tables), `builder.hpp` (parsing
+into your own objects) and `dlpack.hpp` (DLPack tensors).
 
 ## The jdaiconv command line tool
 
@@ -383,6 +412,7 @@ into your own objects).
 jdaiconv data.json data.bjd                      # JSON to BJData
 jdaiconv -z zstd -s data.bjd data.jdt            # to JSON with zstd-compressed, shuffled arrays
 jdaiconv -z zlib --chunks auto vol.bnii vol.pmat # N-D tiles
+jdaiconv --align 64 vol.bnii vol_aligned.bjd     # uncompressed arrays at multiples of 64 bytes
 jdaiconv -p data.bjd                             # a summary of the structure
 jdaiconv -v data.bjd                             # only check that it parses
 ```
@@ -587,3 +617,7 @@ the below open-source libraries, unmodified (see `licensing.json`):
    - Copyright (c) 2021 The fast_float authors (Daniel Lemire and contributors)
    - License: Apache License 2.0, MIT License or Boost Software License 1.0
    - Used for: exact, locale-independent number parsing in the JSON reader
+5. **DLPack**: https://github.com/dmlc/dlpack (version 1.1)
+   - Copyright the DLPack contributors
+   - License: Apache License 2.0 (third_party/dlpack/LICENSE)
+   - Used for: the tensor structs of `jdai/dlpack.hpp` (header only)

@@ -41,8 +41,10 @@ public:
     /** @brief Bytes of the document so far */
     std::size_t pos() const;
 
-    /** @brief v written as save() writes it. member: the path of the top-level member (or item) it
-     *  is the value of ("$.name", "$[3]"), empty when it is deeper; for the locators inside it */
+    /** @brief v written as save() writes it (with the align option, the payloads in it, and v's
+     *  own when it is the root, are aligned; a member's key written to out() is not padded). member:
+     *  the path of the top-level member (or item) it is the value of ("$.name", "$[3]"), empty when
+     *  it is deeper; for the locators inside it */
     void value(const Value& v, const std::string& member = std::string());
 
     /** @brief v as value() writes it, already JData-encoded (by jdata_encode with these options) */

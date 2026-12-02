@@ -80,6 +80,7 @@ set(JDAI_SRC
     src/builder.cpp
     src/api.cpp
     src/capi.cpp
+    src/dlpack.cpp
     src/jdata_class.cpp
     src/capi_struct.c
 )
@@ -88,7 +89,7 @@ add_library(jdai_objs OBJECT ${JDAI_SRC})
 if(JDAI_CODEC_DEFS)
     target_compile_definitions(jdai_objs PRIVATE ${JDAI_CODEC_DEFS})
 endif()
-target_include_directories(jdai_objs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(jdai_objs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dlpack/include)
 target_include_directories(jdai_objs SYSTEM PRIVATE third_party/lz4 third_party/lzma-sdk third_party/ryu third_party/fast_float/include)
 if(NOT MSVC)
     target_compile_options(jdai_objs PRIVATE -Wall -Wextra -pedantic)
@@ -104,7 +105,8 @@ else()
     set_target_properties(jdai_static PROPERTIES OUTPUT_NAME jdai)
 endif()
 target_include_directories(jdai_static PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/dlpack/include> $<INSTALL_INTERFACE:include>)
 target_link_libraries(jdai_static PUBLIC Threads::Threads)
 add_library(jdai::jdai ALIAS jdai_static)
 
@@ -112,7 +114,8 @@ if(JDAI_BUILD_SHARED)
     add_library(jdai_shared SHARED $<TARGET_OBJECTS:jdai_objs> $<TARGET_OBJECTS:jdai_thirdparty>)
     set_target_properties(jdai_shared PROPERTIES OUTPUT_NAME jdai VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
     target_include_directories(jdai_shared PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/dlpack/include> $<INSTALL_INTERFACE:include>)
     target_link_libraries(jdai_shared PUBLIC Threads::Threads)
     if(WIN32)
         # data (the C interface's JData struct) is exported only when marked: functions are
@@ -174,6 +177,8 @@ if(SKBUILD)
 endif()
 
 install(DIRECTORY include/jdai DESTINATION include)
+# jdai/dlpack.hpp includes <dlpack/dlpack.h> (DLPack 1.1, Apache-2.0)
+install(FILES third_party/dlpack/include/dlpack/dlpack.h DESTINATION include/dlpack)
 install(TARGETS jdai_static ARCHIVE DESTINATION lib)
 if(JDAI_BUILD_SHARED)
     install(TARGETS jdai_shared LIBRARY DESTINATION lib RUNTIME DESTINATION bin ARCHIVE DESTINATION lib)

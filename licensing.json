@@ -52,6 +52,18 @@
    "license_file": "third_party/fast_float/LICENSE-MIT",
    "authors": "Daniel Lemire and contributors",
    "usage": "exact, locale-independent number conversion in the JSON reader; header-only, unmodified"
+  },
+  {
+   "name": "DLPack",
+   "paths": [
+    "third_party/dlpack/*"
+   ],
+   "license": "Apache-2.0",
+   "version": "1.1 (tag v1.1, commit 3ea601bb413074c49a77c4ce3218bc08f8c4703c)",
+   "source_url": "https://github.com/dmlc/dlpack",
+   "license_file": "third_party/dlpack/LICENSE",
+   "authors": "the DLPack contributors",
+   "usage": "the tensor structs of jdai/dlpack.hpp and jdai_to_dlpack/jdai_from_dlpack (include/dlpack/dlpack.h); header-only, unmodified"
   }
  ]
 }

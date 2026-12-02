@@ -31,7 +31,7 @@ cd "$root"
 jobs=${JOBS:-8}
 src="src/deflate.cpp src/zstd.cpp src/labelac.cpp src/lzcodecs.cpp src/zmat.cpp src/threads.cpp src/value.cpp
      src/ndops.cpp src/bjdata_read.cpp src/bjdata_write.cpp src/fileio.cpp src/msgpack.cpp src/json.cpp src/yaml.cpp
-     src/chunks.cpp src/jdata.cpp src/mmap.cpp src/builder.cpp src/api.cpp src/capi.cpp src/jdata_class.cpp
+     src/chunks.cpp src/jdata.cpp src/mmap.cpp src/builder.cpp src/api.cpp src/capi.cpp src/dlpack.cpp src/jdata_class.cpp
      bindings/wasm/jdai_wasm.cpp"
 csrc="$(ls third_party/lz4/*.c; ls third_party/lzma-sdk/*.c | grep -v SwapBytes) third_party/ryu/ryu/d2s.c third_party/ryu/ryu/f2s.c"
 suffix=
@@ -53,8 +53,8 @@ fi
 if [ "$WRITERS" = off ]; then
     suffix=$suffix-ro
 fi
-inc="-Iinclude -isystem third_party/lz4 -isystem third_party/lzma-sdk -isystem third_party/ryu -isystem third_party/fast_float/include"
-exports=$(grep -ohE '^JDAI_API [^(]*\b(jdai_[a-z0-9_]+)\(' include/jdai/jdai.h | sed -E 's/.*\b(jdai_[a-z0-9_]+)\($/_\1/' | sort -u | tr '\n' ',')
+inc="-Iinclude -isystem third_party/dlpack/include -isystem third_party/lz4 -isystem third_party/lzma-sdk -isystem third_party/ryu -isystem third_party/fast_float/include"
+exports=$(grep -ohE '^JDAI_API [^(]*\b(jdai_[a-z0-9_]+)\(' include/jdai/jdai.h | sed -E 's/.*\b(jdai_[a-z0-9_]+)\($/_\1/' | grep -v dlpack | sort -u | tr '\n' ',')
 exports="${exports}_jw_last_error,_jw_set_threads,_jw_threads,_jw_compress,_jw_decompress,_jw_mmap_table,_jw_chunk_decode,_malloc,_free"
 rodef=
 if [ "$WRITERS" = off ]; then

@@ -38,6 +38,8 @@ void usage(std::FILE* f) {
                  "      --chunk-constants  store chunks whose elements are all one value as that number\n"
                  "      --mmap             write a JSON-Mmap table first (the default for .pmat, .jmat, .bmmap\n"
                  "                         and .jmmap files), for reading single members; --no-mmap: never\n"
+                 "      --align N          BJData: uncompressed arrays start at multiples of N bytes in the\n"
+                 "                         file (no-op padding), for zero-copy views of a mapped file (64)\n"
                  "  -c, --compact          BJData/MessagePack: whole numbers in the smallest integer type (as savebj)\n"
                  "  -i, --indent N         JSON indentation: 0 compact (default), N spaces, -1 a tab\n"
                  "      --soa MODE         BJData lists of records: col (default), row, off\n"
@@ -235,6 +237,19 @@ int main(int argc, char** argv) {
             so.mmap = SaveOptions::MmapOff;
         } else if (a == "-s" || a == "--shuffle") {
             so.jdata.shuffle = -1;
+        } else if (a == "--align") {
+            if (!need_arg(k, argc, a.c_str())) {
+                return 2;
+            }
+
+            const long n = std::atol(argv[++k]);
+
+            if (n < 0 || n > 65536) {
+                std::fprintf(stderr, "jdaiconv: --align takes 0 to 65536 bytes\n");
+                return 2;
+            }
+
+            so.binary.align = static_cast<std::size_t>(n);
         } else if (a == "-c" || a == "--compact") {
             so.binary.compact = true;
         } else if (a == "-i" || a == "--indent") {
