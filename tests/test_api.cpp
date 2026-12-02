@@ -119,6 +119,10 @@ TEST(load_save) {
 
     for (const char* ext : exts) {
         for (const char* z : zips) {
+            if (*z && !codec::has_method(z)) {
+                continue;                   // a codec this build leaves out
+            }
+
             SaveOptions so;
             so.jdata.compression = z;
             const std::string path = std::string(JDAI_TEST_OUT) + "/test_api_out" + ext;
@@ -188,6 +192,10 @@ TEST(threads) {
     const char* const zips[] = {"zlib", "zstd", "lz4"};
 
     for (const char* z : zips) {
+        if (!codec::has_method(z)) {
+            continue;                       // a codec this build leaves out
+        }
+
         SaveOptions so;
         so.jdata.compression = z;
         so.jdata.compress_min = 100;

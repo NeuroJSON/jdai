@@ -33,6 +33,11 @@ void usage(std::FILE* f) {
                  "  -s, --shuffle          byte-shuffle compressed payloads (smaller files for numbers)\n"
                  "      --chunks SHAPE     compress arrays in chunks: N-D tiles (64,64,64), 1-D chunks (N), or\n"
                  "                         auto (tiles of about 256 KiB-1 MiB for arrays of 2 MiB or more)\n"
+                 "      --chunk-index      BJData: give chunked arrays an _ArrayChunkIndex_ (the byte offsets\n"
+                 "                         of their chunks), for reading single chunks directly\n"
+                 "      --chunk-constants  store chunks whose elements are all one value as that number\n"
+                 "      --mmap             write a JSON-Mmap table first (the default for .pmat, .jmat, .bmmap\n"
+                 "                         and .jmmap files), for reading single members; --no-mmap: never\n"
                  "  -c, --compact          BJData/MessagePack: whole numbers in the smallest integer type (as savebj)\n"
                  "  -i, --indent N         JSON indentation: 0 compact (default), N spaces, -1 a tab\n"
                  "      --soa MODE         BJData lists of records: col (default), row, off\n"
@@ -178,7 +183,10 @@ int main(int argc, char** argv) {
             so.jdata.compression = argv[++k];
 
             if (!codec::has_method(so.jdata.compression.c_str()) || so.jdata.compression == "base64") {
-                std::fprintf(stderr, "jdaiconv: unknown compression method '%s'\n", argv[k]);
+                const std::string& m = so.jdata.compression;
+                const bool left_out = m == "lz4" || m == "lz4hc" || m == "lzma" || m == "lzip" || m == "xz" || m == "labelac";
+                std::fprintf(stderr, left_out ? "jdaiconv: the %s codec is not in this build of jdai\n" : "jdaiconv: unknown compression method '%s'\n",
+                             argv[k]);
                 return 2;
             }
         } else if (a == "-l" || a == "--level") {
@@ -217,6 +225,14 @@ int main(int argc, char** argv) {
                 so.jdata.chunks.push_back(n);
                 at = end + 1;
             }
+        } else if (a == "--chunk-index") {
+            so.jdata.chunk_index = true;
+        } else if (a == "--chunk-constants") {
+            so.jdata.chunk_constants = true;
+        } else if (a == "--mmap") {
+            so.mmap = SaveOptions::MmapOn;
+        } else if (a == "--no-mmap") {
+            so.mmap = SaveOptions::MmapOff;
         } else if (a == "-s" || a == "--shuffle") {
             so.jdata.shuffle = -1;
         } else if (a == "-c" || a == "--compact") {

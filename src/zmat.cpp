@@ -114,9 +114,44 @@ int pick(int level, int def, int maxlevel) {
     return level > 0 ? std::min(level, maxlevel) : def;
 }
 
+/** @brief Whether a known method's code is in this build (JDAI_NO_LZMA, JDAI_NO_LZ4, JDAI_NO_LABELAC) */
+bool built_in(const char* m) {
+#ifdef JDAI_NO_LZMA
+    if (!std::strcmp(m, "lzma") || !std::strcmp(m, "lzip") || !std::strcmp(m, "xz")) {
+        return false;
+    }
+#endif
+#ifdef JDAI_NO_LZ4
+    if (!std::strcmp(m, "lz4") || !std::strcmp(m, "lz4hc")) {
+        return false;
+    }
+#endif
+#ifdef JDAI_NO_LABELAC
+    if (!std::strcmp(m, "labelac")) {
+        return false;
+    }
+#endif
+    (void)m;
+    return true;
+}
+
+bool known(const char* m) {
+    for (std::size_t k = 0; k < sizeof(kKnown) / sizeof(kKnown[0]); ++k) {
+        if (std::strcmp(m, kKnown[k]) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void check(const std::string& m) {
     if (has_method(m.c_str())) {
         return;
+    }
+
+    if (known(m.c_str())) {
+        throw std::invalid_argument("the " + m + " codec is not in this build of jdai");
     }
 
     if (m.compare(0, 6, "blosc2") == 0) {
@@ -218,13 +253,7 @@ Bytes base64_decode(const std::uint8_t* in, std::size_t n) {
 }
 
 bool has_method(const char* method) {
-    for (std::size_t k = 0; k < sizeof(kKnown) / sizeof(kKnown[0]); ++k) {
-        if (std::strcmp(method, kKnown[k]) == 0) {
-            return true;
-        }
-    }
-
-    return false;
+    return known(method) && built_in(method);
 }
 
 Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int level, const CodecOptions& o) {

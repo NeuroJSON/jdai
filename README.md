@@ -399,6 +399,11 @@ The CMake options are
 | `JDAI_BUILD_PYTHON` | `OFF` | the Python module (needs pybind11 and numpy) |
 | `JDAI_BUILD_EXAMPLES` | `ON` | the C++ examples (`examples/cpp`), run by `ctest` with the Python ones (`examples/python`) when the module is built |
 | `JDAI_BUILD_BENCH` | `OFF` | `bench_jdai`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDAI_NLOHMANN_INCLUDE=dir`) |
+| `JDAI_WITH_LZMA` | `ON` | lzma, lzip and xz (the bundled LZMA SDK); `OFF` leaves them out |
+| `JDAI_WITH_LZ4` | `ON` | lz4 and lz4hc (the bundled LZ4); `OFF` leaves them out |
+| `JDAI_WITH_LABELAC` | `ON` | the experimental labelac codec; `OFF` leaves it out |
+
+A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma codec is not in this build of jdai". With all three off, `libjdai.a` goes from 2.9 to 2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
 
 for example
 

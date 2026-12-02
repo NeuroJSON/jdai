@@ -24,15 +24,34 @@ option(JDAI_BUILD_SHARED "Build libjdai as a shared library too" ON)
 option(JDAI_BUILD_PYTHON "Build the Python module (needs pybind11)" OFF)
 option(JDAI_BUILD_BENCH "Build the benchmark (bench/)" OFF)
 option(JDAI_BUILD_EXAMPLES "Build the C++ examples (examples/cpp; run by ctest with the tests)" ON)
+# codecs that can be left out (with their bundled sources) for a smaller library; a left-out codec's
+# functions throw, and codec::has_method() reports it as missing
+option(JDAI_WITH_LZMA "Include lzma, lzip and xz (the bundled LZMA SDK)" ON)
+option(JDAI_WITH_LZ4 "Include lz4 and lz4hc (the bundled LZ4)" ON)
+option(JDAI_WITH_LABELAC "Include the experimental labelac codec" ON)
 
 find_package(Threads REQUIRED)
 
 # bundled third-party C code (licensing.json): LZ4 (BSD-2-Clause), LZMA SDK (public domain),
 # Ryu (Apache-2.0 or BSL-1.0); fast_float (header-only) is included by src/json.cpp
-file(GLOB JDAI_LZ4_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lz4/*.c)
-file(GLOB JDAI_LZMA_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lzma-sdk/*.c)
-# SwapBytes.c (the SDK's byte-swap utility) is not used by the codecs, and its SIMD code needs GCC 4.9+
-list(FILTER JDAI_LZMA_SRC EXCLUDE REGEX "SwapBytes\\.c$")
+set(JDAI_LZ4_SRC "")
+set(JDAI_LZMA_SRC "")
+set(JDAI_CODEC_DEFS "")
+if(JDAI_WITH_LZ4)
+    file(GLOB JDAI_LZ4_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lz4/*.c)
+else()
+    list(APPEND JDAI_CODEC_DEFS JDAI_NO_LZ4)
+endif()
+if(JDAI_WITH_LZMA)
+    file(GLOB JDAI_LZMA_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lzma-sdk/*.c)
+    # SwapBytes.c (the SDK's byte-swap utility) is not used by the codecs, and its SIMD code needs GCC 4.9+
+    list(FILTER JDAI_LZMA_SRC EXCLUDE REGEX "SwapBytes\\.c$")
+else()
+    list(APPEND JDAI_CODEC_DEFS JDAI_NO_LZMA)
+endif()
+if(NOT JDAI_WITH_LABELAC)
+    list(APPEND JDAI_CODEC_DEFS JDAI_NO_LABELAC)
+endif()
 set(JDAI_RYU_SRC third_party/ryu/ryu/d2s.c third_party/ryu/ryu/f2s.c)
 add_library(jdai_thirdparty OBJECT ${JDAI_LZ4_SRC} ${JDAI_LZMA_SRC} ${JDAI_RYU_SRC})
 target_include_directories(jdai_thirdparty PRIVATE third_party/lz4 third_party/lzma-sdk third_party/ryu)
@@ -66,6 +85,9 @@ set(JDAI_SRC
 )
 
 add_library(jdai_objs OBJECT ${JDAI_SRC})
+if(JDAI_CODEC_DEFS)
+    target_compile_definitions(jdai_objs PRIVATE ${JDAI_CODEC_DEFS})
+endif()
 target_include_directories(jdai_objs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(jdai_objs SYSTEM PRIVATE third_party/lz4 third_party/lzma-sdk third_party/ryu third_party/fast_float/include)
 if(NOT MSVC)

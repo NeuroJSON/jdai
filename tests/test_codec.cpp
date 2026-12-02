@@ -5,6 +5,7 @@
 // holder's zmat (tests/reference/), plus round trips through the zmat method table.
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <random>
 #include <stdexcept>
@@ -62,11 +63,17 @@ TEST(zlib_gzip_reference) {
 TEST(zmat_reference) {
     const char* const methods[] = {"zlib", "gzip", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd"};
     int checked = 0;
+    bool all = true;
 
     for (const char* name : kCases) {
         const Bytes data = input(name);
 
         for (const char* m : methods) {
+            if (!codec::has_method(m)) {
+                all = false;                // a codec this build leaves out
+                continue;
+            }
+
             const std::string p = zm(std::string(name) + "." + m);
 
             if (!exists(p)) {
@@ -101,10 +108,15 @@ TEST(zmat_reference) {
         }
     }
 
-    CHECK(checked >= 50);
+    CHECK(checked >= (all ? 50 : 20));
 }
 
 TEST(xz_utils_reference) {
+    if (!codec::has_method("xz")) {
+        std::fprintf(stderr, "  (skipped: xz is not in this build)\n");
+        return;
+    }
+
     int checked = 0;
 
     for (const char* name : kCases) {
@@ -160,6 +172,11 @@ TEST(round_trips) {
     const char* const methods[] = {"zlib", "gzip", "base64", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd"};
 
     for (const char* m : methods) {
+        if (!codec::has_method(m)) {
+            CHECK_THROWS(codec::compress(m, data.data(), data.size()));   // left out of this build
+            continue;
+        }
+
         const Bytes c = codec::compress(m, data.data(), data.size());
         codec::CodecOptions o;
         o.expected = data.size();
@@ -264,7 +281,7 @@ TEST(errors) {
     CHECK_THROWS(codec::decompress("zstd", junk, 8));
     CHECK_THROWS(codec::decompress("base64", junk, 3));
     CHECK(!codec::has_method("blosc2lz4"));
-    CHECK(codec::has_method("lz4hc"));
+    CHECK(codec::has_method("zlib") && codec::has_method("gzip") && codec::has_method("zstd") && codec::has_method("base64"));
 
     bool bad = false;
 

@@ -1006,7 +1006,7 @@ TEST(bjdata_writer_forms) {
         vol.mutable_data<float>()[k] = static_cast<float>(k % 1000);
     }
     SaveOptions so;
-    so.jdata.compression = "lz4";
+    so.jdata.compression = codec::has_method("lz4") ? "lz4" : "zlib";
     so.jdata.chunks = {32, 32, 32};
     so.jdata.chunk_index = true;
     so.binary.chunk_slack = 8;

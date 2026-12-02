@@ -13,16 +13,23 @@
  * lc=3 lp=0 pb=2 and an end marker, then the CRC-32 of the data, the data
  * size and the member size, all little-endian; members may follow one
  * another. Both containers are written here; the codecs are the SDK's.
+ *
+ * Built with JDAI_NO_LZMA (or JDAI_NO_LZ4), the LZMA family (or LZ4) is left out, and so may its
+ * third_party sources be: those codecs then throw "not in this build" (the small WebAssembly
+ * builds use this)
  */
 
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <string>
 
 #include "jdai/codec.hpp"
+#include "jdai/value.hpp"
 #include "bits.hpp"
 
 extern "C" {
+#ifndef JDAI_NO_LZMA
 #include "7zCrc.h"
 #include "Alloc.h"
 #include "LzmaDec.h"
@@ -31,8 +38,11 @@ extern "C" {
 #include "Xz.h"
 #include "XzCrc64.h"
 #include "XzEnc.h"
+#endif
+#ifndef JDAI_NO_LZ4
 #include "lz4.h"
 #include "lz4hc.h"
+#endif
 }
 
 namespace jdai {
@@ -40,6 +50,13 @@ namespace codec {
 
 namespace {
 
+#if defined(JDAI_NO_LZMA) || defined(JDAI_NO_LZ4)
+[[noreturn]] void absent(const char* m) {
+    throw Error(std::string(m) + " is not in this build of jdai");
+}
+#endif
+
+#ifndef JDAI_NO_LZMA
 inline int clamp_level(int v) {
     return v < 0 ? 0 : (v > 9 ? 9 : v);
 }
@@ -65,11 +82,16 @@ std::uint64_t get_le(const std::uint8_t* p, int n) {
     return v;
 }
 
+#endif // JDAI_NO_LZMA
+
+#if !defined(JDAI_NO_LZMA) || !defined(JDAI_NO_LZ4)
 /** @brief The largest output a decoder may make: the caller's limit, else 1 GiB */
 std::size_t cap_of(std::size_t limit) {
     return limit ? limit : (std::size_t(1) << 30);
 }
+#endif
 
+#ifndef JDAI_NO_LZMA
 /** @brief Raw LZMA data with known properties; size known (exact) or not (until the end marker) */
 Bytes lzma_body(const std::uint8_t* props5, const std::uint8_t* src, std::size_t n, std::uint64_t size,
                 std::size_t limit, std::size_t* used) {
@@ -150,12 +172,15 @@ size_t mem_write(ISeqOutStreamPtr pp, const void* buf, size_t size) {
     return size;
 }
 
+#endif // JDAI_NO_LZMA
+
 } // namespace
 
 // ----------------------------------------------------------------------
 // LZ4 blocks
 // ----------------------------------------------------------------------
 
+#ifndef JDAI_NO_LZ4
 Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level) {
     if (n > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE)) {
         throw BadData("the input is too large for an LZ4 block");
@@ -213,10 +238,25 @@ bool lz4_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst
                                       static_cast<int>(size));
     return k >= 0 && static_cast<std::size_t>(k) == size;
 }
+#else
+Bytes lz4_compress(const std::uint8_t*, std::size_t, int) {
+    absent("lz4");
+}
+
+Bytes lz4_decompress(const std::uint8_t*, std::size_t, std::size_t, std::size_t) {
+    absent("lz4");
+}
+
+bool lz4_decompress_into(const std::uint8_t*, std::size_t, std::uint8_t*, std::size_t) {
+    absent("lz4");
+}
+#endif // JDAI_NO_LZ4
 
 // ----------------------------------------------------------------------
 // .lzma
 // ----------------------------------------------------------------------
+
+#ifndef JDAI_NO_LZMA
 
 Bytes lzma_compress(const std::uint8_t* p, std::size_t n, int level) {
     sdk_tables();
@@ -390,6 +430,32 @@ Bytes xz_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
         }
     }
 }
+
+#else
+Bytes lzma_compress(const std::uint8_t*, std::size_t, int) {
+    absent("lzma");
+}
+
+Bytes lzma_decompress(const std::uint8_t*, std::size_t, std::size_t) {
+    absent("lzma");
+}
+
+Bytes lzip_compress(const std::uint8_t*, std::size_t, int) {
+    absent("lzip");
+}
+
+Bytes lzip_decompress(const std::uint8_t*, std::size_t, std::size_t) {
+    absent("lzip");
+}
+
+Bytes xz_compress(const std::uint8_t*, std::size_t, int, int) {
+    absent("xz");
+}
+
+Bytes xz_decompress(const std::uint8_t*, std::size_t, std::size_t) {
+    absent("xz");
+}
+#endif // JDAI_NO_LZMA
 
 } // namespace codec
 } // namespace jdai

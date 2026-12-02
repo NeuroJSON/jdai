@@ -51,11 +51,14 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "jdai/codec.hpp"
+#include "jdai/value.hpp"
 
+#ifndef JDAI_NO_LABELAC
 namespace jdai {
 namespace codec {
 
@@ -522,3 +525,21 @@ Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit
 
 } // namespace codec
 } // namespace jdai
+
+#else // JDAI_NO_LABELAC: the codec is left out (CMake JDAI_WITH_LABELAC off)
+
+namespace jdai {
+namespace codec {
+
+Bytes labelac_compress(const std::uint8_t*, std::size_t, std::size_t, std::uint64_t, std::uint64_t) {
+    throw Error("labelac is not in this build of jdai");
+}
+
+Bytes labelac_decompress(const std::uint8_t*, std::size_t, std::size_t) {
+    throw Error("labelac is not in this build of jdai");
+}
+
+} // namespace codec
+} // namespace jdai
+
+#endif // JDAI_NO_LABELAC

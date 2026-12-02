@@ -663,6 +663,11 @@ TEST(deflate_parallel_paths) {
 // ----------------------------------------------------------------------
 
 TEST(lz_family_errors) {
+    if (!codec::has_method("lz4")) {
+        std::fprintf(stderr, "  (skipped: lz4 is not in this build)\n");
+        return;
+    }
+
     const Bytes data = mixed(100000, 5);
     std::uint8_t one = 0;                              // (not const: GCC 4.8 and 5 then take it for a constant in the lambdas)
     const std::size_t huge = std::size_t(0x7F000000);   // above LZ4_MAX_INPUT_SIZE: refused before reading
@@ -681,6 +686,17 @@ TEST(lz_family_errors) {
     CHECK(throws([&] {
         codec::lz4_decompress(junk.data(), junk.size());
     }));
+    (void)data;
+}
+
+TEST(lzma_family_errors) {
+    if (!codec::has_method("lzma")) {
+        std::fprintf(stderr, "  (skipped: lzma is not in this build)\n");
+        return;
+    }
+
+    const Bytes data = mixed(100000, 5);
+    const Bytes junk = {0xF0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
 
     // .lzma
     CHECK(throws([&] {
@@ -742,6 +758,11 @@ Value parse_bj(const std::string& b) {
 }
 
 TEST(labelac_labels) {
+    if (!codec::has_method("labelac")) {
+        std::fprintf(stderr, "  (skipped: labelac is not in this build)\n");
+        return;
+    }
+
     // a synthetic segmentation: nested spheres in a 40 x 48 x 56 volume (z, y, x; x fastest)
     const int nz = 40, ny = 48, nx = 56;
     std::vector<std::uint8_t> v(static_cast<std::size_t>(nz * ny * nx));
@@ -772,9 +793,9 @@ TEST(labelac_labels) {
 
     const codec::Bytes z = codec::labelac_compress(v.data(), v.size(), 1, nx, ny);
     CHECK(codec::labelac_decompress(z.data(), z.size()) == codec::Bytes(v.begin(), v.end()));
-    const std::size_t xz = codec::compress("xz", v.data(), v.size()).size();
+    const std::size_t xz = codec::has_method("xz") ? codec::compress("xz", v.data(), v.size()).size() : 0;
     std::fprintf(stderr, "  labelac: spheres %zu bytes -> %zu (xz %zu)\n", v.size(), z.size(), xz);
-    CHECK(z.size() < xz);
+    CHECK(xz == 0 || z.size() < xz);                 // (xz == 0: no xz in this build)
     CHECK(codec::decompress("labelac", z.data(), z.size()) == codec::Bytes(v.begin(), v.end()));
 
     // other element sizes, values that are not small (the table maps them), 1-D, one value, empty

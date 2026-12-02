@@ -136,9 +136,14 @@ TEST(round_trips) {
     std::mt19937 rng(7);
     const char* const methods[] = {"", "zlib", "gzip", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd"};
     const DType types[] = {DType::Int8, DType::UInt16, DType::Int32, DType::UInt64, DType::Half, DType::Single, DType::Double, DType::Bool};
-    int checked = 0;
+    int checked = 0, skipped = 0;
 
     for (const char* m : methods) {
+        if (*m && !codec::has_method(m)) {
+            ++skipped;                      // a codec this build leaves out
+            continue;
+        }
+
         for (DType t : types) {
             for (int variant = 0; variant < 4; ++variant) {
                 const bool cpx = variant == 1 && dtype_is_float(t);
@@ -181,7 +186,7 @@ TEST(round_trips) {
         }
     }
 
-    CHECK(checked == 9 * 8 * 4);
+    CHECK(checked == (9 - skipped) * 8 * 4);
 
     // 1-D chunks
     NDArray big = NDArray::make(DType::Double, {1000});
