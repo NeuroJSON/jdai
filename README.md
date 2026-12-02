@@ -6,7 +6,7 @@
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
 - **Version:** 0.1.1
-- **URL:** https://neurojson.org
+- **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
   supported by US National Institute of Health (NIH)
