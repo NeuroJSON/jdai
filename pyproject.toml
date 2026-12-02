@@ -18,6 +18,11 @@ classifiers = [
     "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
 ]
 
+[project.urls]
+Homepage = "https://neurojson.org/Page/jdai"
+Repository = "https://github.com/NeuroJSON/jdai"
+Issues = "https://github.com/NeuroJSON/jdai/issues"
+
 [project.optional-dependencies]
 test = ["pytest"]
 
