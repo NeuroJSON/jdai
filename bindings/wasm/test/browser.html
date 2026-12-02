@@ -1,0 +1,150 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>jdai wasm tests</title>
+<!-- Served by test/serve.js: /wasm = bindings/wasm/dist, /fix = the fixtures of make_fixtures.sh,
+     /jda and /bjd = the dist folders of jsdata and js-bjdata (optional: the speed comparison).
+     Results go to the page and to the console, each line starting with "JDAI ". -->
+<script src="/wasm/jdai.js"></script>
+<script src="/wasm/jdai-mt.js"></script>
+<script src="/wasm/jdai-api.js"></script>
+<script src="/jda/jdata.js"></script>
+<script src="/bjd/bjdata.js"></script>
+</head>
+<body>
+<pre id="out"></pre>
+<script>
+const out = document.getElementById('out');
+const log = (s) => { console.log('JDAI ' + s); out.textContent += s + '\n'; };
+const same = (a, b) => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+};
+const bytesOf = (t) => new Uint8Array(t.buffer, t.byteOffset, t.byteLength);
+const ms = (t) => (isNaN(t) ? '-' : t.toFixed(0)).padStart(6);
+
+// count the bytes fetch() brings in
+let fetched = 0;
+const fetch0 = window.fetch;
+window.fetch = async (...a) => {
+    const r = await fetch0(...a);
+    const b = await r.clone().arrayBuffer();
+    fetched += b.byteLength;
+    return r;
+};
+
+function best(f, reps = 3) {
+    let t = Infinity, r;
+    for (let i = 0; i < reps; i++) {
+        const t0 = performance.now();
+        r = f();
+        t = Math.min(t, performance.now() - t0);
+    }
+    return [t, r];
+}
+
+(async () => {
+    let ok = 0, bad = 0;
+    const check = (name, c) => { if (c) ok++; else { bad++; log('FAIL ' + name); } };
+
+    try {
+        const st = await jdai.init({ locateFile: (f) => '/wasm/' + f });
+        log('jdai ' + st.version + ' in ' + navigator.userAgent.replace(/.*(Chrome\/\S+).*/, '$1') +
+            '; crossOriginIsolated: ' + self.crossOriginIsolated + '; cores: ' + navigator.hardwareConcurrency);
+        const mt = self.crossOriginIsolated ? await jdai.init({ threads: true, locateFile: (f) => '/wasm/' + f }) : null;
+        log('threads build: ' + (mt ? mt.threads() + ' threads' : 'not available (page is not cross-origin isolated)'));
+
+        // the synthetic volume, whole, from each compression
+        const plainBytes = new Uint8Array(await (await fetch0('/fix/syn.bjd')).arrayBuffer());
+        const plain = st.load(plainBytes);
+        check('volume shape', plain.vol.shape.join('x') === '96x80x48');
+
+        for (const m of ['zlib', 'gzip', 'lz4', 'lz4hc', 'lzma', 'lzip', 'xz', 'zstd', 'chunks']) {
+            const b = new Uint8Array(await (await fetch0('/fix/syn.' + m + '.bjd')).arrayBuffer());
+            for (const jd of mt ? [st, mt] : [st]) {
+                const v = jd.load(b);
+                check(m + (jd === mt ? ' (mt)' : ''), same(bytesOf(v.vol.data), bytesOf(plain.vol.data)) && same(v.labels.data, plain.labels.data));
+            }
+        }
+        log('every compression loads: ' + (bad ? 'NO' : 'yes'));
+
+        // a URL, read by HTTP Range requests through its JSON-Mmap table
+        for (const ext of ['pmat', 'jmat']) {
+            fetched = 0;
+            const f = await st.open('/fix/syn.' + ext);
+            const head = fetched;
+            const lab = await f.get('labels');
+            const afterLab = fetched;
+            const name = await f.get('name');
+            check(ext + ' labels', same(lab.data, plain.labels.data));
+            check(ext + ' name', name === plain.name);
+            log(ext + ' over HTTP: table ' + (f.table ? f.table.length : 0) + ' records from ' + head + ' bytes; "labels" (' +
+                lab.data.length + ' uint8) read with ' + (afterLab - head) + ' more bytes; file ' + f.size + ' bytes');
+        }
+
+        // a Blob (as a File from <input type=file> is): File.slice reads only the ranges asked for
+        const blob = new Blob([new Uint8Array(await (await fetch0('/fix/syn.pmat')).arrayBuffer())]);
+        let sliced = 0;
+        const slice0 = Blob.prototype.slice;
+        Blob.prototype.slice = function (a, b) { sliced += (b - a); return slice0.call(this, a, b); };
+        const fb = await st.open(blob);
+        const opened = sliced;
+        sliced = 0;
+        const vol = await fb.get('vol');
+        Blob.prototype.slice = slice0;
+        check('blob vol', same(bytesOf(vol.data), bytesOf(plain.vol.data)));
+        log('Blob: table from ' + opened + ' bytes, then "vol" (' + vol.data.length + ' doubles) from ' + sliced + ' more bytes; file ' + blob.size + ' bytes');
+
+        // speed: jda (pako in a browser) against jdai
+        if (typeof jdata !== 'undefined' && typeof bjdata !== 'undefined') {
+            const nx = 256, ny = 256, nz = 128, n = nx * ny * nz;
+            const v = new Float64Array(n), lab = new Uint8Array(n);
+            for (let i = 0, p = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++, p++) {
+                const x = i / nx - 0.5, y = j / ny - 0.5, z = k / nz - 0.5;
+                v[p] = Math.exp(-8 * (x * x + y * y + z * z)) * (1 + 0.01 * Math.sin(i + j + k));
+                lab[p] = (v[p] * 7) | 0;
+            }
+            const shape = [nx, ny, nz];
+            const jv = { vol: new jdata.NDArray(v, shape, 'double'), labels: new jdata.NDArray(lab, shape, 'uint8') };
+            const wv = { vol: new st.NDArray(v, shape, 'double'), labels: new st.NDArray(lab, shape, 'uint8') };
+            log('');
+            log('72 MiB of arrays, best of 3 (ms)       jda    jdai(1)   jdai(mt)');
+
+            for (const m of ['zlib', 'lz4', 'zstd']) {
+                const o = { compression: m, shuffle: true };
+                const jok = m !== 'zstd';
+                const [tj, bj] = jok ? best(() => jdata.savebj(jv, Object.assign({ bjd: bjdata }, o))) : [NaN];
+                const [ts, bs] = best(() => st.save(wv, o));
+                const [tm] = mt ? best(() => mt.save(wv, o)) : [NaN];
+                log(('save ' + m).padEnd(36) + ms(tj) + '   ' + ms(ts) + '   ' + ms(tm));
+                if (jok) {
+                    const [ta] = await (async () => { const t0 = performance.now(); if (m === 'zlib') await jdata.savebjAsync(jv, Object.assign({ bjd: bjdata }, o)); return [performance.now() - t0]; })();
+                    if (m === 'zlib') log('  jda savebjAsync (Web Workers)'.padEnd(36) + ms(ta));
+                }
+                const [lj, x] = jok ? best(() => jdata.loadbj(bs, { bjd: bjdata })) : [NaN];
+                const [ls, y] = best(() => st.load(bs));
+                const [lm] = mt ? best(() => mt.load(bs)) : [NaN];
+                log(('load ' + m).padEnd(36) + ms(lj) + '   ' + ms(ls) + '   ' + ms(lm));
+                if (m === 'zlib') {
+                    const t0 = performance.now(); await jdata.loadbjAsync(bs, { bjd: bjdata });
+                    log('  jda loadbjAsync (Web Workers)'.padEnd(36) + ms(performance.now() - t0));
+                }
+                if (jok) {
+                    check(m + ' jda == jdai', same(bytesOf(x.vol.data), bytesOf(y.vol.data)));
+                    check(m + ' jdai reads jda', same(bytesOf(st.load(bj).vol.data), bytesOf(v)));
+                }
+            }
+        }
+    } catch (e) {
+        bad++;
+        log('ERROR ' + e.stack);
+    }
+
+    log((bad ? bad + ' FAILED, ' : '') + ok + ' checks passed');
+    document.title = 'done';
+})();
+</script>
+</body>
+</html>

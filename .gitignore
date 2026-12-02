@@ -10,3 +10,4 @@ compile_commands.json
 octave-workspace
 __pycache__/
 *.whl
+bindings/wasm/dist/
