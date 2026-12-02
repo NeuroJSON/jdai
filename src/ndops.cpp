@@ -6,6 +6,7 @@
 #include "ndops.hpp"
 
 #include "jdai/codec.hpp"
+#include "threads.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -32,20 +33,13 @@ void parallel_for(std::size_t n, int want, F body) {
         return;
     }
 
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 0; t < nt; ++t) {
+    fork_join(nt, [&body, n, nt](std::size_t t) {
         const std::size_t k0 = n * t / nt, k1 = n * (t + 1) / nt;
-        pool.push_back(std::thread([&body, k0, k1]() {
-            for (std::size_t k = k0; k < k1; ++k) {
-                body(k);
-            }
-        }));
-    }
 
-    for (std::size_t t = 0; t < pool.size(); ++t) {
-        pool[t].join();
-    }
+        for (std::size_t k = k0; k < k1; ++k) {
+            body(k);
+        }
+    });
 }
 
 template <std::size_t ES>

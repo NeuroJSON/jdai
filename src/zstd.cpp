@@ -34,6 +34,7 @@
 
 #include "jdai/codec.hpp"
 #include "bits.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 namespace codec {
@@ -1492,17 +1493,9 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
             }
         }
     };
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 1; t < std::min<std::size_t>(frames.size(), ncpu); ++t) {
-        pool.emplace_back(work);
-    }
-
-    work();
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(static_cast<std::size_t>(std::min<std::size_t>(frames.size(), ncpu)), [&](std::size_t) {
+        work();
+    });
 
     for (const std::exception_ptr& e : errors) {
         if (e) {
@@ -1599,17 +1592,9 @@ bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
             }
         };
         const std::size_t nt = std::min<std::size_t>(ranges, static_cast<std::size_t>(jdai::threads()));
-        std::vector<std::thread> pool;
-
-        for (std::size_t t = 1; t < nt; ++t) {
-            pool.emplace_back(work);
-        }
-
-        work();
-
-        for (std::thread& t : pool) {
-            t.join();
-        }
+        fork_join(static_cast<std::size_t>(nt), [&](std::size_t) {
+            work();
+        });
 
         for (FrameBytes& b : parts) {
             give_frame(b);
@@ -2649,17 +2634,9 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
         }
     };
     const std::size_t nthreads = std::min<std::size_t>(nchunks, static_cast<std::size_t>(jdai::threads()));
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 1; t < nthreads; ++t) {
-        pool.emplace_back(work);
-    }
-
-    work();
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(static_cast<std::size_t>(nthreads), [&](std::size_t) {
+        work();
+    });
 
     Bytes out;
     std::size_t total = 0;

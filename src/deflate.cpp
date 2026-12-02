@@ -15,6 +15,7 @@
 
 #include "jdai/codec.hpp"
 #include "bits.hpp"
+#include "threads.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1347,17 +1348,9 @@ void parallel_body(const std::uint8_t* p, std::size_t n, const ParallelOptions& 
             deflate_raw(p + start, len, o.level, b + 1 == nblocks, parts[b], o.filtered ? 6 : 3);
         }
     };
-    std::vector<std::thread> pool;
-
-    for (int t = 1; t < nthread; ++t) {
-        pool.emplace_back(work);
-    }
-
-    work();
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(static_cast<std::size_t>(nthread), [&](std::size_t) {
+        work();
+    });
 
     for (const Bytes& b : parts) {
         out.insert(out.end(), b.begin(), b.end());
@@ -1524,17 +1517,9 @@ std::uint32_t adler32_parallel(const std::uint8_t* p, std::size_t n, int nthread
         }
     };
     const std::size_t nt = std::min<std::size_t>(pieces, nthread > 0 ? static_cast<std::size_t>(nthread) : static_cast<std::size_t>(jdai::threads()));
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 1; t < nt; ++t) {
-        pool.emplace_back(work);
-    }
-
-    work();
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(static_cast<std::size_t>(nt), [&](std::size_t) {
+        work();
+    });
 
     std::uint32_t a = part[0];
 
@@ -1558,17 +1543,9 @@ void on_threads(std::size_t items, F&& body, std::size_t bytes = 0) {
     // a thread per 1 MB of work at most: starting threads costs more than a small copy
     const std::size_t by_size = bytes ? std::max<std::size_t>(1, bytes >> 20) : items;
     const std::size_t nt = std::min<std::size_t>({items, by_size, static_cast<std::size_t>(jdai::threads())});
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 1; t < nt; ++t) {
-        pool.emplace_back(work);
-    }
-
-    work();
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(static_cast<std::size_t>(nt), [&](std::size_t) {
+        work();
+    });
 }
 
 /** @brief Serial inflate from input offset `at`, after the output already in `history` */
@@ -1686,17 +1663,9 @@ Pieces inflate_pieces(const std::uint8_t* p, std::size_t n, std::size_t limit, s
         }
     };
 
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 1; t < std::min(threads, segs.size()); ++t) {
-        pool.emplace_back(work);
-    }
-
-    work();
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(static_cast<std::size_t>(std::min(threads, segs.size())), [&](std::size_t) {
+        work();
+    });
 
     // chain the proven segments in order; where the chain breaks (a chance mark, a segment that
     // failed), inflate serially from there, with history, only up to the first block boundary at
@@ -2026,17 +1995,9 @@ bool zlib_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
             }
         };
         const std::size_t nt = std::min<std::size_t>(r.parts.size(), static_cast<std::size_t>(jdai::threads()));
-        std::vector<std::thread> pool;
-
-        for (std::size_t t = 1; t < nt; ++t) {
-            pool.emplace_back(work);
-        }
-
-        work();
-
-        for (std::thread& t : pool) {
-            t.join();
-        }
+        fork_join(static_cast<std::size_t>(nt), [&](std::size_t) {
+            work();
+        });
     }
 
     std::uint32_t a = sums.empty() ? 1 : sums[0];

@@ -19,4 +19,14 @@ namespace jdai {
  */
 void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
 
+/**
+ * @brief Run f(k) for k in [0, n): f(0) on the calling thread, the others each on a thread of its
+ * own, and return when all have finished; the first exception one throws is rethrown here. Every
+ * thread jdai starts goes through this. Natively each call starts and joins std::threads; in
+ * WebAssembly with pthreads the threads are kept for later calls, since a finished thread's Web
+ * Worker only returns to Emscripten's pool when the thread that started it next yields to its event
+ * loop, so a synchronous call that kept starting threads would run out of them.
+ */
+void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
+
 } // namespace jdai

@@ -23,6 +23,7 @@
 #include "bits.hpp"
 #include "jdai/codec.hpp"
 #include "ndops.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -43,25 +44,18 @@ void swap_bytes(std::uint8_t* p, std::size_t count, std::size_t es) {
 
 /** @brief Copy n bytes, on threads when large (the page faults of the new memory are taken in parallel) */
 void bulk_copy(std::uint8_t* dst, const std::uint8_t* src, std::size_t bytes) {
-    if (bytes < (std::size_t(64) << 20)) {
+    const std::size_t nt = static_cast<std::size_t>(jdai::threads());
+
+    if (bytes < (std::size_t(64) << 20) || nt <= 1) {
         std::memcpy(dst, src, bytes);
         return;
     }
 
-    const std::size_t nt = static_cast<std::size_t>(jdai::threads());
     const std::size_t chunk = ((bytes / nt) + 4095) & ~std::size_t(4095);
-    std::vector<std::thread> pool;
-
-    for (std::size_t part = 0; part * chunk < bytes; ++part) {
+    fork_join((bytes + chunk - 1) / chunk, [dst, src, chunk, bytes](std::size_t part) {
         const std::size_t off = part * chunk, len = std::min(chunk, bytes - off);
-        pool.push_back(std::thread([dst, src, off, len]() {
-            std::memcpy(dst + off, src + off, len);
-        }));
-    }
-
-    for (std::size_t k = 0; k < pool.size(); ++k) {
-        pool[k].join();
-    }
+        std::memcpy(dst + off, src + off, len);
+    });
 }
 
 /** @brief One field of a structure-of-arrays schema (or one element of an array field) */
@@ -1449,31 +1443,11 @@ struct Reader {
             }
         };
 
-        if (count >= 65536) {
+        if (count >= 65536 && jdai::threads() > 1) {
             const std::size_t nt = static_cast<std::size_t>(jdai::threads());
-            std::vector<std::thread> pool;
-            std::vector<std::exception_ptr> err(nt);
-
-            for (std::size_t t = 0; t < nt; ++t) {
-                const std::uint64_t e0 = count * t / nt, e1 = count * (t + 1) / nt;
-                pool.push_back(std::thread([&fill, &err, t, e0, e1]() {
-                    try {
-                        fill(e0, e1);
-                    } catch (...) {
-                        err[t] = std::current_exception();
-                    }
-                }));
-            }
-
-            for (std::size_t t = 0; t < nt; ++t) {
-                pool[t].join();
-            }
-
-            for (std::size_t t = 0; t < nt; ++t) {
-                if (err[t]) {
-                    std::rethrow_exception(err[t]);
-                }
-            }
+            fork_join(nt, [&fill, count, nt](std::size_t t) {
+                fill(count * t / nt, count * (t + 1) / nt);
+            });
         } else {
             fill(0, count);
         }

@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <exception>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -22,6 +25,10 @@ thread_local int t_share = 0;               // inside a parallel job: this threa
 } // namespace
 
 int threads() {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    return 1;                               // WebAssembly without pthreads: no thread can start
+#endif
+
     if (t_share > 0) {
         return t_share;
     }
@@ -77,21 +84,174 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job) {
 
         t_share = saved;
     };
-    std::vector<std::thread> pool;
+    fork_join(workers, [&](std::size_t) {
+        work();
+    });
 
-    for (std::size_t t = 1; t < workers; ++t) {
-        pool.push_back(std::thread(work));
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
+#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
+
+#include <emscripten/threading.h>
+
+namespace {
+
+/** @brief Threads kept for every fork_join; a thread waiting for its own tasks runs queued ones */
+class Pool {
+public:
+    void run(std::size_t n, const std::function<void(std::size_t)>& f) {
+        struct Group {
+            std::atomic<std::size_t> left;
+            std::exception_ptr error;
+            std::atomic<int> error_set{0};
+        } g;
+        g.left = n;
+        auto task = [&g, &f](std::size_t k) {
+            try {
+                f(k);
+            } catch (...) {
+                if (g.error_set.exchange(1) == 0) {
+                    g.error = std::current_exception();
+                }
+            }
+
+            g.left.fetch_sub(1);
+        };
+
+        {
+            std::lock_guard<std::mutex> lock(m_);
+
+            for (std::size_t k = 1; k < n; ++k) {
+                q_.push_back([task, k]() { task(k); });
+            }
+
+            // threads start on the main thread only: one a pthread starts is proxied to the main
+            // thread, which may be busy waiting here; the tasks get done either way, since a
+            // waiting thread runs queued tasks itself
+            while (emscripten_is_main_runtime_thread() && workers_.size() + 1 < std::min<std::size_t>(std::max<std::size_t>(n, static_cast<std::size_t>(threads())), kMax)) {
+                workers_.push_back(std::thread([this]() { loop(); }));
+                workers_.back().detach();
+            }
+        }
+
+        cv_.notify_all();
+        task(0);
+
+        // help with what is queued (perhaps another group's tasks) until this group is done
+        while (g.left.load() > 0) {
+            std::function<void()> t;
+
+            {
+                std::lock_guard<std::mutex> lock(m_);
+
+                if (!q_.empty()) {
+                    t = std::move(q_.front());
+                    q_.pop_front();
+                }
+            }
+
+            if (t) {
+                t();
+            } else {
+                std::this_thread::yield();
+            }
+        }
+
+        if (g.error) {
+            std::rethrow_exception(g.error);
+        }
     }
 
-    work();
+private:
+    static const std::size_t kMax = 64;
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()> > q_;
+    std::vector<std::thread> workers_;
 
-    for (std::size_t t = 0; t < pool.size(); ++t) {
-        pool[t].join();
+    void loop() {
+        for (;;) {
+            std::function<void()> t;
+
+            {
+                std::unique_lock<std::mutex> lock(m_);
+                cv_.wait(lock, [this]() { return !q_.empty(); });
+                t = std::move(q_.front());
+                q_.pop_front();
+            }
+
+            t();
+        }
+    }
+};
+
+} // namespace
+
+void fork_join(std::size_t n, const std::function<void(std::size_t)>& f) {
+    if (n <= 1) {
+        if (n == 1) {
+            f(0);
+        }
+
+        return;
+    }
+
+    static Pool* pool = new Pool();         // never destroyed: its threads run to the end
+    pool->run(n, f);
+}
+
+#else
+
+void fork_join(std::size_t n, const std::function<void(std::size_t)>& f) {
+    if (n <= 1) {
+        if (n == 1) {
+            f(0);
+        }
+
+        return;
+    }
+
+    std::exception_ptr error;
+    std::atomic<int> error_set(0);
+    auto task = [&](std::size_t k) {
+        try {
+            f(k);
+        } catch (...) {
+            if (error_set.exchange(1) == 0) {
+                error = std::current_exception();
+            }
+        }
+    };
+    std::vector<std::thread> pool;
+    pool.reserve(n - 1);
+
+    try {
+        for (std::size_t k = 1; k < n; ++k) {
+            pool.push_back(std::thread(task, k));
+        }
+    } catch (...) {
+        // a thread could not start: finish what started, then report it
+        for (std::thread& t : pool) {
+            t.join();
+        }
+
+        throw;
+    }
+
+    task(0);
+
+    for (std::thread& t : pool) {
+        t.join();
     }
 
     if (error) {
         std::rethrow_exception(error);
     }
 }
+
+#endif
 
 } // namespace jdai

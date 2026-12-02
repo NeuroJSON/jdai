@@ -16,6 +16,7 @@
 #include "jdai/codec.hpp"
 #include "jdai/value.hpp"
 #include "ndops.hpp"
+#include "threads.hpp"
 
 #if defined(__linux__)
     #include <sys/mman.h>
@@ -241,17 +242,7 @@ void touch_pages(std::uint8_t* p, std::size_t n) {
         return;
     }
 
-    std::vector<std::thread> pool;
-
-    for (std::size_t t = 1; t < nt; ++t) {
-        pool.emplace_back(work, t);
-    }
-
-    work(0);
-
-    for (std::thread& t : pool) {
-        t.join();
-    }
+    fork_join(nt, work);
 }
 
 } // namespace
@@ -341,7 +332,9 @@ NDArray NDArray::make(DType t, const std::vector<std::uint64_t>& dims, Order o, 
     r.order = o;
     r.complex = complex;
     std::uint64_t n = 1;
-    const std::uint64_t limit = std::numeric_limits<std::size_t>::max() / 16;
+    // its bytes must fit a size_t: elements of their own size (complex: twice), not of the largest
+    // (a 1 GB uint16 volume fits a 32-bit address space, as in WebAssembly)
+    const std::uint64_t limit = std::numeric_limits<std::size_t>::max() / r.elem_size();
 
     for (std::size_t k = 0; k < r.dims.size(); ++k) {
         if (r.dims[k] && n > limit / r.dims[k]) {
