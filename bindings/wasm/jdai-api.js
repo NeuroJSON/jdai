@@ -2,7 +2,7 @@
  * Dual-licensed under BSD-3-Clause or GPL-3.0-or-later; see LICENSE_BSD.txt and LICENSE_GPLv3.txt. */
 
 /**
- * jdai-api.js: jdai (JSON, BJData, UBJSON, MessagePack and JData) in WebAssembly, for browsers and
+ * jdai-api.js: jdai (JSON, BJData, UBJSON, MessagePack, YAML and JData) in WebAssembly, for browsers and
  * Node.js. A thin layer over jdai's C interface (jdai.h): bytes go into the WebAssembly heap,
  * jdai parses, decodes and encodes them there, and values come back as JavaScript values.
  *

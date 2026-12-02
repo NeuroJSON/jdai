@@ -3,7 +3,7 @@
 
 /**
  * \file    jdai.hpp
- * @brief   jdai's interface: load and save JSON, BJData, UBJSON and MessagePack files and bytes,
+ * @brief   jdai's interface: load and save JSON, BJData, UBJSON, MessagePack and YAML files and bytes,
  *          with the JData annotations decoded and encoded; neurojson::jdata (at the end of this
  *          file) is the nlohmann/json-style value class to use them with
  *

@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "jdai"
 version = "0.1.1"
-description = "Fast JSON, BJData, UBJSON and MessagePack I/O with JData annotations (numpy arrays, compression)"
+description = "Fast JSON, BJData, UBJSON, MessagePack and YAML I/O with JData annotations (numpy arrays, compression)"
 readme = "bindings/python/README.md"
 requires-python = ">=3.8"
 license = { text = "BSD-3-Clause OR GPL-3.0-or-later" }

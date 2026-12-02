@@ -2305,7 +2305,7 @@ py::object py_decode(py::object obj, const std::string& order) {
 } // namespace
 
 PYBIND11_MODULE(jdai, m) {
-    m.doc() = "jdai: fast JSON, BJData, UBJSON and MessagePack I/O with JData annotations (numpy arrays, compression)";
+    m.doc() = "jdai: fast JSON, BJData, UBJSON, MessagePack and YAML I/O with JData annotations (numpy arrays, compression)";
     m.attr("__version__") = version();
 
     static py::exception<Error> err(m, "JdaiError", PyExc_ValueError);

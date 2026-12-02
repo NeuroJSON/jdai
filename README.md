@@ -1,6 +1,6 @@
 ![jdai](https://neurojson.org/wiki/upload/neurojson_banner_long.png)
 
-# jdai: a fast, portable C++11 library and Python/MATLAB/Octave toolbox for JSON, BJData, UBJSON and MessagePack with JData annotations
+# jdai: a fast, portable C++11 library and Python/MATLAB/Octave toolbox for JSON, BJData, UBJSON, MessagePack and YAML with JData annotations
 
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your

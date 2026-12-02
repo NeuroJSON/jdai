@@ -1,7 +1,7 @@
 # jdai for Python
 
-Fast reading and writing of JSON, BJData (Binary JData, Draft 4), UBJSON and MessagePack, with
-[JData](https://neurojson.org/jdata) annotations: numpy arrays of any element type, shape and memory
+Fast reading and writing of JSON, BJData (Binary JData, Draft 4), UBJSON, MessagePack and YAML
+(experimental), with [JData](https://neurojson.org/jdata) annotations: numpy arrays of any element type, shape and memory
 order, complex and compressed arrays (zlib, gzip, zstd, lz4, lzma, lzip, xz), structure-of-arrays
 records. The work is done in C++ (the jdai library), with the GIL released and up to 8 threads.
 

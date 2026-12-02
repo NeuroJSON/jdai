@@ -1,7 +1,7 @@
 # jdai in WebAssembly (proof of concept)
 
-jdai compiled with Emscripten. It loads, saves and converts JSON, BJData, UBJSON and MessagePack
-with JData annotations, in browsers and Node.js. Its output is byte for byte what native jdai
+jdai compiled with Emscripten. It loads, saves and converts JSON, BJData, UBJSON, MessagePack and
+YAML with JData annotations, in browsers and Node.js. Its output is byte for byte what native jdai
 writes. This build adds three things jda (pure JavaScript) lacks:
 
 - **Every jdai codec:** zlib, gzip, lz4, lz4hc, zstd, lzma, lzip and xz.
