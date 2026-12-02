@@ -195,7 +195,9 @@ jdai gives [jsonlab](https://github.com/NeuroJSON/jsonlab) a compiled backend: t
 they are on the path, jsonlab's `loadjson`, `loadbj`, `loadyaml`, `savejson`, `savebj` and
 `saveyaml` use them by themselves (their `Backend` option: `'auto'`, the
 default; `'mex'` requires it; `'m'` never uses it), with the same results as jsonlab's `.m`
-code, 4 to 600 times faster. Options or values jdai does not handle fall back to the `.m` code.
+code: for JSON and BJData, 3 to 86 times faster in MATLAB and 2.5 to 300 times in Octave (against
+jsonlab as of 2026-11-30, with its vectorized `.m` readers and writers). Options or values jdai
+does not handle fall back to the `.m` code.
 
 To build it, compile the static library first, then run `make_jdai` in MATLAB or Octave:
 
