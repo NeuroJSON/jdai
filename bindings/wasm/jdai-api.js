@@ -11,6 +11,8 @@
  *     const b = jd.save(v, { format: 'bjdata', compression: 'zstd' });
  *     const f = await jd.open(file);             // a File, Blob or URL with a JSON-Mmap table:
  *     const vol = await f.get('$.vol');          //   reads only the bytes of that value
+ *     const pool = await jdai.pool({ script: 'jdai.js' });   // workers that decode chunks
+ *     const c = await f.chunked('$.vol', { pool });           //   in parallel: c.slice(2, 40)
  *
  * In a browser, load jdai.js (and/or jdai-mt.js) before this file; in Node.js, require() finds
  * them next to it.
@@ -77,6 +79,227 @@
 
         const M = await factory(opts.locateFile ? { locateFile: opts.locateFile } : {});
         return api(M, opts);
+    }
+
+    // ---- a pool of workers that decode chunks in parallel ----
+
+    /** The code each worker runs (as a string: a Blob in browsers, eval in Node.js worker_threads):
+     *  it loads its own copy of the module and decodes the chunks it is sent with jw_chunk_decode */
+    function poolWorker(node, script, exportName, wasm) {
+        let post, factory;
+
+        if (node) {
+            const wt = require('worker_threads');
+            post = (m, t) => wt.parentPort.postMessage(m, t);
+            wt.parentPort.on('message', (m) => handle(m));
+            factory = require(script);
+        } else {
+            post = (m, t) => self.postMessage(m, t);
+            self.onmessage = (e) => handle(e.data);
+            importScripts(script);
+            factory = self[exportName];
+        }
+
+        const ready = factory(wasm ? { locateFile: (f) => (/\.wasm$/.test(f) ? wasm : f) } : {});
+        const strs = new Map();
+        let inP = 0, inN = 0, outP = 0, outN = 0;
+
+        ready.then(() => post({ ready: true }), (e) => post({ ready: false, error: String(e && e.message || e) }));
+
+        async function handle(m) {
+            const M = await ready;
+            const cstr = (s) => {
+                let p = strs.get(s);
+
+                if (!p) {
+                    const n = M.lengthBytesUTF8(s) + 1;
+                    p = M._malloc(n);
+                    M.stringToUTF8(s, p, n);
+                    strs.set(s, p);
+                }
+
+                return p;
+            };
+
+            const now = typeof performance !== 'undefined' ? () => performance.now() : () => Date.now();
+
+            try {
+                const t = now();
+                const b = new Uint8Array(m.bytes), size = m.numel * m.es;
+
+                if (inN < b.length) {
+                    if (inP) M._free(inP);
+                    inP = M._malloc((inN = b.length));
+                }
+
+                if (outN < size) {
+                    if (outP) M._free(outP);
+                    outP = M._malloc((outN = Math.max(size, 1)));
+                }
+
+                const heap = () => new Uint8Array(M.wasmMemory ? M.wasmMemory.buffer : M.HEAPU8.buffer);
+                heap().set(b, inP);
+
+                if (M._jw_chunk_decode(inP, b.length, cstr(m.method), cstr(m.dtype), m.shuffle, m.numel, outP) !== 0) {
+                    throw new Error(M.UTF8ToString(M._jw_last_error()));
+                }
+
+                const out = heap().slice(outP, outP + size).buffer;
+                post({ id: m.id, data: out, ms: now() - t }, [out]);
+            } catch (e) {
+                post({ id: m.id, error: String(e && e.message || e) });
+            }
+        }
+    }
+
+    /**
+     * A pool of workers that decode the chunks of chunked arrays in parallel, each with its own copy
+     * of the WebAssembly module: pass it to chunked(path, { pool }). It needs no cross-origin
+     * isolation (the one-thread build does), so it works on any page. opts:
+     *   script     the Emscripten module's .js (a URL in browsers, a path in Node.js); default: the
+     *              one-thread jdai.js next to this file in Node.js
+     *   wasm       its .wasm (default: script with .wasm in place of .js)
+     *   exportName the module's factory name (default createJdai)
+     *   workers    how many (default: the cores, at most 8)
+     * close() ends the workers.
+     */
+    async function pool(opts) {
+        opts = opts || {};
+        const node = typeof window === 'undefined' && typeof process === 'object' && !!(process.versions && process.versions.node) &&
+            typeof importScripts === 'undefined';
+        const cores = node ? require('os').cpus().length : (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+        const n = Math.max(1, opts.workers || Math.min(8, cores));
+        let script = opts.script, wasm = opts.wasm;
+
+        if (node) {
+            const path = require('path');
+            script = path.resolve(script || path.join(__dirname, 'jdai.js'));
+        } else {
+            if (!script) {
+                throw new Error('jdai.pool: give the URL of the module\'s .js (opts.script)');
+            }
+
+            script = new URL(script, typeof location !== 'undefined' ? location.href : undefined).href;
+        }
+
+        wasm = wasm ? (node ? require('path').resolve(wasm) : new URL(wasm, script).href) : script.replace(/\.js$/, '.wasm');
+        const src = '(' + poolWorker.toString() + ')(' + JSON.stringify(node) + ',' + JSON.stringify(script) + ',' +
+            JSON.stringify(opts.exportName || 'createJdai') + ',' + JSON.stringify(wasm) + ');';
+        const workers = [], busy = [], jobs = new Map();   // jobs: id -> { resolve, reject, worker }
+        const dead = [];
+        let next = 1, url = null, closed = false;
+
+        if (!node) {
+            url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        }
+
+        const started = [];
+
+        // a worker that stops: its jobs fail, and the others take the next ones
+        const lost = (k, why) => {
+            dead[k] = true;
+
+            for (const [id, job] of jobs) {
+                if (job.worker === k) {
+                    jobs.delete(id);
+                    job.reject(new Error('jdai.pool: a worker stopped (' + why + ')'));
+                }
+            }
+        };
+
+        for (let k = 0; k < n; k++) {
+            const w = node ? new (require('worker_threads').Worker)(src, { eval: true }) : new Worker(url);
+            dead.push(false);
+            const on = (m) => {
+                if (m.ready !== undefined) {
+                    return;
+                }
+
+                const job = jobs.get(m.id);
+                busy[k]--;
+
+                if (!job) {
+                    return;
+                }
+
+                jobs.delete(m.id);
+
+                if (m.error) {
+                    job.reject(new Error(m.error));
+                } else {
+                    job.resolve(m);
+                }
+            };
+            started.push(new Promise((resolve, reject) => {
+                const first = (m) => {
+                    if (m.ready === undefined) {
+                        return;
+                    }
+
+                    m.ready ? resolve() : reject(new Error('jdai.pool: ' + m.error));
+                };
+
+                if (node) {
+                    w.on('message', first);
+                    w.on('message', on);
+                    w.on('error', (e) => {
+                        reject(e);
+                        lost(k, e.message);
+                    });
+                    w.on('exit', (code) => lost(k, 'exit ' + code));
+                } else {
+                    w.addEventListener('message', (e) => {
+                        first(e.data);
+                        on(e.data);
+                    });
+                    w.addEventListener('error', (e) => {
+                        const msg = e.message || 'a worker failed';
+                        reject(new Error('jdai.pool: ' + msg));
+                        lost(k, msg);
+                    });
+                }
+            }));
+            workers.push(w);
+            busy.push(0);
+        }
+
+        try {
+            await Promise.all(started);
+        } catch (e) {
+            workers.forEach((w) => w.terminate());
+            throw e;
+        } finally {
+            if (url) URL.revokeObjectURL(url);
+        }
+
+        return {
+            size: n,
+            /** Decode one coded chunk (its BJData bytes, which are taken: their buffer is transferred) */
+            decode: (bytes, method, dtype, es, shuffle, numel) => new Promise((resolve, reject) => {
+                let k = -1;
+
+                for (let j = 0; j < n; j++) {
+                    if (!dead[j] && (k < 0 || busy[j] < busy[k])) k = j;
+                }
+
+                if (closed || k < 0) {
+                    reject(new Error(closed ? 'jdai.pool: closed' : 'jdai.pool: no worker left'));
+                    return;
+                }
+
+                const id = next++;
+                jobs.set(id, { resolve: resolve, reject: reject, worker: k });
+                busy[k]++;
+                const buf = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+                workers[k].postMessage({ id: id, bytes: buf, method: method, dtype: dtype, es: es, shuffle: shuffle, numel: numel }, [buf]);
+            }),
+            close: () => {
+                closed = true;
+                workers.forEach((w) => w.terminate());
+                for (const job of jobs.values()) job.reject(new Error('jdai.pool: closed'));
+                jobs.clear();
+            }
+        };
     }
 
     function api(M, opts) {
@@ -689,7 +912,7 @@
                 return e ? [base + e[0] - 1, e[1]] : null;
             },
             /** A chunked array member (JData _ArrayChunks_, with an _ArrayChunkIndex_), for reading
-             *  regions and slices: see ChunkedArray */
+             *  regions and slices: see chunkedArray. co: cacheBytes, mergeGap, batch, pool */
             chunked: (path, co) => chunkedArray(jd, M, r, locators, base, memberPath(path), co || {}),
             /** The value at a path ("$.name", or a plain member name), read and decoded alone */
             get: async (path, lo) => {
@@ -726,7 +949,10 @@
      * member without its payload, the places of its chunks from its _ArrayChunkIndex_, and each
      * region or slice asked for fetches (in as few range requests as it can) and decodes only the
      * chunks it meets. Decoded tiles are kept (up to co.cacheBytes, 256 MiB by default), so reading
-     * the next slice of the same tiles needs no fetch.
+     * the next slice of the same tiles needs no fetch. With co.pool (jdai.pool()), the coded tiles
+     * are decoded in parallel by its workers. stats.decodeMs adds up the time each tile took to
+     * decode (in a pool, the work of all its workers); stats.decodeWallMs is the time the decoding
+     * of each fetch took, start to end (loads that run at the same time count both).
      */
     async function chunkedArray(jd, M, r, locators, base, path, co) {
         const a = locators.get(path), z = locators.get(path + '._ArrayZipData_');
@@ -770,7 +996,7 @@
         const cache = new Map();                // tile -> { data } or { value } (a constant tile)
         const pending = new Map();              // tile -> its decode in flight
         const limit = co.cacheBytes || (256 << 20);
-        const stats = { requests: 0, ranges: 0, fetched: 0, tiles: 0, constants: 0, decodeMs: 0 };
+        const stats = { requests: 0, ranges: 0, fetched: 0, tiles: 0, constants: 0, decodeMs: 0, decodeWallMs: 0 };
         let cached = 0, scratchIn = 0, scratchInN = 0, scratchOut = 0, scratchOutN = 0;
 
         const origin = (c) => {
@@ -856,6 +1082,23 @@
             return { data: data };
         };
 
+        /** The same in a worker of co.pool (a copy of the coded bytes goes there) */
+        const decodeInPool = async (c, b) => {
+            const [, ext] = origin(c);
+            const numel = ext.reduce((x, y) => x * y, 1);
+            stats.tiles++;
+            let m;
+
+            try {
+                m = await co.pool.decode(b.slice(), method, dtype, es, shuffle, numel);
+            } catch (e) {
+                throw new Error('jdai: ' + path + ' chunk ' + c + ': ' + e.message);
+            }
+
+            stats.decodeMs += m.ms;
+            remember(c, { data: new Ctor(m.data) });
+        };
+
         /** Fetch and decode the tiles not yet cached; adjacent chunks share one range */
         const load = async (list) => {
             const want = list.filter((c) => !cache.has(c) && !pending.has(c)).sort((x, y) => x - y);
@@ -881,14 +1124,25 @@
                     stats.requests += Math.ceil(ranges.length / (co.batch || 180));
                     stats.ranges += ranges.length;
 
+                    const work = [], t0 = performance.now();
+
                     got.forEach((buf, g) => {
                         stats.fetched += buf.length;
 
                         for (const c of members[g]) {
                             const at = z0 + index[c] - ranges[g][0];
-                            remember(c, decode(c, buf.subarray(at, at + index[c + 1] - index[c])));
+                            const b = buf.subarray(at, at + index[c + 1] - index[c]);
+
+                            if (co.pool && b[0] === 0x5b) {
+                                work.push(decodeInPool(c, b));   // coded tiles: in parallel
+                            } else {
+                                remember(c, decode(c, b));
+                            }
                         }
                     });
+
+                    await Promise.all(work);
+                    stats.decodeWallMs += performance.now() - t0;
                 })();
 
                 for (const c of want) {
@@ -1021,5 +1275,5 @@
         return v;
     }
 
-    return { init: init, NDArray: NDArray };
+    return { init: init, pool: pool, NDArray: NDArray };
 });

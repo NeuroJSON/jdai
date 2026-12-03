@@ -3,7 +3,8 @@
 #   sh make_fixtures.sh JDAICONV OUTDIR
 # OUTDIR/native/<tool>_<case>.<to>: the native conversion of each reference file (run.js converts the same
 # file in WebAssembly and expects the same bytes); OUTDIR/syn.*: a synthetic volume compressed
-# with every method, chunked, and with a JSON-Mmap table (.pmat, .jmat)
+# with every method, chunked, and with a JSON-Mmap table (.pmat, .jmat); OUTDIR/syn.tiles.bjd and
+# OUTDIR/labels.lac.bjd: chunked with a chunk index, for chunked()
 set -e
 conv=$1
 out=$2
@@ -30,6 +31,7 @@ def nd(a, t):
 doc = {"name": "synthetic phantom µ", "affine": nd(np.eye(4), "double"), "vol": nd(vol, "double"),
        "labels": nd(lab, "uint8"), "seq": list(range(10)), "meta": {"unit": "mm", "ok": True, "none": None}}
 json.dump(doc, open(sys.argv[1], "w"))
+json.dump({"name": "labels", "labels": nd(lab, "uint8")}, open(sys.argv[1].replace("syn.json", "labels.json"), "w"))
 PY
 
 for m in zlib gzip lz4 lz4hc lzma lzip xz zstd; do
@@ -39,4 +41,7 @@ done
 "$conv" "$out/syn.json" -z zstd -s "$out/syn.pmat"
 "$conv" "$out/syn.json" -z zlib -s "$out/syn.jmat"
 "$conv" "$out/syn.json" "$out/syn.bjd"
+# tiles read one by one (chunked()): zstd tiles of the volume, labelac tiles of the labels
+"$conv" "$out/syn.json" -z zstd -s --chunks 32,32,16 --chunk-index --chunk-constants --mmap "$out/syn.tiles.bjd"
+"$conv" "$out/labels.json" -z labelac -m 0 --chunks 16,16,16 --chunk-index --chunk-constants --mmap "$out/labels.lac.bjd"
 ls -l "$out" | tail -n +2

@@ -10,6 +10,7 @@
 #                 JDAI_NO_LABELAC (CMake: JDAI_WITH_LZMA/LZ4/LABELAC=OFF), without the LZ4 and
 #                 LZMA SDK sources; suffix -min
 #   LZ4=on        with CODECS=min, keep lz4 and lz4hc too; suffix -minlz4
+#   LABELAC=on    with CODECS=min, keep labelac too (label arrays); suffix -minlac (-minlz4lac)
 #   FORMATS=min   JSON, BJData and UBJSON only (formats_min.cpp in place of YAML and
 #                 MessagePack); suffix -lean
 #   WRITERS=off   read-only: only the loading, inspecting and decompressing functions are
@@ -23,7 +24,7 @@ root=$(cd "$here/../.." && pwd)
 if [ "$1" = docker ]; then
     shift
     mkdir -p /dev/shm/jdai-emcache
-    exec docker run --rm -u "$(id -u):$(id -g)" -e EM_CACHE=/emcache -e VARIANTS -e JOBS -e LDEXTRA -e CODECS -e LZ4 -e FORMATS -e WRITERS -e OPT -v /dev/shm/jdai-emcache:/emcache \
+    exec docker run --rm -u "$(id -u):$(id -g)" -e EM_CACHE=/emcache -e VARIANTS -e JOBS -e LDEXTRA -e CODECS -e LZ4 -e LABELAC -e FORMATS -e WRITERS -e OPT -v /dev/shm/jdai-emcache:/emcache \
         -v "$root":/src -w /src emscripten/emsdk:4.0.10 sh bindings/wasm/build.sh "$@"
 fi
 
@@ -44,6 +45,10 @@ if [ "$CODECS" = min ]; then
         csrc="$csrc third_party/lz4/lz4.c third_party/lz4/lz4hc.c"
         codecdef="-DJDAI_NO_LZMA -DJDAI_NO_LABELAC"
         suffix=-minlz4
+    fi
+    if [ "$LABELAC" = on ]; then
+        codecdef=$(echo $codecdef | sed 's/ *-DJDAI_NO_LABELAC//')
+        suffix=${suffix}lac
     fi
 fi
 if [ "$FORMATS" = min ]; then

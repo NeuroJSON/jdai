@@ -202,6 +202,61 @@ const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), B
         assert.deepStrictEqual(await f.get('$.meta.unit'), 'mm');
     });
 
+    // ---- chunked arrays read tile by tile, here and in a pool of workers ----
+    const blob = (f) => new Blob([fs.readFileSync(path.join(fix, f))]);
+    const sub = (a, shape, lo, hi) => {        // [lo, hi) of a row-major 3-D typed array
+        const out = new a.constructor((hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]));
+        let k = 0;
+        for (let x = lo[0]; x < hi[0]; x++) for (let y = lo[1]; y < hi[1]; y++) for (let z = lo[2]; z < hi[2]; z++)
+            out[k++] = a[(x * shape[1] + y) * shape[2] + z];
+        return out;
+    };
+    const boxes = [[[0, 0, 0], [96, 80, 48]], [[10, 5, 3], [77, 61, 40]], [[47, 0, 0], [48, 80, 48]], [[0, 0, 30], [96, 80, 31]]];
+    const checkChunked = async (c, whole, f) => {
+        for (const [lo, hi] of boxes) {
+            const r = await c.region(lo, hi);
+            assert.deepStrictEqual(r.shape, hi.map((x, k) => x - lo[k]), f);
+            assert.ok(same(new Uint8Array(r.data.buffer), new Uint8Array(sub(whole.data, whole.shape, lo, hi).buffer)), f + ' region ' + lo + '-' + hi);
+        }
+
+        const s = await c.slice(1, 40);
+        assert.deepStrictEqual(s.shape, [96, 48]);
+        assert.ok(same(new Uint8Array(s.data.buffer), new Uint8Array(sub(whole.data, whole.shape, [0, 40, 0], [96, 41, 48]).buffer)));
+    };
+    let pool = null;
+
+    await test('jdai.pool() starts its workers', async () => {
+        pool = await jdai.pool({ workers: 3, script: path.join(__dirname, '../dist', mt ? 'jdai-mt.js' : 'jdai.js'),
+                                 exportName: mt ? 'createJdaiMt' : 'createJdai' });
+        assert.strictEqual(pool.size, 3);
+    });
+
+    for (const [file, member] of [['syn.tiles.bjd', 'vol'], ['labels.lac.bjd', 'labels']]) {
+        for (const usePool of [false, true]) {
+            await test('chunked() ' + file + (usePool ? ' in a pool' : ''), async () => {
+                if (usePool && !pool) throw new Error('no pool');
+                const f = await jd.open(blob(file));
+                const c = await f.chunked(member, usePool ? { pool: pool } : {});
+                assert.deepStrictEqual(c.shape, [96, 80, 48]);
+                assert.ok(c.method === 'zstd' || c.method === 'labelac', c.method);
+                await checkChunked(c, plain[member], file);
+                assert.ok(c.stats.tiles > 0 && c.stats.tiles <= c.grid.reduce((x, y) => x * y, 1), 'tiles ' + c.stats.tiles);
+                if (file === 'labels.lac.bjd') assert.ok(c.stats.constants > 0, 'no constant tiles');
+            });
+        }
+    }
+
+    await test('a pool reports a bad chunk as an error', async () => {
+        if (!pool) throw new Error('no pool');
+        await assert.rejects(pool.decode(new Uint8Array([0x5b, 0x24, 0x55, 0x23, 0x55, 0x03, 1, 2, 3]), 'labelac', 'uint8', 1, 0, 64),
+                             /labelac/);
+        const ok = await pool.decode(new Uint8Array([0x5b, 0x24, 0x55, 0x23, 0x55, 0x01, 0x00]), 'zlib', 'uint8', 1, 0, 1)
+            .then(() => 'decoded', (e) => e.message);
+        assert.ok(typeof ok === 'string');      // a second job still gets an answer
+        pool.close();
+        await assert.rejects(pool.decode(new Uint8Array([0x5b]), 'zlib', 'uint8', 1, 0, 1), /closed/);
+    });
+
     // ---- JavaScript values ----
     await test('JS values round trip', () => {
         const v = {

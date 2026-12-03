@@ -32,6 +32,7 @@ sh bindings/wasm/build.sh docker      # or with em++ on the PATH: sh bindings/wa
 |---|---|---|
 | `CODECS=min` | Keeps zlib, gzip and zstd only: built with `JDAI_NO_LZMA`, `JDAI_NO_LZ4` and `JDAI_NO_LABELAC` (as the CMake options `JDAI_WITH_LZMA`, `JDAI_WITH_LZ4` and `JDAI_WITH_LABELAC` set to `OFF`), so lz4, lzma, lzip, xz and labelac are left out along with the LZ4 and LZMA SDK sources | `-min` |
 | `LZ4=on` (with `CODECS=min`) | Keeps lz4 and lz4hc as well (`JDAI_NO_LZ4` is not set) | `-minlz4` |
+| `LABELAC=on` (with `CODECS=min`) | Keeps labelac as well (`JDAI_NO_LABELAC` is not set), for label arrays | `-minlac` (with `LZ4=on`: `-minlz4lac`) |
 | `FORMATS=min` | Keeps JSON, BJData and UBJSON only. YAML and MessagePack are left out | `-lean` |
 | `WRITERS=off` | Read-only. Only the loading, inspecting and decompressing functions are exported, so the linker drops the writers, the JData encoder and the compressors | `-ro` |
 | `OPT=-Oz` | Optimizes for size instead of speed (the default is `-O3`) | (none) |
@@ -49,6 +50,7 @@ The output of a smaller build is the same as the full build's, byte for byte (re
 | `-ro` (read-only, every codec and format) | 474 kB / 195 kB | 506 kB / 206 kB |
 | `-min-lean-ro` | 329 kB / 133 kB | 359 kB / 144 kB |
 | `-minlz4`, `-minlz4-lean`, `-minlz4-lean-ro` | 798 / 312, 587 / 235, 332 / 134 kB | |
+| `-minlac-lean-ro` | 343 kB | |
 | `-min-lean`, `OPT=-Oz` | 338 kB / 153 kB | |
 | `-min-lean-ro`, `OPT=-Oz` | 219 kB / 100 kB | |
 
@@ -86,7 +88,9 @@ In Node.js, `require('./dist/jdai-api.js')` finds the builds next to it.
 | `jd.save(value, {format, compression, level, shuffle, compressMin, compact, soa, indent})` | Serializes a value. Typed arrays, `jd.NDArray`s and BigInts keep their types |
 | `jd.convert(bytes, {from, ...save options})` | Re-encodes from one format or codec to another inside WebAssembly |
 | `jd.compress(method, bytes, level)`, `jd.decompress(method, bytes, size)` | Raw codecs |
-| `jd.open(src)` → `{table, keys(), paths(), locate(path), get(path)}` | Partial reads through a JSON-Mmap table. `src` is a File, a Blob, a URL, or `{size(), read(offset, length)}`. A file without a table is read whole on the first `get` |
+| `jd.open(src)` → `{table, keys(), paths(), locate(path), get(path), chunked(path, opts)}` | Partial reads through a JSON-Mmap table. `src` is a File, a Blob, a URL, or `{size(), read(offset, length)}`. A file without a table is read whole on the first `get` |
+| `f.chunked(path, {cacheBytes, pool})` → `{shape, region(lo, hi), slice(axis, i), prefetch(lo, hi), stats}` | A chunked array (`_ArrayChunks_` with an `_ArrayChunkIndex_`) read tile by tile: a region or slice fetches and decodes only the tiles it meets, and keeps them |
+| `jdai.pool({script, wasm, workers})` → `{size, decode(...), close()}` | Workers that each load their own copy of a build (`script`: its `.js` URL in a browser; in Node.js, a path, `jdai.js` by default) and decode tiles in parallel: pass it as `chunked(path, { pool })`. Needs no cross-origin isolation, so it gives the one-thread build threads on any page (up to 8 workers by default) |
 
 ## Tests
 
@@ -98,11 +102,12 @@ node test/serve.js 8765 /wasm=dist /fix=/dev/shm/jdai-wasm-test /jda=.../jsdata/
      /bjd=.../js-bjdata/dist /=test                                # then open /browser.html
 ```
 
-`run.js` runs 514 checks:
+`run.js` runs 520 checks:
 
 - the zlib, gzip, zmat, xz-utils and zstd reference streams in `tests/reference`;
 - 351 conversions that must match native `jdaiconv` byte for byte;
 - every codec, chunked arrays, and JSON-Mmap partial reads;
+- `chunked()` regions and slices of zstd and labelac tiles, on the main thread and in a `jdai.pool()`;
 - JavaScript values that must survive a round trip in all four formats.
 
 `browser.html` repeats the main checks in a browser, over HTTP Range requests and `Blob.slice`.
@@ -129,6 +134,14 @@ Times are the best of 3, in ms, on a 16-core machine; jdai's threaded build used
 
 In a JSON-Mmap test file (.pmat, 682 kB), reading the "labels" member took the first 16 kB for
 the table, then 10 kB more, over HTTP Range requests.
+
+Chunked reading, `chunked()` in Node.js 22: one slice of the NextBrain atlas (460×1145×910 uint16
+labels in 24×32×32 tiles, slices in tiles not yet decoded), the slowest of the three axes, in ms:
+
+| File | One thread | `jdai.pool()`, 8 workers |
+|---|---:|---:|
+| zlib + shuffle, 11.4 MB | 21 | 12 |
+| labelac, 3.4 MB | 133 | 27 |
 
 ## Notes and limits
 
