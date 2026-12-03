@@ -43,14 +43,14 @@ The output of a smaller build is the same as the full build's, byte for byte (re
 
 | Build | One thread | Threads |
 |---|---:|---:|
-| full (`jdai`) | 914 kB / 357 kB | 968 kB / 375 kB |
+| full (`jdai`) | 930 kB / 365 kB | 984 kB / 382 kB |
 | `-min` | 746 kB / 293 kB | 786 kB / 306 kB |
 | `-lean` | 704 kB / 279 kB | 753 kB / 298 kB |
 | `-min-lean` | 535 kB / 216 kB | 569 kB / 227 kB |
 | `-ro` (read-only, every codec and format) | 474 kB / 195 kB | 506 kB / 206 kB |
 | `-min-lean-ro` | 329 kB / 133 kB | 359 kB / 144 kB |
 | `-minlz4`, `-minlz4-lean`, `-minlz4-lean-ro` | 798 / 312, 587 / 235, 332 / 134 kB | |
-| `-minlac-lean-ro` | 343 kB | |
+| `-minlac-lean-ro` (labelac and slabelac) | 351 kB / 142 kB | |
 | `-min-lean`, `OPT=-Oz` | 338 kB / 153 kB | |
 | `-min-lean-ro`, `OPT=-Oz` | 219 kB / 100 kB | |
 
