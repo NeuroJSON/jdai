@@ -100,54 +100,36 @@ std::uint64_t get_varint(const std::uint8_t* p, std::size_t n, std::size_t& at) 
     throw BadData("labelac: a malformed number in the header");
 }
 
-/** @brief The geometry: each element's neighbours, and the coding (wavefront) order */
-struct Geometry {
-    std::uint64_t nx, ny, count;
-    std::vector<std::uint64_t> order;        ///< position j -> element i
-    std::vector<std::uint64_t> plane;        ///< plane t's positions: [plane[t], plane[t + 1])
+/**
+ * @brief The planes of an nx x ny x nz array: fn(i, x, y, z) for every element of plane t (the
+ *        elements with x + y + z = t) in increasing i, with no division per element
+ */
+template <typename Fn>
+void each_in_plane(std::int64_t t, std::int64_t nx, std::int64_t ny, std::int64_t nz, Fn fn) {
+    const std::int64_t z_lo = std::max<std::int64_t>(0, t - (nx - 1) - (ny - 1)), z_hi = std::min(nz - 1, t);
 
-    Geometry(std::uint64_t x, std::uint64_t y, std::uint64_t n) : nx(x), ny(y), count(n) {
-        const std::uint64_t nz = n / (nx * ny);
-        const std::uint64_t planes = (nx - 1) + (ny - 1) + (nz ? nz - 1 : 0) + 1;
-        plane.assign(static_cast<std::size_t>(planes + 1), 0);
+    for (std::int64_t z = z_lo; z <= z_hi; ++z) {
+        const std::int64_t y_lo = std::max<std::int64_t>(0, t - z - (nx - 1)), y_hi = std::min(ny - 1, t - z);
 
-        for (std::uint64_t i = 0; i < n; ++i) {
-            ++plane[static_cast<std::size_t>(t(i) + 1)];
-        }
-
-        for (std::size_t k = 1; k < plane.size(); ++k) {
-            plane[k] += plane[k - 1];
-        }
-
-        std::vector<std::uint64_t> fill(plane.begin(), plane.end() - 1);
-        order.resize(static_cast<std::size_t>(n));
-
-        for (std::uint64_t i = 0; i < n; ++i) {
-            order[static_cast<std::size_t>(fill[static_cast<std::size_t>(t(i))]++)] = i;
+        for (std::int64_t y = y_lo; y <= y_hi; ++y) {
+            const std::int64_t x = t - z - y;
+            fn(static_cast<std::uint64_t>((z * ny + y) * nx + x), x, y, z);
         }
     }
+}
 
-    std::uint64_t t(std::uint64_t i) const {
-        return i % nx + (i / nx) % ny + i / (nx * ny);
-    }
-
-    /** @brief The context symbols of element i */
-    void context(const std::vector<std::uint32_t>& sym, std::uint64_t i, std::uint32_t& l, std::uint32_t& u, std::uint32_t& f) const {
-        l = i % nx ? sym[static_cast<std::size_t>(i - 1)] : 0;
-        u = (i / nx) % ny ? sym[static_cast<std::size_t>(i - nx)] : 0;
-        f = i >= nx * ny ? sym[static_cast<std::size_t>(i - nx * ny)] : 0;
-    }
-};
-
-/** @brief The adaptive counts of the contexts met so far, and their quantized tables per plane */
+/** @brief The adaptive counts of the contexts met so far, and their quantized tables */
 struct Model {
     std::uint32_t k;
     std::vector<std::uint64_t> counts;       ///< k counts per context, in order of first use
+    std::vector<std::uint64_t> total;        ///< each context's total count
     std::vector<std::uint32_t> freq, start;  ///< k quantized frequencies and starts per context
-    std::vector<std::uint64_t> stamp;        ///< the plane (+1) each context's table was made for
+    std::vector<std::uint32_t> big;          ///< each context's most frequent symbol (in its table)
+    std::vector<std::uint8_t> dirty;         ///< whether a context's counts changed since its table was made
+    std::vector<std::uint64_t> mark;         ///< the plane (+1) that last touched each context
     std::vector<std::int32_t> dense;         ///< context id -> table (small alphabets)
     std::unordered_map<std::uint64_t, std::uint32_t> sparse;   ///< (large alphabets)
-    std::vector<std::uint32_t> touched;
+    std::vector<std::uint32_t> touched;      ///< the contexts the current plane touched, once each
 
     explicit Model(std::uint32_t symbols) : k(symbols) {
         const std::uint64_t ids = static_cast<std::uint64_t>(k) * k * k;
@@ -175,15 +157,18 @@ struct Model {
             }
         }
 
-        const std::uint32_t c = static_cast<std::uint32_t>(stamp.size());
+        const std::uint32_t c = static_cast<std::uint32_t>(total.size());
         counts.resize(counts.size() + k, 1);
         std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
         row[l] += kVote;
         row[u] += kVote;
         row[f] += kVote;
+        total.push_back(k + 3 * kVote);
         freq.resize(freq.size() + k);
         start.resize(start.size() + k);
-        stamp.push_back(0);
+        big.push_back(0);
+        dirty.push_back(1);
+        mark.push_back(0);
 
         if (slot) {
             *slot = static_cast<std::int32_t>(c);
@@ -194,22 +179,21 @@ struct Model {
         return c;
     }
 
-    /** @brief Context c's quantized table for plane t (made once per plane) */
-    void table(std::uint32_t c, std::uint64_t t) {
-        if (stamp[c] == t + 1) {
+    /** @brief Context c's quantized table, made again only when its counts changed */
+    void table(std::uint32_t c) {
+        if (!dirty[c]) {
             return;
         }
 
-        stamp[c] = t + 1;
+        dirty[c] = 0;
         const std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
         std::uint32_t* fr = &freq[static_cast<std::size_t>(c) * k];
         std::uint32_t* st = &start[static_cast<std::size_t>(c) * k];
-        std::uint64_t tot = 0;
-        std::uint32_t big = 0;
+        const std::uint64_t tot = total[c];
+        std::uint32_t b = 0;
 
-        for (std::uint32_t s = 0; s < k; ++s) {
-            tot += row[s];
-            big = row[s] > row[big] ? s : big;
+        for (std::uint32_t s = 1; s < k; ++s) {
+            b = row[s] > row[b] ? s : b;
         }
 
         std::uint64_t sum = 0;
@@ -219,42 +203,43 @@ struct Model {
             sum += fr[s];
         }
 
-        fr[big] += static_cast<std::uint32_t>(kM - sum);
+        fr[b] += static_cast<std::uint32_t>(kM - sum);
         std::uint32_t acc = 0;
 
         for (std::uint32_t s = 0; s < k; ++s) {
             st[s] = acc;
             acc += fr[s];
         }
+
+        big[c] = b;                         // (the largest count also has the largest frequency)
     }
 
-    void add(std::uint32_t c, std::uint32_t s) {
+    void add(std::uint32_t c, std::uint32_t s, std::uint64_t plane) {
         counts[static_cast<std::size_t>(c) * k + s] += kInc;
-        touched.push_back(c);
+        total[c] += kInc;
+
+        if (mark[c] != plane) {
+            mark[c] = plane;
+            touched.push_back(c);
+        }
     }
 
     /** @brief After a plane: halve every touched context while its total is above kLimit */
     void settle() {
-        std::sort(touched.begin(), touched.end());
-        touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
-
         for (std::size_t q = 0; q < touched.size(); ++q) {
-            std::uint64_t* row = &counts[static_cast<std::size_t>(touched[q]) * k];
+            const std::uint32_t c = touched[q];
+            std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
+            dirty[c] = 1;
 
-            while (true) {
+            while (total[c] > kLimit) {
                 std::uint64_t tot = 0;
 
                 for (std::uint32_t s = 0; s < k; ++s) {
+                    row[s] = (row[s] + 1) >> 1;
                     tot += row[s];
                 }
 
-                if (tot <= kLimit) {
-                    break;
-                }
-
-                for (std::uint32_t s = 0; s < k; ++s) {
-                    row[s] = (row[s] + 1) >> 1;
-                }
+                total[c] = tot;
             }
         }
 
@@ -262,10 +247,26 @@ struct Model {
     }
 };
 
+/** @brief The array's shape for the walk: nx, ny and nz = count / (nx ny), as signed numbers */
+struct Shape {
+    std::int64_t nx, ny, nz, planes;
+    std::uint64_t layer;                     ///< nx ny: the step to the front neighbour
+
+    Shape(std::uint64_t x, std::uint64_t y, std::uint64_t count)
+        : nx(static_cast<std::int64_t>(x)), ny(static_cast<std::int64_t>(y)), nz(static_cast<std::int64_t>(count / (x * y))),
+          planes(nx + ny + nz - 2), layer(x * y) {}
+};
+
 std::uint64_t value_at(const std::uint8_t* p, std::size_t es) {
     std::uint64_t v = 0;
     std::memcpy(&v, p, es);                 // little-endian hosts
     return v;
+}
+
+void put_value(std::uint8_t* o, std::uint64_t v, std::size_t es) {
+    for (std::size_t b = 0; b < es; ++b) {
+        o[b] = static_cast<std::uint8_t>(v >> (8 * b));
+    }
 }
 
 } // namespace
@@ -347,25 +348,31 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
     }
 
     // every position's frequency and start, plane by plane
-    const Geometry g(nx, ny, count);
+    const Shape g(nx, ny, count);
     Model m(K);
-    std::vector<std::uint32_t> fq(count), st(count), ctx(count);
+    std::vector<std::uint32_t> fq(count), st(count);
+    std::vector<std::uint32_t> ctx;          // the plane's contexts and symbols, in coding order
+    std::vector<std::uint32_t> syms;
+    std::size_t j = 0;
 
-    for (std::size_t t = 0; t + 1 < g.plane.size(); ++t) {
-        for (std::uint64_t j = g.plane[t]; j < g.plane[t + 1]; ++j) {
-            const std::uint64_t i = g.order[static_cast<std::size_t>(j)];
-            std::uint32_t l, u, f;
-            g.context(sym, i, l, u, f);
-            const std::uint32_t c = m.context(l, u, f);
-            m.table(c, t);
-            const std::uint32_t s = sym[static_cast<std::size_t>(i)];
-            fq[static_cast<std::size_t>(j)] = m.freq[static_cast<std::size_t>(c) * K + s];
-            st[static_cast<std::size_t>(j)] = m.start[static_cast<std::size_t>(c) * K + s];
-            ctx[static_cast<std::size_t>(j)] = c;
-        }
+    for (std::int64_t t = 0; t < g.planes; ++t) {
+        ctx.clear();
+        syms.clear();
+        each_in_plane(t, g.nx, g.ny, g.nz, [&](std::uint64_t i, std::int64_t x, std::int64_t y, std::int64_t z) {
+            const std::size_t e = static_cast<std::size_t>(i);
+            const std::uint32_t c = m.context(x ? sym[e - 1] : 0, y ? sym[e - static_cast<std::size_t>(nx)] : 0,
+                                              z ? sym[e - static_cast<std::size_t>(g.layer)] : 0);
+            m.table(c);
+            const std::uint32_t s = sym[e];
+            fq[j] = m.freq[static_cast<std::size_t>(c) * K + s];
+            st[j] = m.start[static_cast<std::size_t>(c) * K + s];
+            ++j;
+            ctx.push_back(c);
+            syms.push_back(s);
+        });
 
-        for (std::uint64_t j = g.plane[t]; j < g.plane[t + 1]; ++j) {
-            m.add(ctx[static_cast<std::size_t>(j)], sym[static_cast<std::size_t>(g.order[static_cast<std::size_t>(j)])]);
+        for (std::size_t q = 0; q < ctx.size(); ++q) {
+            m.add(ctx[q], syms[q], static_cast<std::uint64_t>(t) + 1);
         }
 
         m.settle();
@@ -376,17 +383,19 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
     std::vector<std::uint64_t> state(N, kLow);
     std::vector<std::uint16_t> words;
     words.reserve(count / 8);
+    std::size_t lane = (count - 1) % N;
 
-    for (std::size_t j = count; j-- > 0;) {
-        std::uint64_t& x = state[j % N];
-        const std::uint64_t f = fq[j];
+    for (std::size_t q = count; q-- > 0;) {
+        std::uint64_t& x = state[lane];
+        lane = lane ? lane - 1 : N - 1;
+        const std::uint64_t f = fq[q];
 
         if (x >= (f << 16)) {
             words.push_back(static_cast<std::uint16_t>(x & 0xFFFF));
             x >>= 16;
         }
 
-        x = (x / f) * kM + x % f + st[j];
+        x = (x / f) * kM + x % f + st[q];
     }
 
     put_varint(out, N);
@@ -445,78 +454,94 @@ Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit
         return out;
     }
 
+    if (K == 1) {                           // one value: nothing coded
+        for (std::size_t i = 0; i < count; ++i) {
+            put_value(&out[i * es], values[0], static_cast<std::size_t>(es));
+        }
+
+        return out;
+    }
+
+    const std::uint64_t N = get_varint(p, n, at);
+
+    if (N == 0 || N > count || (n - at) / 4 < N) {
+        throw BadData("labelac: a malformed lane count");
+    }
+
+    std::vector<std::uint64_t> state(static_cast<std::size_t>(N));
+
+    for (std::size_t k = 0; k < state.size(); ++k) {
+        std::uint64_t v = 0;
+
+        for (int b = 0; b < 4; ++b) {
+            v |= static_cast<std::uint64_t>(p[at++]) << (8 * b);
+        }
+
+        state[k] = v;
+    }
+
+    const Shape g(nx, ny, count);
+    Model m(static_cast<std::uint32_t>(K));
     std::vector<std::uint32_t> sym(static_cast<std::size_t>(count), 0);
+    std::vector<std::uint32_t> ctx;          // the plane's contexts and elements, in coding order
+    std::vector<std::size_t> where;
+    std::size_t lane = 0;
 
-    if (K > 1) {
-        const std::uint64_t N = get_varint(p, n, at);
+    for (std::int64_t t = 0; t < g.planes; ++t) {
+        ctx.clear();
+        where.clear();
+        each_in_plane(t, g.nx, g.ny, g.nz, [&](std::uint64_t i, std::int64_t x, std::int64_t y, std::int64_t z) {
+            const std::size_t e = static_cast<std::size_t>(i);
+            const std::uint32_t c = m.context(x ? sym[e - 1] : 0, y ? sym[e - static_cast<std::size_t>(nx)] : 0,
+                                              z ? sym[e - static_cast<std::size_t>(g.layer)] : 0);
+            m.table(c);
+            const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
+            const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
+            std::uint64_t& xs = state[lane];
+            lane = lane + 1 == N ? 0 : lane + 1;
+            const std::uint32_t slot = static_cast<std::uint32_t>(xs & 0xFFFF);
+            std::uint32_t s = m.big[c];     // nearly always the one inside a region
 
-        if (N == 0 || N > count || (n - at) / 4 < N) {
-            throw BadData("labelac: a malformed lane count");
-        }
-
-        std::vector<std::uint64_t> state(static_cast<std::size_t>(N));
-
-        for (std::size_t k = 0; k < state.size(); ++k) {
-            std::uint64_t v = 0;
-
-            for (int b = 0; b < 4; ++b) {
-                v |= static_cast<std::uint64_t>(p[at++]) << (8 * b);
-            }
-
-            state[k] = v;
-        }
-
-        const Geometry g(nx, ny, count);
-        Model m(static_cast<std::uint32_t>(K));
-        std::vector<std::uint32_t> ctx;
-
-        for (std::size_t t = 0; t + 1 < g.plane.size(); ++t) {
-            ctx.clear();
-
-            for (std::uint64_t j = g.plane[t]; j < g.plane[t + 1]; ++j) {
-                const std::uint64_t i = g.order[static_cast<std::size_t>(j)];
-                std::uint32_t l, u, f;
-                g.context(sym, i, l, u, f);
-                const std::uint32_t c = m.context(l, u, f);
-                m.table(c, t);
-                const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
-                const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
-                std::uint64_t& x = state[static_cast<std::size_t>(j % N)];
-                const std::uint32_t slot = static_cast<std::uint32_t>(x & 0xFFFF);
-                std::uint32_t s = 0;
+            if (slot < sr[s] || slot - sr[s] >= fr[s]) {
+                s = 0;
 
                 while (s + 1 < K && sr[s + 1] <= slot) {
                     ++s;
                 }
+            }
 
-                x = fr[s] * (x >> 16) + slot - sr[s];
+            xs = fr[s] * (xs >> 16) + slot - sr[s];
 
-                if (x < kLow) {
-                    if (at + 2 > n) {
-                        throw BadData("labelac: the data ends early");
-                    }
-
-                    x = (x << 16) | p[at] | (static_cast<std::uint64_t>(p[at + 1]) << 8);
-                    at += 2;
+            if (xs < kLow) {
+                if (at + 2 > n) {
+                    throw BadData("labelac: the data ends early");
                 }
 
-                sym[static_cast<std::size_t>(i)] = s;
-                ctx.push_back(c);
+                xs = (xs << 16) | p[at] | (static_cast<std::uint64_t>(p[at + 1]) << 8);
+                at += 2;
             }
 
-            for (std::uint64_t j = g.plane[t]; j < g.plane[t + 1]; ++j) {
-                m.add(ctx[static_cast<std::size_t>(j - g.plane[t])], sym[static_cast<std::size_t>(g.order[static_cast<std::size_t>(j)])]);
-            }
+            sym[e] = s;
+            ctx.push_back(c);
+            where.push_back(e);
+        });
 
-            m.settle();
+        for (std::size_t q = 0; q < ctx.size(); ++q) {
+            m.add(ctx[q], sym[where[q]], static_cast<std::uint64_t>(t) + 1);
         }
+
+        m.settle();
     }
 
-    for (std::size_t i = 0; i < sym.size(); ++i) {
-        const std::uint64_t v = values[sym[i]];
-
-        for (std::size_t b = 0; b < es; ++b) {
-            out[i * es + b] = static_cast<std::uint8_t>(v >> (8 * b));
+    if (es == 2) {
+        for (std::size_t i = 0; i < sym.size(); ++i) {
+            const std::uint64_t v = values[sym[i]];
+            out[2 * i] = static_cast<std::uint8_t>(v);
+            out[2 * i + 1] = static_cast<std::uint8_t>(v >> 8);
+        }
+    } else {
+        for (std::size_t i = 0; i < sym.size(); ++i) {
+            put_value(&out[i * static_cast<std::size_t>(es)], values[sym[i]], static_cast<std::size_t>(es));
         }
     }
 
