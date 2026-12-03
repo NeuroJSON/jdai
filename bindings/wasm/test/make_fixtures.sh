@@ -41,7 +41,8 @@ done
 "$conv" "$out/syn.json" -z zstd -s "$out/syn.pmat"
 "$conv" "$out/syn.json" -z zlib -s "$out/syn.jmat"
 "$conv" "$out/syn.json" "$out/syn.bjd"
-# tiles read one by one (chunked()): zstd tiles of the volume, labelac tiles of the labels
+# tiles read one by one (chunked()): zstd tiles of the volume, labelac and slabelac tiles of the labels
 "$conv" "$out/syn.json" -z zstd -s --chunks 32,32,16 --chunk-index --chunk-constants --mmap "$out/syn.tiles.bjd"
 "$conv" "$out/labels.json" -z labelac -m 0 --chunks 16,16,16 --chunk-index --chunk-constants --mmap "$out/labels.lac.bjd"
+"$conv" "$out/labels.json" -z slabelac -m 0 --chunks 16,16,16 --chunk-index --chunk-constants --mmap "$out/labels.slac.bjd"
 ls -l "$out" | tail -n +2

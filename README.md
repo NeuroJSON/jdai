@@ -69,7 +69,10 @@
   more.
 - **Codecs built in** — zlib, gzip, zstd, lz4, lz4hc, lzma, lzip and xz, plus base64; zlib is
   block-parallel (zlibmt: still a standard zlib stream, inflated on several threads), and
-  payloads can be byte-shuffled.
+  payloads can be byte-shuffled. For label arrays (segmentations, atlases, masks), the
+  experimental `labelac` and `slabelac` codecs code each element from its 3-D neighbours (the
+  NextBrain atlas in 3-D tiles: 3.4 MB, against 11.4 MB with zlib); `slabelac` skips 4×4×4 blocks
+  of one label and decodes about twice as fast.
 - **N-D chunks** — arrays can be compressed in N-D tiles (`chunks="auto"` picks tiles of about
   256 KiB to 1 MiB), so that a slice, a line or a block is read, or written back, by
   decompressing only the tiles it meets.
@@ -433,7 +436,7 @@ The CMake options are
 | `JDAI_BUILD_BENCH` | `OFF` | `bench_jdai`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDAI_NLOHMANN_INCLUDE=dir`) |
 | `JDAI_WITH_LZMA` | `ON` | lzma, lzip and xz (the bundled LZMA SDK); `OFF` leaves them out |
 | `JDAI_WITH_LZ4` | `ON` | lz4 and lz4hc (the bundled LZ4); `OFF` leaves them out |
-| `JDAI_WITH_LABELAC` | `ON` | the experimental labelac codec; `OFF` leaves it out |
+| `JDAI_WITH_LABELAC` | `ON` | the experimental labelac and slabelac codecs; `OFF` leaves them out |
 
 A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma codec is not in this build of jdai". With all three off, `libjdai.a` goes from 2.9 to 2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
 

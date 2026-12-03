@@ -108,7 +108,7 @@ int decode_clean(const unsigned char* s, std::size_t n, Bytes& out) {
     throw BadData(st == kPadding ? "base64: padding before the end" : "base64: the encoded length is not a multiple of 4");
 }
 
-const char* const kKnown[] = {"zlib", "gzip", "base64", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd", "labelac"};
+const char* const kKnown[] = {"zlib", "gzip", "base64", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd", "labelac", "slabelac"};
 
 int pick(int level, int def, int maxlevel) {
     return level > 0 ? std::min(level, maxlevel) : def;
@@ -127,7 +127,7 @@ bool built_in(const char* m) {
     }
 #endif
 #ifdef JDAI_NO_LABELAC
-    if (!std::strcmp(m, "labelac")) {
+    if (!std::strcmp(m, "labelac") || !std::strcmp(m, "slabelac")) {
         return false;
     }
 #endif
@@ -297,6 +297,10 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
         return labelac_compress(p, n, 1, n, 1);   // (no shape: bytes as one row; JData passes the shape)
     }
 
+    if (m == "slabelac") {
+        return slabelac_compress(p, n, 1, n, 1);
+    }
+
     return zstd_compress(p, n, pick(level, 3, 19));
 }
 
@@ -338,6 +342,10 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 
     if (m == "labelac") {
         return labelac_decompress(p, n);
+    }
+
+    if (m == "slabelac") {
+        return slabelac_decompress(p, n);
     }
 
     return zstd_decompress(p, n);

@@ -164,8 +164,18 @@ struct CodecOptions {
 Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny);
 Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
 
+/**
+ * @brief slabelac (experimental): labelac for sparse labels. The array's 4 x 4 x 4 blocks of one
+ * label are coded first, as a coarse label array of their own; only the elements of the other
+ * blocks are coded one by one, as labelac codes them. Several times faster to decode than labelac
+ * where most blocks hold one label, and about as small. The same arguments as labelac; its streams
+ * are labelac's version 2, which labelac_decompress also reads.
+ */
+Bytes slabelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny);
+Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
+
 /** @brief Whether a zmat method name is supported: zlib, gzip, base64, lz4, lz4hc, lzma, lzip, xz, zstd,
- *  labelac (experimental); false for those this build leaves out (CMake JDAI_WITH_LZMA,
+ *  labelac and slabelac (experimental); false for those this build leaves out (CMake JDAI_WITH_LZMA,
  *  JDAI_WITH_LZ4, JDAI_WITH_LABELAC off), whose functions throw */
 bool has_method(const char* method);
 

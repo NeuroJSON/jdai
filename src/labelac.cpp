@@ -3,8 +3,8 @@
 
 /**
  * \file    labelac.cpp
- * @brief   labelac (experimental): a lossless codec for label arrays (segmentations, parcellations,
- *          masks): 3-D neighbour contexts, adaptive counts and interleaved rANS coding
+ * @brief   labelac and slabelac (experimental): lossless codecs for label arrays (segmentations,
+ *          parcellations, masks): 3-D neighbour contexts, adaptive counts and interleaved rANS coding
  *
  * Every element is predicted from its left, up and front neighbours (the elements before it along
  * the three fastest-varying dimensions of the row-major array). Their labels pick a context with
@@ -46,10 +46,35 @@
  * words are stored in the order the decoder reads them, by increasing position: to decode position
  * j, s is the symbol whose [start, start + f) holds x % M, x = f (x >> 16) + x % M - start, and when
  * x is below 2^16 the next word w is read: x = (x << 16) | w.
+ *
+ * slabelac, the stream's version 2: labelac for sparse labels, where most of an array is regions of
+ * one label. Its 4 x 4 x 4 blocks of one label are coded first, as a coarse label array; only the
+ * elements of the other blocks are coded one by one. Several times fewer elements to decode, and
+ * about the same size. The stream:
+ *   2                       version
+ *   es, nx, ny, count, K, value[0..K-1]     as in version 1
+ *   (when K > 1 and count > 0)
+ *   b                       the blocks' edge is 2^b (b = 2: 4 x 4 x 4; at most 6)
+ *   N, state[0..N-1], word[...]             one rANS stream, as in version 1, of the positions of
+ *                           the two passes below in turn
+ * The block pass. The blocks tile the array from element 0, nbx = ceil(nx / 2^b) by nby =
+ * ceil(ny / 2^b) by nbz = ceil(nz / 2^b), those at the far edges cut short. A block's symbol is its
+ * elements' one symbol, or K (mixed) when they differ; the nbx x nby x nbz array of block symbols
+ * is coded exactly as version 1 codes an array, with K + 1 symbols. Then every element of a
+ * single-label block is its block's symbol.
+ * The element pass. The elements of the mixed blocks, block by block in row-major order of the
+ * blocks, a block's elements in row-major order: element i's context is (L, U, F) as in version 1
+ * (the neighbours from the array, whether in a single-label block, an earlier mixed block or this
+ * one), with the same model of K symbols, except that the counts are updated after each mixed
+ * block, not each plane: every element of the block adds kInc to its symbol's count in its context,
+ * then every context the block touched is halved while its total is above kLimit.
  */
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -127,27 +152,33 @@ struct Model {
     std::vector<std::uint32_t> big;          ///< each context's most frequent symbol (in its table)
     std::vector<std::uint8_t> dirty;         ///< whether a context's counts changed since its table was made
     std::vector<std::uint64_t> mark;         ///< the plane (+1) that last touched each context
-    std::vector<std::int32_t> dense;         ///< context id -> table (small alphabets)
+    /// context id -> its index + 1, 0 when not met yet (small alphabets); calloc'ed: a large
+    /// table's pages come zeroed from the system as they are touched, not cleared up front
+    std::unique_ptr<std::uint32_t, void (*)(void*)> dense;
     std::unordered_map<std::uint64_t, std::uint32_t> sparse;   ///< (large alphabets)
     std::vector<std::uint32_t> touched;      ///< the contexts the current plane touched, once each
 
-    explicit Model(std::uint32_t symbols) : k(symbols) {
+    explicit Model(std::uint32_t symbols) : k(symbols), dense(nullptr, std::free) {
         const std::uint64_t ids = static_cast<std::uint64_t>(k) * k * k;
 
         if (ids <= (1u << 22)) {
-            dense.assign(static_cast<std::size_t>(ids), -1);
+            dense.reset(static_cast<std::uint32_t*>(std::calloc(static_cast<std::size_t>(ids), sizeof(std::uint32_t))));
+
+            if (!dense) {
+                throw std::bad_alloc();
+            }
         }
     }
 
     std::uint32_t context(std::uint32_t l, std::uint32_t u, std::uint32_t f) {
         const std::uint64_t id = (static_cast<std::uint64_t>(l) * k + u) * k + f;
-        std::int32_t* slot = nullptr;
+        std::uint32_t* slot = nullptr;
 
-        if (!dense.empty()) {
-            slot = &dense[static_cast<std::size_t>(id)];
+        if (dense) {
+            slot = dense.get() + id;
 
-            if (*slot >= 0) {
-                return static_cast<std::uint32_t>(*slot);
+            if (*slot) {
+                return *slot - 1;
             }
         } else {
             const std::unordered_map<std::uint64_t, std::uint32_t>::const_iterator it = sparse.find(id);
@@ -171,7 +202,7 @@ struct Model {
         mark.push_back(0);
 
         if (slot) {
-            *slot = static_cast<std::int32_t>(c);
+            *slot = c + 1;
         } else {
             sparse[id] = c;
         }
@@ -271,13 +302,20 @@ void put_value(std::uint8_t* o, std::uint64_t v, std::size_t es) {
 
 } // namespace
 
-Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny) {
+namespace {
+
+/** @brief The header both versions share: version, es, nx, ny, count, K and the values; the
+ *  symbols of the n bytes p (the values' indices); nx, ny fixed up as the stream records them */
+Bytes symbols(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t& nx, std::uint64_t& ny, std::uint8_t version,
+              std::vector<std::uint32_t>& sym, std::uint32_t& K) {
+    const char* name = version == 1 ? "labelac" : "slabelac";
+
     if (es != 1 && es != 2 && es != 4 && es != 8) {
-        throw std::invalid_argument("labelac: elements must be 1, 2, 4 or 8 bytes");
+        throw std::invalid_argument(std::string(name) + ": elements must be 1, 2, 4 or 8 bytes");
     }
 
     if (n % es != 0) {
-        throw std::invalid_argument("labelac: the data is not a whole number of elements");
+        throw std::invalid_argument(std::string(name) + ": the data is not a whole number of elements");
     }
 
     const std::size_t count = n / es;
@@ -291,7 +329,7 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
 
     // the distinct values, ascending: the symbols
     std::vector<std::uint64_t> values;
-    std::vector<std::uint32_t> sym(count);
+    sym.assign(count, 0);
 
     if (es <= 2) {
         std::vector<std::uint32_t> index(es == 1 ? 256 : 65536, 0xFFFFFFFFu);
@@ -319,7 +357,7 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
         values.erase(std::unique(values.begin(), values.end()), values.end());
 
         if (values.size() > kMaxSymbols) {
-            throw std::invalid_argument("labelac: more than 65536 distinct values (not a label array)");
+            throw std::invalid_argument(std::string(name) + ": more than 65536 distinct values (not a label array)");
         }
 
         for (std::size_t k = 0; k < count; ++k) {
@@ -328,7 +366,7 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
     }
 
     Bytes out;
-    out.push_back(1);
+    out.push_back(version);
     put_varint(out, es);
     put_varint(out, nx);
     put_varint(out, ny);
@@ -341,32 +379,37 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
         }
     }
 
-    const std::uint32_t K = static_cast<std::uint32_t>(values.size());
+    K = static_cast<std::uint32_t>(values.size());
+    return out;
+}
 
-    if (K <= 1 || count == 0) {
-        return out;
-    }
-
-    // every position's frequency and start, plane by plane
-    const Shape g(nx, ny, count);
+/**
+ * @brief The model's pass over an nx x ny x nz array of K symbols: the frequency and start of every
+ *        element that skip(i, x, y, z) keeps, plane by plane, appended to fq and st
+ */
+template <typename Skip>
+void model_pass(const std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t K, Skip skip, std::vector<std::uint32_t>& fq,
+                std::vector<std::uint32_t>& st) {
     Model m(K);
-    std::vector<std::uint32_t> fq(count), st(count);
     std::vector<std::uint32_t> ctx;          // the plane's contexts and symbols, in coding order
     std::vector<std::uint32_t> syms;
-    std::size_t j = 0;
+    const std::size_t nx = static_cast<std::size_t>(g.nx), layer = static_cast<std::size_t>(g.layer);
+    const std::uint32_t* const sy = sym.data();
 
     for (std::int64_t t = 0; t < g.planes; ++t) {
         ctx.clear();
         syms.clear();
         each_in_plane(t, g.nx, g.ny, g.nz, [&](std::uint64_t i, std::int64_t x, std::int64_t y, std::int64_t z) {
+            if (skip(i, x, y, z)) {
+                return;
+            }
+
             const std::size_t e = static_cast<std::size_t>(i);
-            const std::uint32_t c = m.context(x ? sym[e - 1] : 0, y ? sym[e - static_cast<std::size_t>(nx)] : 0,
-                                              z ? sym[e - static_cast<std::size_t>(g.layer)] : 0);
+            const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx] : 0, z ? sy[e - layer] : 0);
             m.table(c);
-            const std::uint32_t s = sym[e];
-            fq[j] = m.freq[static_cast<std::size_t>(c) * K + s];
-            st[j] = m.start[static_cast<std::size_t>(c) * K + s];
-            ++j;
+            const std::uint32_t s = sy[e];
+            fq.push_back(m.freq[static_cast<std::size_t>(c) * K + s]);
+            st.push_back(m.start[static_cast<std::size_t>(c) * K + s]);
             ctx.push_back(c);
             syms.push_back(s);
         });
@@ -377,13 +420,17 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
 
         m.settle();
     }
+}
 
-    // interleaved rANS, from the last position to the first
+/** @brief Interleaved rANS of the positions' frequencies and starts, appended to out: N, the
+ *  lanes' states, the words */
+void rans_write(const std::vector<std::uint32_t>& fq, const std::vector<std::uint32_t>& st, Bytes& out) {
+    const std::size_t count = fq.size();
     const std::size_t N = std::max<std::size_t>(1, std::min<std::size_t>(kLanes, count >> 13));
     std::vector<std::uint64_t> state(N, kLow);
     std::vector<std::uint16_t> words;
     words.reserve(count / 8);
-    std::size_t lane = (count - 1) % N;
+    std::size_t lane = count ? (count - 1) % N : 0;
 
     for (std::size_t q = count; q-- > 0;) {
         std::uint64_t& x = state[lane];
@@ -410,90 +457,110 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
         out.push_back(static_cast<std::uint8_t>(words[w]));
         out.push_back(static_cast<std::uint8_t>(words[w] >> 8));
     }
-
-    return out;
 }
 
-Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
-    if (n < 1 || p[0] != 1) {
-        throw BadData("labelac: not a version-1 stream");
+/** @brief A parsed header: the shape, the values, and where the coded part starts */
+struct Header {
+    std::uint64_t es, nx, ny, count, K;
+    std::vector<std::uint64_t> values;
+    std::size_t at;
+};
+
+Header read_header(const std::uint8_t* p, std::size_t n, std::size_t limit, std::uint8_t version) {
+    const std::string name = version == 1 ? "labelac" : "slabelac";
+
+    if (n < 1 || p[0] != version) {
+        throw BadData(name + (version == 1 ? ": not a version-1 stream" : ": not a version-2 stream"));
     }
 
-    std::size_t at = 1;
-    const std::uint64_t es = get_varint(p, n, at);
-    const std::uint64_t nx = get_varint(p, n, at);
-    const std::uint64_t ny = get_varint(p, n, at);
-    const std::uint64_t count = get_varint(p, n, at);
-    const std::uint64_t K = get_varint(p, n, at);
+    Header h;
+    h.at = 1;
+    h.es = get_varint(p, n, h.at);
+    h.nx = get_varint(p, n, h.at);
+    h.ny = get_varint(p, n, h.at);
+    h.count = get_varint(p, n, h.at);
+    h.K = get_varint(p, n, h.at);
 
-    if ((es != 1 && es != 2 && es != 4 && es != 8) || nx == 0 || ny == 0 || nx > (std::uint64_t(1) << 40) || ny > (std::uint64_t(1) << 40) ||
-            (count && count % (nx * ny) != 0) || K > kMaxSymbols || (count && K == 0) || count > (std::uint64_t(1) << 56) / es ||
-            (limit && count * es > limit)) {
-        throw BadData("labelac: a malformed header");
+    if ((h.es != 1 && h.es != 2 && h.es != 4 && h.es != 8) || h.nx == 0 || h.ny == 0 || h.nx > (std::uint64_t(1) << 40) ||
+            h.ny > (std::uint64_t(1) << 40) || (h.count && h.count % (h.nx * h.ny) != 0) || h.K > kMaxSymbols || (h.count && h.K == 0) ||
+            h.count > (std::uint64_t(1) << 56) / h.es || (limit && h.count * h.es > limit)) {
+        throw BadData(name + ": a malformed header");
     }
 
-    if (n - at < K * es) {
-        throw BadData("labelac: the value table ends early");
+    if (n - h.at < h.K * h.es) {
+        throw BadData(name + ": the value table ends early");
     }
 
-    std::vector<std::uint64_t> values(static_cast<std::size_t>(K));
+    h.values.resize(static_cast<std::size_t>(h.K));
 
-    for (std::size_t k = 0; k < values.size(); ++k) {
+    for (std::size_t k = 0; k < h.values.size(); ++k) {
         std::uint64_t v = 0;
 
-        for (std::size_t b = 0; b < es; ++b) {
-            v |= static_cast<std::uint64_t>(p[at++]) << (8 * b);
+        for (std::size_t b = 0; b < h.es; ++b) {
+            v |= static_cast<std::uint64_t>(p[h.at++]) << (8 * b);
         }
 
-        values[k] = v;
+        h.values[k] = v;
     }
 
-    Bytes out(static_cast<std::size_t>(count * es));
+    return h;
+}
 
-    if (count == 0) {
-        return out;
-    }
+/** @brief The rANS lanes being read: N states and the position in the words */
+struct Reader {
+    const std::uint8_t* p;
+    std::size_t n, at;
+    std::vector<std::uint64_t> state;
+    std::size_t lane;
+    const char* name;
 
-    if (K == 1) {                           // one value: nothing coded
-        for (std::size_t i = 0; i < count; ++i) {
-            put_value(&out[i * es], values[0], static_cast<std::size_t>(es));
+    Reader(const std::uint8_t* data, std::size_t size, std::size_t from, std::uint64_t most, const char* codec)
+        : p(data), n(size), at(from), lane(0), name(codec) {
+        const std::uint64_t N = get_varint(p, n, at);
+
+        if (N == 0 || N > most || (n - at) / 4 < N) {
+            throw BadData(std::string(name) + ": a malformed lane count");
         }
 
-        return out;
-    }
+        state.resize(static_cast<std::size_t>(N));
 
-    const std::uint64_t N = get_varint(p, n, at);
+        for (std::size_t k = 0; k < state.size(); ++k) {
+            std::uint64_t v = 0;
 
-    if (N == 0 || N > count || (n - at) / 4 < N) {
-        throw BadData("labelac: a malformed lane count");
-    }
+            for (int b = 0; b < 4; ++b) {
+                v |= static_cast<std::uint64_t>(p[at++]) << (8 * b);
+            }
 
-    std::vector<std::uint64_t> state(static_cast<std::size_t>(N));
-
-    for (std::size_t k = 0; k < state.size(); ++k) {
-        std::uint64_t v = 0;
-
-        for (int b = 0; b < 4; ++b) {
-            v |= static_cast<std::uint64_t>(p[at++]) << (8 * b);
+            state[k] = v;
         }
-
-        state[k] = v;
     }
 
-    const Shape g(nx, ny, count);
-    Model m(static_cast<std::uint32_t>(K));
-    std::vector<std::uint32_t> sym(static_cast<std::size_t>(count), 0);
+};
+
+/** @brief The decoder's pass: the symbols of the elements that skip(i, x, y, z) keeps, into sym */
+template <typename Skip>
+void decode_pass(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t K, Skip skip, Reader& r) {
+    Model m(K);
     std::vector<std::uint32_t> ctx;          // the plane's contexts and elements, in coding order
     std::vector<std::size_t> where;
-    std::size_t lane = 0;
+    const std::size_t nx = static_cast<std::size_t>(g.nx), layer = static_cast<std::size_t>(g.layer);
+    // (the reader's state in locals: stores to the vectors above could alias its members)
+    const std::uint8_t* const p = r.p;
+    const std::size_t n = r.n, N = r.state.size();
+    std::uint64_t* const state = r.state.data();
+    std::size_t at = r.at, lane = r.lane;
+    std::uint32_t* const sy = sym.data();
 
     for (std::int64_t t = 0; t < g.planes; ++t) {
         ctx.clear();
         where.clear();
         each_in_plane(t, g.nx, g.ny, g.nz, [&](std::uint64_t i, std::int64_t x, std::int64_t y, std::int64_t z) {
+            if (skip(i, x, y, z)) {
+                return;
+            }
+
             const std::size_t e = static_cast<std::size_t>(i);
-            const std::uint32_t c = m.context(x ? sym[e - 1] : 0, y ? sym[e - static_cast<std::size_t>(nx)] : 0,
-                                              z ? sym[e - static_cast<std::size_t>(g.layer)] : 0);
+            const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx] : 0, z ? sy[e - layer] : 0);
             m.table(c);
             const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
             const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
@@ -514,38 +581,336 @@ Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit
 
             if (xs < kLow) {
                 if (at + 2 > n) {
-                    throw BadData("labelac: the data ends early");
+                    throw BadData(std::string(r.name) + ": the data ends early");
                 }
 
                 xs = (xs << 16) | p[at] | (static_cast<std::uint64_t>(p[at + 1]) << 8);
                 at += 2;
             }
 
-            sym[e] = s;
+            sy[e] = s;
             ctx.push_back(c);
             where.push_back(e);
         });
 
         for (std::size_t q = 0; q < ctx.size(); ++q) {
-            m.add(ctx[q], sym[where[q]], static_cast<std::uint64_t>(t) + 1);
+            m.add(ctx[q], sy[where[q]], static_cast<std::uint64_t>(t) + 1);
         }
 
         m.settle();
     }
 
-    if (es == 2) {
-        for (std::size_t i = 0; i < sym.size(); ++i) {
-            const std::uint64_t v = values[sym[i]];
-            out[2 * i] = static_cast<std::uint8_t>(v);
-            out[2 * i + 1] = static_cast<std::uint8_t>(v >> 8);
+    r.at = at;
+    r.lane = lane;
+}
+
+/** @brief Each symbol's value, as T (es bytes; little-endian hosts) */
+template <typename T>
+void write_values(const std::uint32_t* sym, std::size_t count, const std::vector<std::uint64_t>& values, std::uint8_t* out) {
+    std::vector<T> v(values.begin(), values.end());
+    T* o = reinterpret_cast<T*>(out);
+
+    for (std::size_t i = 0; i < count; ++i) {
+        o[i] = v[sym[i]];
+    }
+}
+
+/** @brief The output bytes: each symbol's value (all of them values[0] when sym is null) */
+Bytes values_of(const std::uint32_t* sym, const Header& h) {
+    const std::size_t es = static_cast<std::size_t>(h.es), count = static_cast<std::size_t>(h.count);
+    Bytes out(count * es);
+
+    if (!sym) {
+        put_value(out.data(), h.values[0], es);
+
+        for (std::size_t w = es; w < out.size(); w *= 2) {   // (doubling copies)
+            std::memcpy(&out[w], out.data(), std::min(w, out.size() - w));
         }
-    } else {
-        for (std::size_t i = 0; i < sym.size(); ++i) {
-            put_value(&out[i * static_cast<std::size_t>(es)], values[sym[i]], static_cast<std::size_t>(es));
-        }
+
+        return out;
+    }
+
+    switch (es) {
+        case 1: write_values<std::uint8_t>(sym, count, h.values, out.data()); break;
+        case 2: write_values<std::uint16_t>(sym, count, h.values, out.data()); break;
+        case 4: write_values<std::uint32_t>(sym, count, h.values, out.data()); break;
+        default: write_values<std::uint64_t>(sym, count, h.values, out.data()); break;
     }
 
     return out;
+}
+
+struct Never {
+    bool operator()(std::uint64_t, std::int64_t, std::int64_t, std::int64_t) const {
+        return false;
+    }
+};
+
+/** @brief slabelac's blocks: edge 2^b, and the grid of blocks over the array */
+struct Blocks {
+    unsigned b;
+    Shape grid;
+
+    Blocks(unsigned bits, const Shape& g)
+        : b(bits), grid(static_cast<std::uint64_t>(((g.nx - 1) >> bits) + 1), static_cast<std::uint64_t>(((g.ny - 1) >> bits) + 1),
+                        static_cast<std::uint64_t>(((g.nx - 1) >> bits) + 1) * static_cast<std::uint64_t>(((g.ny - 1) >> bits) + 1) *
+                        static_cast<std::uint64_t>(((g.nz - 1) >> bits) + 1)) {}
+};
+
+/** @brief Calls fn(i) for every element of block (bx, by, bz) */
+template <typename Fn>
+void each_in_block(const Shape& g, unsigned b, std::int64_t bx, std::int64_t by, std::int64_t bz, Fn fn) {
+    const std::int64_t x1 = std::min(g.nx, (bx + 1) << b), y1 = std::min(g.ny, (by + 1) << b), z1 = std::min(g.nz, (bz + 1) << b);
+
+    for (std::int64_t z = bz << b; z < z1; ++z) {
+        for (std::int64_t y = by << b; y < y1; ++y) {
+            const std::uint64_t row = static_cast<std::uint64_t>((z * g.ny + y) * g.nx);
+
+            for (std::int64_t x = bx << b; x < x1; ++x) {
+                fn(row + static_cast<std::uint64_t>(x));
+            }
+        }
+    }
+}
+
+/**
+ * @brief The mixed blocks of slabelac (block[q] == K), in raster order of blocks: fn(e, x, y, z)
+ *        for each of a block's elements in raster order, then done(q + 1) after the block
+ */
+template <typename Fn, typename Done>
+void each_mixed(const Shape& g, const Blocks& bl, const std::vector<std::uint32_t>& block, std::uint32_t K, Fn fn, Done done) {
+    const unsigned b = bl.b;
+    std::size_t q = 0;
+
+    for (std::int64_t bz = 0; bz < bl.grid.nz; ++bz) {
+        const std::int64_t z1 = std::min(g.nz, (bz + 1) << b);
+
+        for (std::int64_t by = 0; by < bl.grid.ny; ++by) {
+            const std::int64_t y1 = std::min(g.ny, (by + 1) << b);
+
+            for (std::int64_t bx = 0; bx < bl.grid.nx; ++bx, ++q) {
+                if (block[q] != K) {
+                    continue;
+                }
+
+                const std::int64_t x1 = std::min(g.nx, (bx + 1) << b);
+
+                for (std::int64_t z = bz << b; z < z1; ++z) {
+                    for (std::int64_t y = by << b; y < y1; ++y) {
+                        const std::size_t row = static_cast<std::size_t>((z * g.ny + y) * g.nx);
+
+                        for (std::int64_t x = bx << b; x < x1; ++x) {
+                            fn(row + static_cast<std::size_t>(x), x, y, z);
+                        }
+                    }
+                }
+
+                done(static_cast<std::uint64_t>(q) + 1);
+            }
+        }
+    }
+}
+
+/** @brief slabelac's decoder: the elements of the mixed blocks, block by block, into sym */
+void decode_mixed(std::vector<std::uint32_t>& sym, const Shape& g, const Blocks& bl, const std::vector<std::uint32_t>& block,
+                  std::uint32_t K, Reader& r) {
+    Model m(K);
+    std::vector<std::uint32_t> ctx;          // the block's contexts and elements
+    std::vector<std::size_t> where;
+    const std::size_t nx = static_cast<std::size_t>(g.nx), layer = static_cast<std::size_t>(g.layer);
+    const std::uint8_t* const p = r.p;
+    const std::size_t n = r.n, N = r.state.size();
+    std::uint64_t* const state = r.state.data();
+    std::size_t at = r.at, lane = r.lane;
+    std::uint32_t* const sy = sym.data();
+    each_mixed(g, bl, block, K, [&](std::size_t e, std::int64_t x, std::int64_t y, std::int64_t z) {
+        const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx] : 0, z ? sy[e - layer] : 0);
+        m.table(c);
+        const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
+        const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
+        std::uint64_t& xs = state[lane];
+        lane = lane + 1 == N ? 0 : lane + 1;
+        const std::uint32_t slot = static_cast<std::uint32_t>(xs & 0xFFFF);
+        std::uint32_t s = m.big[c];
+
+        if (slot < sr[s] || slot - sr[s] >= fr[s]) {
+            s = 0;
+
+            while (s + 1 < K && sr[s + 1] <= slot) {
+                ++s;
+            }
+        }
+
+        xs = fr[s] * (xs >> 16) + slot - sr[s];
+
+        if (xs < kLow) {
+            if (at + 2 > n) {
+                throw BadData("slabelac: the data ends early");
+            }
+
+            xs = (xs << 16) | p[at] | (static_cast<std::uint64_t>(p[at + 1]) << 8);
+            at += 2;
+        }
+
+        sy[e] = s;
+        ctx.push_back(c);
+        where.push_back(e);
+    }, [&](std::uint64_t mark) {
+        for (std::size_t q = 0; q < ctx.size(); ++q) {
+            m.add(ctx[q], sy[where[q]], mark);
+        }
+
+        m.settle();
+        ctx.clear();
+        where.clear();
+    });
+    r.at = at;
+    r.lane = lane;
+}
+
+const unsigned kBlockBits = 2;               ///< slabelac's blocks: 4 x 4 x 4
+
+} // namespace
+
+Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny) {
+    std::vector<std::uint32_t> sym;
+    std::uint32_t K = 0;
+    Bytes out = symbols(p, n, es, nx, ny, 1, sym, K);
+
+    if (K <= 1 || sym.empty()) {
+        return out;
+    }
+
+    std::vector<std::uint32_t> fq, st;
+    fq.reserve(sym.size());
+    st.reserve(sym.size());
+    model_pass(sym, Shape(nx, ny, sym.size()), K, Never(), fq, st);
+    rans_write(fq, st, out);
+    return out;
+}
+
+Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
+    if (n >= 1 && p[0] == 2) {
+        return slabelac_decompress(p, n, limit);
+    }
+
+    const Header h = read_header(p, n, limit, 1);
+
+    if (h.count == 0) {
+        return Bytes();
+    }
+
+    if (h.K == 1) {
+        return values_of(nullptr, h);
+    }
+
+    Reader r(p, n, h.at, h.count, "labelac");
+    std::vector<std::uint32_t> sym(static_cast<std::size_t>(h.count), 0);
+    decode_pass(sym, Shape(h.nx, h.ny, h.count), static_cast<std::uint32_t>(h.K), Never(), r);
+    return values_of(sym.data(), h);
+}
+
+Bytes slabelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny) {
+    std::vector<std::uint32_t> sym;
+    std::uint32_t K = 0;
+    Bytes out = symbols(p, n, es, nx, ny, 2, sym, K);
+
+    if (K <= 1 || sym.empty()) {
+        return out;
+    }
+
+    const Shape g(nx, ny, sym.size());
+    const unsigned b = kBlockBits;
+    const Blocks bl(b, g);
+    // every block's symbol: its elements' one symbol, or K when they differ
+    std::vector<std::uint32_t> block(static_cast<std::size_t>(bl.grid.nx * bl.grid.ny * bl.grid.nz));
+
+    for (std::int64_t bz = 0; bz < bl.grid.nz; ++bz) {
+        for (std::int64_t by = 0; by < bl.grid.ny; ++by) {
+            for (std::int64_t bx = 0; bx < bl.grid.nx; ++bx) {
+                const std::size_t q = static_cast<std::size_t>((bz * bl.grid.ny + by) * bl.grid.nx + bx);
+                std::uint32_t s = 0xFFFFFFFFu;
+                each_in_block(g, b, bx, by, bz, [&](std::uint64_t i) {
+                    s = s == 0xFFFFFFFFu ? sym[i] : s == sym[i] ? s : K;
+                });
+                block[q] = s;
+            }
+        }
+    }
+
+    std::vector<std::uint32_t> fq, st;
+    model_pass(block, bl.grid, K + 1, Never(), fq, st);
+    {
+        Model m(K);
+        std::vector<std::uint32_t> ctx, syms;    // the block's contexts and symbols
+        const std::size_t nx1 = static_cast<std::size_t>(g.nx), layer = static_cast<std::size_t>(g.layer);
+        const std::uint32_t* const sy = sym.data();
+        each_mixed(g, bl, block, K, [&](std::size_t e, std::int64_t x, std::int64_t y, std::int64_t z) {
+            const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx1] : 0, z ? sy[e - layer] : 0);
+            m.table(c);
+            const std::uint32_t s = sy[e];
+            fq.push_back(m.freq[static_cast<std::size_t>(c) * K + s]);
+            st.push_back(m.start[static_cast<std::size_t>(c) * K + s]);
+            ctx.push_back(c);
+            syms.push_back(s);
+        }, [&](std::uint64_t mark) {
+            for (std::size_t q = 0; q < ctx.size(); ++q) {
+                m.add(ctx[q], syms[q], mark);
+            }
+
+            m.settle();
+            ctx.clear();
+            syms.clear();
+        });
+    }
+    put_varint(out, b);
+    rans_write(fq, st, out);
+    return out;
+}
+
+Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
+    const Header h = read_header(p, n, limit, 2);
+
+    if (h.count == 0) {
+        return Bytes();
+    }
+
+    if (h.K == 1) {
+        return values_of(nullptr, h);
+    }
+
+    std::size_t at = h.at;
+    const std::uint64_t b = get_varint(p, n, at);
+
+    if (b > 6) {
+        throw BadData("slabelac: a malformed block size");
+    }
+
+    const std::uint32_t K = static_cast<std::uint32_t>(h.K);
+    const Shape g(h.nx, h.ny, h.count);
+    const Blocks bl(static_cast<unsigned>(b), g);
+    const std::uint64_t blocks = static_cast<std::uint64_t>(bl.grid.nx * bl.grid.ny * bl.grid.nz);
+    Reader r(p, n, at, h.count + blocks, "slabelac");
+    std::vector<std::uint32_t> block(static_cast<std::size_t>(blocks), 0);
+    decode_pass(block, bl.grid, K + 1, Never(), r);
+    std::vector<std::uint32_t> sym(static_cast<std::size_t>(h.count), 0);
+
+    for (std::int64_t bz = 0; bz < bl.grid.nz; ++bz) {
+        for (std::int64_t by = 0; by < bl.grid.ny; ++by) {
+            for (std::int64_t bx = 0; bx < bl.grid.nx; ++bx) {
+                const std::uint32_t s = block[static_cast<std::size_t>((bz * bl.grid.ny + by) * bl.grid.nx + bx)];
+
+                if (s != K) {
+                    each_in_block(g, bl.b, bx, by, bz, [&](std::uint64_t i) {
+                        sym[static_cast<std::size_t>(i)] = s;
+                    });
+                }
+            }
+        }
+    }
+
+    decode_mixed(sym, g, bl, block, K, r);
+    return values_of(sym.data(), h);
 }
 
 } // namespace codec
@@ -562,6 +927,14 @@ Bytes labelac_compress(const std::uint8_t*, std::size_t, std::size_t, std::uint6
 
 Bytes labelac_decompress(const std::uint8_t*, std::size_t, std::size_t) {
     throw Error("labelac is not in this build of jdai");
+}
+
+Bytes slabelac_compress(const std::uint8_t*, std::size_t, std::size_t, std::uint64_t, std::uint64_t) {
+    throw Error("slabelac is not in this build of jdai");
+}
+
+Bytes slabelac_decompress(const std::uint8_t*, std::size_t, std::size_t) {
+    throw Error("slabelac is not in this build of jdai");
 }
 
 } // namespace codec

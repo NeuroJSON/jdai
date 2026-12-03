@@ -30,9 +30,9 @@ sh bindings/wasm/build.sh docker      # or with em++ on the PATH: sh bindings/wa
 
 | Setting | Effect | Name suffix |
 |---|---|---|
-| `CODECS=min` | Keeps zlib, gzip and zstd only: built with `JDAI_NO_LZMA`, `JDAI_NO_LZ4` and `JDAI_NO_LABELAC` (as the CMake options `JDAI_WITH_LZMA`, `JDAI_WITH_LZ4` and `JDAI_WITH_LABELAC` set to `OFF`), so lz4, lzma, lzip, xz and labelac are left out along with the LZ4 and LZMA SDK sources | `-min` |
+| `CODECS=min` | Keeps zlib, gzip and zstd only: built with `JDAI_NO_LZMA`, `JDAI_NO_LZ4` and `JDAI_NO_LABELAC` (as the CMake options `JDAI_WITH_LZMA`, `JDAI_WITH_LZ4` and `JDAI_WITH_LABELAC` set to `OFF`), so lz4, lzma, lzip, xz, labelac and slabelac are left out along with the LZ4 and LZMA SDK sources | `-min` |
 | `LZ4=on` (with `CODECS=min`) | Keeps lz4 and lz4hc as well (`JDAI_NO_LZ4` is not set) | `-minlz4` |
-| `LABELAC=on` (with `CODECS=min`) | Keeps labelac as well (`JDAI_NO_LABELAC` is not set), for label arrays | `-minlac` (with `LZ4=on`: `-minlz4lac`) |
+| `LABELAC=on` (with `CODECS=min`) | Keeps labelac and slabelac as well (`JDAI_NO_LABELAC` is not set), for label arrays | `-minlac` (with `LZ4=on`: `-minlz4lac`) |
 | `FORMATS=min` | Keeps JSON, BJData and UBJSON only. YAML and MessagePack are left out | `-lean` |
 | `WRITERS=off` | Read-only. Only the loading, inspecting and decompressing functions are exported, so the linker drops the writers, the JData encoder and the compressors | `-ro` |
 | `OPT=-Oz` | Optimizes for size instead of speed (the default is `-O3`) | (none) |
@@ -102,12 +102,12 @@ node test/serve.js 8765 /wasm=dist /fix=/dev/shm/jdai-wasm-test /jda=.../jsdata/
      /bjd=.../js-bjdata/dist /=test                                # then open /browser.html
 ```
 
-`run.js` runs 520 checks:
+`run.js` runs 522 checks:
 
 - the zlib, gzip, zmat, xz-utils and zstd reference streams in `tests/reference`;
 - 351 conversions that must match native `jdaiconv` byte for byte;
 - every codec, chunked arrays, and JSON-Mmap partial reads;
-- `chunked()` regions and slices of zstd and labelac tiles, on the main thread and in a `jdai.pool()`;
+- `chunked()` regions and slices of zstd, labelac and slabelac tiles, on the main thread and in a `jdai.pool()`;
 - JavaScript values that must survive a round trip in all four formats.
 
 `browser.html` repeats the main checks in a browser, over HTTP Range requests and `Blob.slice`.
@@ -140,8 +140,9 @@ labels in 24×32×32 tiles, slices in tiles not yet decoded), the slowest of the
 
 | File | One thread | `jdai.pool()`, 8 workers |
 |---|---:|---:|
-| zlib + shuffle, 11.4 MB | 21 | 12 |
-| labelac, 3.4 MB | 133 | 27 |
+| zlib + shuffle, 11.4 MB | 26 | 15 |
+| labelac, 3.41 MB | 136 | 37 |
+| slabelac, 3.37 MB | 68 | 22 |
 
 ## Notes and limits
 

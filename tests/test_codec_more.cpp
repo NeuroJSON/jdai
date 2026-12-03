@@ -864,4 +864,157 @@ TEST(labelac_labels) {
     CHECK(jdata_decode(parse_bj(dump_bjdata(jdata_encode(Value(cm), eo)))) == Value(a));
 }
 
+TEST(slabelac_labels) {
+    if (!codec::has_method("slabelac")) {
+        std::fprintf(stderr, "  (skipped: slabelac is not in this build)\n");
+        return;
+    }
+
+    // the stream, pinned: a 4 x 8 x 8 array (z, y, x) with single-label blocks of 0 and of 1, a row
+    // of mixed blocks, and one element of 2 in a block of 0s
+    {
+        std::vector<std::uint8_t> s(256);
+
+        for (int z = 0; z < 4; ++z) {
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    s[static_cast<std::size_t>((z * 8 + y) * 8 + x)] = static_cast<std::uint8_t>((x >= 4 && y >= 2) + 2 * (z == 3 && x == 0 && y == 0));
+                }
+            }
+        }
+
+        const codec::Bytes want = {2, 1, 8, 8, 128, 2, 3, 0, 1, 2, 2, 1, 243, 255, 1, 0, 3, 212, 133, 202, 146, 182, 141, 171};
+        CHECK(codec::slabelac_compress(s.data(), s.size(), 1, 8, 8) == want);
+        CHECK(codec::slabelac_decompress(want.data(), want.size()) == s);
+        CHECK(codec::labelac_decompress(want.data(), want.size()) == s);    // (labelac reads version 2)
+        CHECK(throws([&] { codec::slabelac_decompress(codec::labelac_compress(s.data(), s.size(), 1, 8, 8).data(), 20); }));
+        codec::Bytes badb = want;            // a block size past 2^6
+        badb[11] = 7;
+        CHECK(throws([&] { codec::slabelac_decompress(badb.data(), badb.size()); }));
+    }
+
+    // nested spheres, as for labelac, in shapes that do not fill whole blocks
+    std::mt19937 rng(11);
+
+    for (int shape = 0; shape < 4; ++shape) {
+        const int nz = 40 - 3 * shape, ny = 48 - shape, nx = 56 - 5 * shape;
+        std::vector<std::uint8_t> v(static_cast<std::size_t>(nz * ny * nx));
+
+        for (int z = 0; z < nz; ++z) {
+            for (int y = 0; y < ny; ++y) {
+                for (int x = 0; x < nx; ++x) {
+                    const double r = std::sqrt((z - 20.0) * (z - 20.0) + (y - 24.0) * (y - 24.0) + (x - 28.0) * (x - 28.0));
+                    v[static_cast<std::size_t>((z * ny + y) * nx + x)] = static_cast<std::uint8_t>(r < 8 ? 3 : r < 14 ? 2 : r < 19 ? 1 : 0);
+                }
+            }
+        }
+
+        if (shape == 3) {
+            for (std::size_t k = 0; k < 200; ++k) {                              // some noise
+                v[rng() % v.size()] = static_cast<std::uint8_t>(rng() % 6);
+            }
+        }
+
+        const codec::Bytes z = codec::slabelac_compress(v.data(), v.size(), 1, nx, ny);
+        CHECK(codec::slabelac_decompress(z.data(), z.size()) == codec::Bytes(v.begin(), v.end()));
+        CHECK(codec::decompress("slabelac", z.data(), z.size()) == codec::Bytes(v.begin(), v.end()));
+        const std::size_t lz = codec::labelac_compress(v.data(), v.size(), 1, nx, ny).size();
+
+        if (shape == 0) {
+            std::fprintf(stderr, "  slabelac: spheres %zu bytes -> %zu (labelac %zu)\n", v.size(), z.size(), lz);
+        }
+
+        CHECK(z.size() < lz + lz / 10);                                          // (about as small)
+
+        // other element sizes
+        for (std::size_t es : {2u, 4u, 8u}) {
+            std::vector<std::uint8_t> w(v.size() * es, 0);
+
+            for (std::size_t k = 0; k < v.size(); ++k) {
+                const std::uint64_t val = (v[k] * 0x9E3779B97F4A7C15ull) >> (64 - 8 * es);
+                std::memcpy(&w[k * es], &val, es);
+            }
+
+            const codec::Bytes zw = codec::slabelac_compress(w.data(), w.size(), es, nx, ny);
+            CHECK(codec::slabelac_decompress(zw.data(), zw.size()) == codec::Bytes(w.begin(), w.end()));
+        }
+
+        // cut and damaged streams: refused or decoded to something, never a crash or a read past the end
+        for (std::size_t cut = 0; cut < z.size(); cut += 1 + z.size() / 13) {
+            try {
+                codec::slabelac_decompress(z.data(), cut);
+            } catch (const codec::BadData&) {
+            }
+        }
+
+        codec::Bytes bad = z;
+        bad[bad.size() / 3] ^= 0x5A;
+
+        try {
+            codec::slabelac_decompress(bad.data(), bad.size());
+        } catch (const codec::BadData&) {
+        }
+    }
+
+    // 1-D, 2-D, one value, empty, too many distinct values
+    std::vector<std::uint8_t> one(1000, 9), noise(5000), plane(30 * 22);
+
+    for (std::size_t k = 0; k < noise.size(); ++k) {
+        noise[k] = static_cast<std::uint8_t>(rng() % 5);
+    }
+
+    for (std::size_t k = 0; k < plane.size(); ++k) {
+        plane[k] = static_cast<std::uint8_t>((k % 30) / 7 + (k / 30) / 9);
+    }
+
+    for (const std::vector<std::uint8_t>* t : {&one, &noise}) {
+        const codec::Bytes zt = codec::slabelac_compress(t->data(), t->size(), 1, 0, 0);
+        CHECK(codec::slabelac_decompress(zt.data(), zt.size()) == codec::Bytes(t->begin(), t->end()));
+    }
+
+    const codec::Bytes zp = codec::slabelac_compress(plane.data(), plane.size(), 1, 30, 22);
+    CHECK(codec::slabelac_decompress(zp.data(), zp.size()) == codec::Bytes(plane.begin(), plane.end()));
+    CHECK(codec::slabelac_decompress(codec::slabelac_compress(nullptr, 0, 1, 0, 0).data(), 6).empty());
+    std::vector<std::uint32_t> many(70000);
+
+    for (std::size_t k = 0; k < many.size(); ++k) {
+        many[k] = static_cast<std::uint32_t>(k);
+    }
+
+    bool refused = false;
+
+    try {
+        codec::slabelac_compress(reinterpret_cast<const std::uint8_t*>(many.data()), many.size() * 4, 4, 0, 0);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+
+    CHECK(refused);
+
+    // through JData: whole arrays and 3-D tiles, row-major and column-major
+    const int nz = 40, ny = 48, nx = 56;
+    std::vector<std::uint8_t> v(static_cast<std::size_t>(nz * ny * nx));
+
+    for (std::size_t k = 0; k < v.size(); ++k) {
+        const std::size_t x = k % nx, y = k / nx % ny, z = k / (nx * ny);
+        v[k] = static_cast<std::uint8_t>((x / 9 + y / 13 + z / 7) % 4);
+    }
+
+    NDArray a = NDArray::make(DType::UInt8, {static_cast<std::uint64_t>(nz), static_cast<std::uint64_t>(ny), static_cast<std::uint64_t>(nx)});
+    std::memcpy(a.buf.data, v.data(), v.size());
+    EncodeOptions eo;
+    eo.compression = "slabelac";
+    eo.shuffle = -1;                        // (not applied to slabelac)
+    const Value enc = jdata_encode(Value(a), eo);
+    CHECK(jdata_field(enc, "_ArrayShuffle_") == nullptr);
+    CHECK(jdata_field(enc, "_ArrayZipData_")->nd().numel() == codec::slabelac_compress(v.data(), v.size(), 1, nx, ny).size());
+    CHECK(jdata_decode(parse_bj(dump_bjdata(enc))) == Value(a));
+    eo.chunks = {16, 16, 16};
+    CHECK(jdata_decode(parse_bj(dump_bjdata(jdata_encode(Value(a), eo)))) == Value(a));
+    eo.chunks.clear();
+    eo.keep_order = true;
+    const NDArray cm = a.to_order(Order::ColMajor);
+    CHECK(jdata_decode(parse_bj(dump_bjdata(jdata_encode(Value(cm), eo)))) == Value(a));
+}
+
 JDAI_TEST_MAIN

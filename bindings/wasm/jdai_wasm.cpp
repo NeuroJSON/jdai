@@ -199,6 +199,10 @@ unsigned char* jw_decompress(const char* method, const unsigned char* p, size_t 
             return out(labelac_decompress(p, n), outn);
         }
 
+        if (m == "slabelac") {
+            return out(slabelac_decompress(p, n), outn);
+        }
+
         throw jdai::Error("unknown compression method: " + m);
     });
 }

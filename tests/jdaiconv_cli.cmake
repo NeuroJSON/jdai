@@ -167,6 +167,24 @@ if(NOT head STREQUAL "7b")                    # "{": the document itself
 endif()
 jd(0 "" -c --align 16 -n ${OUT}/grid.json ${OUT}/grid_c.bjd)
 jd(0 "grid: uint8 array 40x30" -p ${OUT}/grid_c.bjd)          # -c: the smallest integer type
+# label codecs (left out of some builds): whole and in tiles, read back as the plain file is
+foreach(lac labelac slabelac)
+    execute_process(COMMAND ${JDAICONV} -n -z ${lac} -m 0 --chunks 16,16 ${OUT}/grid.json ${OUT}/grid_${lac}.bjd
+                    RESULT_VARIABLE rc OUTPUT_VARIABLE o ERROR_VARIABLE e)
+    if(rc EQUAL 2 AND e MATCHES "the ${lac} codec is not in this build")
+        continue()
+    endif()
+    jd(0 "grid: double array 40x30" -p ${OUT}/grid_${lac}.bjd)
+    jd(0 "_ArrayZipType_: string \"${lac}\"" --raw -p ${OUT}/grid_${lac}.bjd)
+    jd(0 "" -n ${OUT}/grid_${lac}.bjd ${OUT}/grid_${lac}.json)
+    jd(0 "" -n ${OUT}/grid.json ${OUT}/grid_plain.json)
+    file(READ ${OUT}/grid_${lac}.json a)
+    file(READ ${OUT}/grid_plain.json b)
+    if(NOT a STREQUAL b)
+        message("FAIL: -z ${lac} did not read back")
+        set(failed 1)
+    endif()
+endforeach()
 
 # ---- records, memory order, raw ----
 foreach(mode col row off)

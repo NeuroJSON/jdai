@@ -27,7 +27,8 @@ void usage(std::FILE* f) {
                  "  -f, --from FMT         input format: json, bjdata, ubjson, msgpack, yaml (default: from the\n"
                  "                         file name, else the content)\n"
                  "  -t, --to FMT           output format (default: from the file name, else bjdata)\n"
-                 "  -z, --compress METHOD  compress arrays: zlib, gzip, lz4, lz4hc, lzma, lzip, xz, zstd\n"
+                 "  -z, --compress METHOD  compress arrays: zlib, gzip, lz4, lz4hc, lzma, lzip, xz, zstd; label\n"
+                 "                         arrays: labelac, slabelac (faster to decode; experimental)\n"
                  "  -l, --level N          compression level (default: the method's)\n"
                  "  -m, --min N            compress arrays of more than N elements (default 300)\n"
                  "  -s, --shuffle          byte-shuffle compressed payloads (smaller files for numbers)\n"
@@ -186,7 +187,7 @@ int main(int argc, char** argv) {
 
             if (!codec::has_method(so.jdata.compression.c_str()) || so.jdata.compression == "base64") {
                 const std::string& m = so.jdata.compression;
-                const bool left_out = m == "lz4" || m == "lz4hc" || m == "lzma" || m == "lzip" || m == "xz" || m == "labelac";
+                const bool left_out = m == "lz4" || m == "lz4hc" || m == "lzma" || m == "lzip" || m == "xz" || m == "labelac" || m == "slabelac";
                 std::fprintf(stderr, left_out ? "jdaiconv: the %s codec is not in this build of jdai\n" : "jdaiconv: unknown compression method '%s'\n",
                              argv[k]);
                 return 2;

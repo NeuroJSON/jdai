@@ -3646,7 +3646,7 @@ public:
             unsupported("these options");
         }
 
-        static const char* methods[] = {"zlib", "gzip", "lzma", "lzip", "lz4", "lz4hc", "zstd", "labelac"};
+        static const char* methods[] = {"zlib", "gzip", "lzma", "lzip", "lz4", "lz4hc", "zstd", "labelac", "slabelac"};
         bool known = zip_.empty();
 
         for (std::size_t k = 0; k < sizeof(methods) / sizeof(methods[0]) && !known; ++k) {
@@ -3930,8 +3930,10 @@ private:
     /** @brief Compressed, base64: nbytes of es-byte elements (labelac: nx, ny the two fastest
      *  dimensions; 0: one row) */
     std::string zipped(const void* p, std::size_t nbytes, std::size_t es = 1, std::uint64_t nx = 0, std::uint64_t ny = 1) const {
-        const codec::Bytes z = zip_ == "labelac" ? codec::labelac_compress(static_cast<const std::uint8_t*>(p), nbytes, es, nx ? nx : nbytes / es, ny)
-                                                 : codec::compress(zip_.c_str(), static_cast<const std::uint8_t*>(p), nbytes);
+        const std::uint8_t* const b8 = static_cast<const std::uint8_t*>(p);
+        const codec::Bytes z = zip_ == "labelac"    ? codec::labelac_compress(b8, nbytes, es, nx ? nx : nbytes / es, ny)
+                               : zip_ == "slabelac" ? codec::slabelac_compress(b8, nbytes, es, nx ? nx : nbytes / es, ny)
+                                                    : codec::compress(zip_.c_str(), b8, nbytes);
         const codec::Bytes b = codec::base64_encode(z.data(), z.size(), 1);
         return std::string(b.begin(), b.end());
     }
@@ -5229,13 +5231,14 @@ private:
         }
 
         // jsonlab's own encoder (zlibencode, ...): the bytes savemsgpack.m writes; labelac (whose
-        // jsonlab encoder takes the shape too) through jdai's, the same bytes
+        // jsonlab encoder takes the shape too) through jdai's, the same bytes; slabelac (no jsonlab
+        // encoder) through jdai's too
         mxArray* z;
 
-        if (zip_ == "labelac") {
+        if (zip_ == "labelac" || zip_ == "slabelac") {
             const mwSize nd = mxGetNumberOfDimensions(x);
             const mwSize* dm = mxGetDimensions(x);
-            const codec::Bytes lz = codec::labelac_compress(r, n * es, es, dm[nd - 1], nd > 1 ? dm[nd - 2] : 1);
+            const codec::Bytes lz = (zip_ == "labelac" ? codec::labelac_compress : codec::slabelac_compress)(r, n * es, es, dm[nd - 1], nd > 1 ? dm[nd - 2] : 1);
             z = mxCreateNumericMatrix(1, static_cast<mwSize>(lz.size()), mxUINT8_CLASS, mxREAL);
 
             if (!lz.empty()) {

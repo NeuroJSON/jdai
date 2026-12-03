@@ -1296,7 +1296,7 @@ struct Encoder {
     /** @brief Whether the codec codes labels with their neighbours (labelac): it takes the shape,
      *  and no byte shuffle */
     bool label_codec() const {
-        return o.compression == "labelac";
+        return o.compression == "labelac" || o.compression == "slabelac";
     }
 
     /** @brief Compressed bytes of n bytes of es-byte elements; nx, ny the two fastest dimensions
@@ -1315,7 +1315,8 @@ struct Encoder {
         co.nthread = o.threads;
 
         try {
-            codec::Bytes z = label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
+            codec::Bytes z = o.compression == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
+                           : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
                                            : codec::compress(o.compression.c_str(), p, n, o.level, co);
 
             if (o.base64) {

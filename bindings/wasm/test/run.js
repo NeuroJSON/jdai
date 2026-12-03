@@ -231,17 +231,17 @@ const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), B
         assert.strictEqual(pool.size, 3);
     });
 
-    for (const [file, member] of [['syn.tiles.bjd', 'vol'], ['labels.lac.bjd', 'labels']]) {
+    for (const [file, member] of [['syn.tiles.bjd', 'vol'], ['labels.lac.bjd', 'labels'], ['labels.slac.bjd', 'labels']]) {
         for (const usePool of [false, true]) {
             await test('chunked() ' + file + (usePool ? ' in a pool' : ''), async () => {
                 if (usePool && !pool) throw new Error('no pool');
                 const f = await jd.open(blob(file));
                 const c = await f.chunked(member, usePool ? { pool: pool } : {});
                 assert.deepStrictEqual(c.shape, [96, 80, 48]);
-                assert.ok(c.method === 'zstd' || c.method === 'labelac', c.method);
+                assert.strictEqual(c.method, { 'syn.tiles.bjd': 'zstd', 'labels.lac.bjd': 'labelac', 'labels.slac.bjd': 'slabelac' }[file]);
                 await checkChunked(c, plain[member], file);
                 assert.ok(c.stats.tiles > 0 && c.stats.tiles <= c.grid.reduce((x, y) => x * y, 1), 'tiles ' + c.stats.tiles);
-                if (file === 'labels.lac.bjd') assert.ok(c.stats.constants > 0, 'no constant tiles');
+                if (file !== 'syn.tiles.bjd') assert.ok(c.stats.constants > 0, 'no constant tiles');
             });
         }
     }
