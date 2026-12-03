@@ -883,7 +883,7 @@ TEST(slabelac_labels) {
             }
         }
 
-        const codec::Bytes want = {2, 1, 8, 8, 128, 2, 3, 0, 1, 2, 2, 1, 243, 255, 1, 0, 3, 212, 133, 202, 146, 182, 141, 171};
+        const codec::Bytes want = {2, 1, 8, 8, 128, 2, 3, 0, 1, 2, 2, 1, 170, 255, 174, 46, 18, 5, 192, 118, 133, 178};
         CHECK(codec::slabelac_compress(s.data(), s.size(), 1, 8, 8) == want);
         CHECK(codec::slabelac_decompress(want.data(), want.size()) == s);
         CHECK(codec::labelac_decompress(want.data(), want.size()) == s);    // (labelac reads version 2)

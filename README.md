@@ -72,7 +72,7 @@
   payloads can be byte-shuffled. For label arrays (segmentations, atlases, masks), the
   experimental `labelac` and `slabelac` codecs code each element from its 3-D neighbours (the
   NextBrain atlas in 3-D tiles: 3.4 MB, against 11.4 MB with zlib); `slabelac` skips 4×4×4 blocks
-  of one label and decodes about twice as fast.
+  of one label and decodes about 1.5 times as fast.
 - **N-D chunks** — arrays can be compressed in N-D tiles (`chunks="auto"` picks tiles of about
   256 KiB to 1 MiB), so that a slice, a line or a block is read, or written back, by
   decompressing only the tiles it meets.

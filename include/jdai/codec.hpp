@@ -167,8 +167,8 @@ Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit
 /**
  * @brief slabelac (experimental): labelac for sparse labels. The array's 4 x 4 x 4 blocks of one
  * label are coded first, as a coarse label array of their own; only the elements of the other
- * blocks are coded one by one, as labelac codes them. Several times faster to decode than labelac
- * where most blocks hold one label, and about as small. The same arguments as labelac; its streams
+ * blocks are then coded, as labelac codes them (in wavefront planes). About 1.5 times faster to
+ * decode than labelac where most blocks hold one label, and about as small. The same arguments as labelac; its streams
  * are labelac's version 2, which labelac_decompress also reads.
  */
 Bytes slabelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny);

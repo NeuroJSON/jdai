@@ -48,26 +48,26 @@
  * x is below 2^16 the next word w is read: x = (x << 16) | w.
  *
  * slabelac, the stream's version 2: labelac for sparse labels, where most of an array is regions of
- * one label. Its 4 x 4 x 4 blocks of one label are coded first, as a coarse label array; only the
- * elements of the other blocks are coded one by one. Several times fewer elements to decode, and
- * about the same size. The stream:
+ * one label. Its 4 x 4 x 4 blocks of one label are coded first, as a coarse label array; then only
+ * the elements of the other blocks, in version 1's order. Several times fewer elements to decode,
+ * about the same size, and like version 1 a plane at a time (vectorized readers). The stream:
  *   2                       version
  *   es, nx, ny, count, K, value[0..K-1]     as in version 1
  *   (when K > 1 and count > 0)
  *   b                       the blocks' edge is 2^b (b = 2: 4 x 4 x 4; at most 6)
  *   N, state[0..N-1], word[...]             one rANS stream, as in version 1, of the positions of
- *                           the two passes below in turn
+ *                           the two passes below in turn (position j in lane j % N throughout);
+ *                           jdai's encoder takes a lane per 2048 positions (version 1: 8192), at
+ *                           most 256: readers that decode a plane at a time go as many lanes at once
  * The block pass. The blocks tile the array from element 0, nbx = ceil(nx / 2^b) by nby =
  * ceil(ny / 2^b) by nbz = ceil(nz / 2^b), those at the far edges cut short. A block's symbol is its
  * elements' one symbol, or K (mixed) when they differ; the nbx x nby x nbz array of block symbols
  * is coded exactly as version 1 codes an array, with K + 1 symbols. Then every element of a
  * single-label block is its block's symbol.
- * The element pass. The elements of the mixed blocks, block by block in row-major order of the
- * blocks, a block's elements in row-major order: element i's context is (L, U, F) as in version 1
- * (the neighbours from the array, whether in a single-label block, an earlier mixed block or this
- * one), with the same model of K symbols, except that the counts are updated after each mixed
- * block, not each plane: every element of the block adds kInc to its symbol's count in its context,
- * then every context the block touched is halved while its total is above kLimit.
+ * The element pass. The elements of the mixed blocks, coded exactly as version 1 codes an array
+ * (planes x + y + z = t, increasing index in each; contexts (L, U, F) from the array, whether in a
+ * single-label block or a mixed one; a model of K symbols, the counts updated after each plane)
+ * but with the elements of the single-label blocks left out: they are neither coded nor counted.
  */
 
 #include <algorithm>
@@ -95,7 +95,9 @@ const std::uint64_t kInc = 128;              ///< added to a coded symbol's coun
 const std::uint64_t kVote = 128;             ///< a new context's start for each neighbour's label
 const std::uint64_t kLimit = 65535;          ///< a context is halved while its total is above this
 const std::size_t kMaxSymbols = 65536;       ///< the distinct values the codec takes
-const std::size_t kLanes = 256;              ///< the encoder's most lanes (one per 8192 elements, at least 1)
+const std::size_t kLanes = 256;              ///< the encoder's most lanes (at least 1)
+const unsigned kLaneBits = 13;               ///< labelac's encoder: a lane per 2^13 positions
+const unsigned kSparseLaneBits = 11;         ///< slabelac's: a lane per 2^11 (more lanes: vectorized readers go faster)
 
 void put_varint(Bytes& out, std::uint64_t v) {
     while (v >= 0x80) {
@@ -424,9 +426,9 @@ void model_pass(const std::vector<std::uint32_t>& sym, const Shape& g, std::uint
 
 /** @brief Interleaved rANS of the positions' frequencies and starts, appended to out: N, the
  *  lanes' states, the words */
-void rans_write(const std::vector<std::uint32_t>& fq, const std::vector<std::uint32_t>& st, Bytes& out) {
+void rans_write(const std::vector<std::uint32_t>& fq, const std::vector<std::uint32_t>& st, Bytes& out, unsigned lanebits) {
     const std::size_t count = fq.size();
-    const std::size_t N = std::max<std::size_t>(1, std::min<std::size_t>(kLanes, count >> 13));
+    const std::size_t N = std::max<std::size_t>(1, std::min<std::size_t>(kLanes, count >> lanebits));
     std::vector<std::uint64_t> state(N, kLow);
     std::vector<std::uint16_t> words;
     words.reserve(count / 8);
@@ -673,100 +675,19 @@ void each_in_block(const Shape& g, unsigned b, std::int64_t bx, std::int64_t by,
     }
 }
 
-/**
- * @brief The mixed blocks of slabelac (block[q] == K), in raster order of blocks: fn(e, x, y, z)
- *        for each of a block's elements in raster order, then done(q + 1) after the block
- */
-template <typename Fn, typename Done>
-void each_mixed(const Shape& g, const Blocks& bl, const std::vector<std::uint32_t>& block, std::uint32_t K, Fn fn, Done done) {
-    const unsigned b = bl.b;
-    std::size_t q = 0;
+/** @brief slabelac's element pass skips the elements of single-label blocks (symbol below K) */
+struct Uniform {
+    const Blocks& bl;
+    const std::uint32_t* block;
+    std::uint32_t K;
 
-    for (std::int64_t bz = 0; bz < bl.grid.nz; ++bz) {
-        const std::int64_t z1 = std::min(g.nz, (bz + 1) << b);
+    Uniform(const Blocks& blocks, const std::vector<std::uint32_t>& b, std::uint32_t k) : bl(blocks), block(b.data()), K(k) {}
 
-        for (std::int64_t by = 0; by < bl.grid.ny; ++by) {
-            const std::int64_t y1 = std::min(g.ny, (by + 1) << b);
-
-            for (std::int64_t bx = 0; bx < bl.grid.nx; ++bx, ++q) {
-                if (block[q] != K) {
-                    continue;
-                }
-
-                const std::int64_t x1 = std::min(g.nx, (bx + 1) << b);
-
-                for (std::int64_t z = bz << b; z < z1; ++z) {
-                    for (std::int64_t y = by << b; y < y1; ++y) {
-                        const std::size_t row = static_cast<std::size_t>((z * g.ny + y) * g.nx);
-
-                        for (std::int64_t x = bx << b; x < x1; ++x) {
-                            fn(row + static_cast<std::size_t>(x), x, y, z);
-                        }
-                    }
-                }
-
-                done(static_cast<std::uint64_t>(q) + 1);
-            }
-        }
+    bool operator()(std::uint64_t, std::int64_t x, std::int64_t y, std::int64_t z) const {
+        const unsigned b = bl.b;
+        return block[static_cast<std::size_t>((((z >> b) * bl.grid.ny) + (y >> b)) * bl.grid.nx + (x >> b))] != K;
     }
-}
-
-/** @brief slabelac's decoder: the elements of the mixed blocks, block by block, into sym */
-void decode_mixed(std::vector<std::uint32_t>& sym, const Shape& g, const Blocks& bl, const std::vector<std::uint32_t>& block,
-                  std::uint32_t K, Reader& r) {
-    Model m(K);
-    std::vector<std::uint32_t> ctx;          // the block's contexts and elements
-    std::vector<std::size_t> where;
-    const std::size_t nx = static_cast<std::size_t>(g.nx), layer = static_cast<std::size_t>(g.layer);
-    const std::uint8_t* const p = r.p;
-    const std::size_t n = r.n, N = r.state.size();
-    std::uint64_t* const state = r.state.data();
-    std::size_t at = r.at, lane = r.lane;
-    std::uint32_t* const sy = sym.data();
-    each_mixed(g, bl, block, K, [&](std::size_t e, std::int64_t x, std::int64_t y, std::int64_t z) {
-        const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx] : 0, z ? sy[e - layer] : 0);
-        m.table(c);
-        const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
-        const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
-        std::uint64_t& xs = state[lane];
-        lane = lane + 1 == N ? 0 : lane + 1;
-        const std::uint32_t slot = static_cast<std::uint32_t>(xs & 0xFFFF);
-        std::uint32_t s = m.big[c];
-
-        if (slot < sr[s] || slot - sr[s] >= fr[s]) {
-            s = 0;
-
-            while (s + 1 < K && sr[s + 1] <= slot) {
-                ++s;
-            }
-        }
-
-        xs = fr[s] * (xs >> 16) + slot - sr[s];
-
-        if (xs < kLow) {
-            if (at + 2 > n) {
-                throw BadData("slabelac: the data ends early");
-            }
-
-            xs = (xs << 16) | p[at] | (static_cast<std::uint64_t>(p[at + 1]) << 8);
-            at += 2;
-        }
-
-        sy[e] = s;
-        ctx.push_back(c);
-        where.push_back(e);
-    }, [&](std::uint64_t mark) {
-        for (std::size_t q = 0; q < ctx.size(); ++q) {
-            m.add(ctx[q], sy[where[q]], mark);
-        }
-
-        m.settle();
-        ctx.clear();
-        where.clear();
-    });
-    r.at = at;
-    r.lane = lane;
-}
+};
 
 const unsigned kBlockBits = 2;               ///< slabelac's blocks: 4 x 4 x 4
 
@@ -785,7 +706,7 @@ Bytes labelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std
     fq.reserve(sym.size());
     st.reserve(sym.size());
     model_pass(sym, Shape(nx, ny, sym.size()), K, Never(), fq, st);
-    rans_write(fq, st, out);
+    rans_write(fq, st, out, kLaneBits);
     return out;
 }
 
@@ -840,31 +761,9 @@ Bytes slabelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, st
 
     std::vector<std::uint32_t> fq, st;
     model_pass(block, bl.grid, K + 1, Never(), fq, st);
-    {
-        Model m(K);
-        std::vector<std::uint32_t> ctx, syms;    // the block's contexts and symbols
-        const std::size_t nx1 = static_cast<std::size_t>(g.nx), layer = static_cast<std::size_t>(g.layer);
-        const std::uint32_t* const sy = sym.data();
-        each_mixed(g, bl, block, K, [&](std::size_t e, std::int64_t x, std::int64_t y, std::int64_t z) {
-            const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx1] : 0, z ? sy[e - layer] : 0);
-            m.table(c);
-            const std::uint32_t s = sy[e];
-            fq.push_back(m.freq[static_cast<std::size_t>(c) * K + s]);
-            st.push_back(m.start[static_cast<std::size_t>(c) * K + s]);
-            ctx.push_back(c);
-            syms.push_back(s);
-        }, [&](std::uint64_t mark) {
-            for (std::size_t q = 0; q < ctx.size(); ++q) {
-                m.add(ctx[q], syms[q], mark);
-            }
-
-            m.settle();
-            ctx.clear();
-            syms.clear();
-        });
-    }
+    model_pass(sym, g, K, Uniform(bl, block, K), fq, st);
     put_varint(out, b);
-    rans_write(fq, st, out);
+    rans_write(fq, st, out, kSparseLaneBits);
     return out;
 }
 
@@ -909,7 +808,7 @@ Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limi
         }
     }
 
-    decode_mixed(sym, g, bl, block, K, r);
+    decode_pass(sym, g, K, Uniform(bl, block, K), r);
     return values_of(sym.data(), h);
 }
 

@@ -140,9 +140,9 @@ labels in 24×32×32 tiles, slices in tiles not yet decoded), the slowest of the
 
 | File | One thread | `jdai.pool()`, 8 workers |
 |---|---:|---:|
-| zlib + shuffle, 11.4 MB | 26 | 15 |
-| labelac, 3.41 MB | 136 | 37 |
-| slabelac, 3.37 MB | 68 | 22 |
+| zlib + shuffle, 11.4 MB | 25 | 17 |
+| labelac, 3.41 MB | 134 | 32 |
+| slabelac, 3.40 MB | 77 | 20 |
 
 ## Notes and limits
 
