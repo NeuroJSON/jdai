@@ -40,4 +40,7 @@ if(JDAI_BUILD_TOOLS)
     set_tests_properties(jdaiconv_align_valid PROPERTIES DEPENDS jdaiconv_align)
     add_test(NAME jdaiconv_bad COMMAND jdaiconv -v ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
     set_tests_properties(jdaiconv_bad PROPERTIES WILL_FAIL TRUE)
+    # every option, its errors, --print, standard input/output, formats, chunks and the mmap table
+    add_test(NAME jdaiconv_cli COMMAND ${CMAKE_COMMAND} -DJDAICONV=$<TARGET_FILE:jdaiconv> -DREF=${REF}
+             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/jdaiconv_cli -P ${CMAKE_CURRENT_SOURCE_DIR}/jdaiconv_cli.cmake)
 endif()

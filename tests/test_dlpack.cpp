@@ -404,6 +404,88 @@ TEST(dlpack_import) {
     CHECK(g_deleted == 1);
 }
 
+TEST(dlpack_types_and_refusals) {
+    // export: unsigned, char and byte arrays are kDLUInt 8; bool is kDLBool; complex is kDLComplex
+    const DType u8s[3] = {DType::UInt8, DType::Char, DType::Byte};
+
+    for (int k = 0; k < 3; ++k) {
+        NDArray a = NDArray::make(u8s[k], {4});
+        std::memset(a.mutable_bytes(), 9, 4);
+        DLManagedTensorVersioned* t = to_dlpack(Value(std::move(a)));
+        CHECK(t->dl_tensor.dtype.code == kDLUInt && t->dl_tensor.dtype.bits == 8);
+        t->deleter(t);
+    }
+
+    NDArray bl = NDArray::make(DType::Bool, {3});
+    std::memset(bl.mutable_bytes(), 1, 3);
+    DLManagedTensorVersioned* tb = to_dlpack(Value(std::move(bl)));
+    CHECK(tb->dl_tensor.dtype.code == kDLBool && tb->dl_tensor.dtype.bits == 8);
+    {
+        const Value back = from_dlpack(tb);         // and back: bool, in place
+        CHECK(back.nd().dtype == DType::Bool && back.nd().numel() == 3 && back.nd().bytes()[2] == 1);
+    }
+
+    const DType cts[3] = {DType::Half, DType::Single, DType::Double};
+
+    for (int k = 0; k < 3; ++k) {
+        NDArray c = NDArray::make(cts[k], {2, 3}, Order::RowMajor, true);
+        std::memset(c.mutable_bytes(), 0, c.nbytes());
+        DLManagedTensorVersioned* t = to_dlpack(Value(std::move(c)));
+        CHECK(t->dl_tensor.dtype.code == kDLComplex);
+        CHECK(t->dl_tensor.dtype.bits == 2 * 8 * dtype_size(cts[k]));
+        const Value back = from_dlpack(t);
+        CHECK(back.nd().complex && back.nd().dtype == cts[k] && back.nd().numel() == 6);
+    }
+
+    NDArray ci = NDArray::make(DType::Int32, {2}, Order::RowMajor, true);   // complex integers: none in DLPack
+    CHECK_THROWS(to_dlpack(Value(std::move(ci))));
+
+    // import of complex double, through the test's own tensor
+    std::vector<std::complex<double> > z(4);
+    z[3] = std::complex<double>(1.5, -2.5);
+    std::vector<std::int64_t> shape = {4};
+    g_deleted = 0;
+    DLManagedTensorVersioned m = tensor(z.data(), dt(kDLComplex, 128), shape, nullptr);
+    {
+        const Value v = from_dlpack(&m);
+        CHECK(v.nd().complex && v.nd().dtype == DType::Double);
+        CHECK(v.nd().bytes() == reinterpret_cast<const std::uint8_t*>(z.data()));
+        CHECK(reinterpret_cast<const double*>(v.nd().bytes())[7] == -2.5);
+    }
+    CHECK(g_deleted == 1);
+
+    // refused, and not taken: lanes, odd widths, no shape, a negative extent, no data, no tensor
+    std::vector<std::int32_t> d(4, 1);
+    g_deleted = 0;
+    m = tensor(d.data(), dt(kDLInt, 32), shape, nullptr);
+    m.dl_tensor.dtype.lanes = 4;
+    CHECK_THROWS(from_dlpack(&m));
+    m = tensor(d.data(), dt(kDLInt, 24), shape, nullptr);
+    CHECK_THROWS(from_dlpack(&m));
+    m = tensor(d.data(), dt(kDLBool, 1), shape, nullptr);
+    CHECK_THROWS(from_dlpack(&m));
+    m = tensor(d.data(), dt(kDLInt, 32), shape, nullptr);
+    m.dl_tensor.shape = nullptr;
+    CHECK_THROWS(from_dlpack(&m));
+    std::vector<std::int64_t> neg = {-1};
+    m = tensor(d.data(), dt(kDLInt, 32), neg, nullptr);
+    CHECK_THROWS(from_dlpack(&m));
+    m = tensor(nullptr, dt(kDLInt, 32), shape, nullptr);
+    CHECK_THROWS(from_dlpack(&m));
+    CHECK(g_deleted == 0);
+    CHECK_THROWS(from_dlpack(static_cast<DLManagedTensorVersioned*>(nullptr)));
+    CHECK_THROWS(from_dlpack(static_cast<DLManagedTensor*>(nullptr)));
+
+    // an empty tensor with no data is fine
+    std::vector<std::int64_t> zero = {0};
+    m = tensor(nullptr, dt(kDLFloat, 32), zero, nullptr);
+    {
+        const Value v = from_dlpack(&m);
+        CHECK(v.nd().numel() == 0 && v.nd().dtype == DType::Single);
+    }
+    CHECK(g_deleted == 1);
+}
+
 TEST(dlpack_round_trip_from_file) {
     // an aligned file, mapped: its arrays go out as tensors and come back, never copied
     const Value v = sample();
