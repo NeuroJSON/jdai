@@ -5,6 +5,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -87,11 +88,64 @@ MappedFile map_file(const std::string& path) {
 
     ::close(fd);
 #endif
-    // no mapping (or an empty or special file): read it
-    std::shared_ptr<std::string> s = std::make_shared<std::string>(read_file(path));
-    m.data = reinterpret_cast<const std::uint8_t*>(s->data());
-    m.size = s->size();
-    m.owner = s;
+    // no mapping (Windows, or an empty or special file): read it into a 64-byte aligned buffer, so
+    // the arrays of a file written with WriteOptions::align are aligned in memory as they are in a
+    // (page-aligned) mapping; a std::string's heap block is only 16-byte aligned
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+
+    if (!f) {
+        io_error("cannot open", path);
+    }
+
+#ifdef _WIN32
+    const long long len = _fseeki64(f, 0, SEEK_END) == 0 ? _ftelli64(f) : -1;
+#else
+    const long long len = std::fseek(f, 0, SEEK_END) == 0 ? static_cast<long long>(std::ftell(f)) : -1;
+#endif
+    std::string s;      // (a pipe, device or /proc file, sized 0 or not at all: read in pieces first)
+    std::size_t bytes = len > 0 ? static_cast<std::size_t>(len) : 0;
+
+    if (len <= 0) {
+        char buf[1 << 16];
+        std::size_t k;
+
+        while ((k = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+            s.append(buf, k);
+        }
+
+        bytes = s.size();
+    } else {
+        std::rewind(f);
+    }
+
+    std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(bytes + 64));
+
+    if (!raw) {
+        std::fclose(f);
+        throw std::bad_alloc();
+    }
+
+    std::uint8_t* data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
+
+    if (len <= 0) {
+        std::memcpy(data, s.data(), bytes);
+    } else if (bytes > 0 && std::fread(data, 1, bytes, f) != bytes) {
+        std::fclose(f);
+        std::free(raw);
+        io_error("cannot read", path);
+    }
+
+    const bool err = std::ferror(f) != 0;
+    std::fclose(f);
+
+    if (err) {
+        std::free(raw);
+        io_error("cannot read", path);
+    }
+
+    m.data = data;
+    m.size = bytes;
+    m.owner = std::shared_ptr<void>(raw, std::free);
     return m;
 }
 
