@@ -145,12 +145,24 @@ TEST(numeric_arrays) {
     CHECK(v["mixed"].is_array());
 }
 
+TEST(explicit_keys_and_tabs) {
+    // "? key" / ": value", aliases and properties on keys, tabs after a block scalar's indentation
+    Value v = y("? a\n  b\n: 1\n? c\nd: [? e : f]\n");
+    CHECK(v["a b"].as_int64() == 1 && v["c"].is_null() && v["d"].array_items()[0]["e"].str() == "f");
+    v = y("&k a: &v b\n*v : *k\n!!str 12: ! 34\n");
+    CHECK(v["a"].str() == "b" && v["b"].str() == "a" && v["12"].str() == "34");
+    v = y("foo: |-\n \tbar\nx: !<tag:yaml.org,2002:str> 5\n");
+    CHECK(v["foo"].str() == "\tbar" && v["x"].str() == "5");
+    v = y("seq:\n &s\n- a\n- b\nre: *s\n");
+    CHECK(v["seq"].array_items().size() == 2 && v["re"].array_items()[1].str() == "b");
+}
+
 TEST(errors) {
     CHECK(throws("a: [1, 2\n"));                  // an unclosed flow sequence
     CHECK(throws("a: \"open\n"));                 // an unterminated string
     CHECK(throws("a: 1\n   b: 2\n"));             // a deeper line that is no value
     CHECK(throws("a: *missing\n"));               // an unknown alias
-    CHECK(throws("? complex\n: key\n"));          // complex keys are not read
+    CHECK(throws("? a: 1\n: v\n"));               // a mapping as a key is not read
     CHECK(throws("a: \"\\q\"\n"));                // an unknown escape
 }
 

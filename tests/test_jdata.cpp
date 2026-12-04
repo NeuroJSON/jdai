@@ -103,6 +103,43 @@ TEST(savebj_bytes) {
     }
 }
 
+TEST(spec_codecs_and_bytestreams) {
+    // "identity" and "base64": the payload's Base64 text in JSON (a "base64" payload encoded a
+    // second time, as earlier jdai wrote it, also reads); "+_Inf_"; a _ByteStream_ as [$B and as H
+    const char* once = "{\"_ArrayType_\":\"double\",\"_ArraySize_\":[2],\"_ArrayZipType_\":\"%s\",\"_ArrayZipSize_\":[1,2],\"_ArrayZipData_\":\"%s\"}";
+    const char* forms[][2] = {{"identity", "AAAAAAAA8D8AAAAAAAAAQA=="}, {"base64", "QUFBQUFBQUE4RDhBQUFBQUFBQUFRQT09"}, {"base64", "AAAAAAAA8D8AAAAAAAAAQA=="}};
+
+    for (std::size_t k = 0; k < 3; ++k) {
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), once, forms[k][0], forms[k][1]);
+        const Value v = jdata_decode(parse_json(buf));
+        CHECK(v.is_ndarray() && v.nd().numel() == 2 && v.nd().get(0) == 1.0 && v.nd().get(1) == 2.0);
+    }
+
+    const Value inf = jdata_decode(parse_json("{\"a\":\"+_Inf_\"}"));
+    CHECK(std::isinf(inf["a"].as_double()) && inf["a"].as_double() > 0);
+    const std::string b = std::string("{U\x0c_ByteStream_[$B#U\x03", 21) + std::string("\x00\x01\xff}", 4);
+    const std::string h = std::string("{U\x0c_ByteStream_HU\x03", 18) + std::string("\x00\x01\xff}", 4);
+
+    for (const std::string& raw : {b, h}) {
+        const Value v = jdata_decode(parse(raw));
+        CHECK(v.is_ndarray() && v.nd().numel() == 3 && v.nd().bytes()[0] == 0 && v.nd().bytes()[2] == 255);
+    }
+
+    CHECK(codec::decompress("identity", reinterpret_cast<const std::uint8_t*>("ab"), 2, codec::CodecOptions()).size() == 2);
+
+    // writing: the base64 codec's text is the JSON string, once
+    NDArray a = NDArray::make(DType::Double, std::vector<std::uint64_t>(1, 2));
+    a.mutable_data<double>()[0] = 1;
+    a.mutable_data<double>()[1] = 2;
+    EncodeOptions e;
+    e.compression = "base64";
+    e.compress_min = 0;
+    e.base64 = true;
+    const Value enc = jdata_encode(Value(a), e);
+    CHECK(enc["_ArrayZipData_"].is_string() && enc["_ArrayZipData_"].str() == "AAAAAAAA8D8AAAAAAAAAQA==");
+}
+
 TEST(decode_corpus) {
     // nd.bjd: int16 2x3x4 annotated, its data stored as uint8
     const Value nd = jdata_decode(parse(corpus("nd.bjd")));

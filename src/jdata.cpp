@@ -98,7 +98,7 @@ void numbers(const Value& v, std::vector<double>& out) {
         }
     } else if (v.is_string()) {
         const std::string& s = v.str();
-        out.push_back(s == "_NaN_" ? std::numeric_limits<double>::quiet_NaN() : s == "_Inf_" ? std::numeric_limits<double>::infinity() :
+        out.push_back(s == "_NaN_" ? std::numeric_limits<double>::quiet_NaN() : s == "_Inf_" || s == "+_Inf_" ? std::numeric_limits<double>::infinity() :
                       s == "-_Inf_" ? -std::numeric_limits<double>::infinity() : (bad("a non-numeric string in array data"), 0.0));
     } else if (!v.is_null()) {
         bad("array data must be numbers");
@@ -185,6 +185,9 @@ void payload_of(const Value& z, Payload& out) {
 
     if (z.is_string()) {
         out.own = codec::base64_decode(reinterpret_cast<const std::uint8_t*>(z.str().data()), z.str().size());
+    } else if (z.kind() == Value::BigNum) {
+        // a byte stream written as H by earlier JData drafts (now [$B): its bytes as they are
+        out.own.assign(z.str().begin(), z.str().end());
     } else if (z.is_null()) {
         out.own.clear();
     } else {
@@ -246,7 +249,23 @@ void inflate_into(const std::string& method, const Payload& z, std::uint8_t* dst
 
         codec::CodecOptions co;
         co.expected = expected_total;
-        const codec::Bytes u = codec::decompress(method.c_str(), z.p, z.n, co);
+        codec::Bytes u;
+
+        if (method == "base64") {
+            // the codec's Base64 text (in JSON, Base64-encoded again); a writer that encoded
+            // only once left the bytes themselves, which have the array's size
+            try {
+                u = codec::decompress(method.c_str(), z.p, z.n, co);
+            } catch (const codec::BadData&) {
+                u.clear();
+            }
+
+            if (u.size() != size && z.n == size) {
+                u.assign(z.p, z.p + z.n);
+            }
+        } else {
+            u = codec::decompress(method.c_str(), z.p, z.n, co);
+        }
 
         if (u.size() != size) {
             bad("a compressed array has the wrong size");
@@ -1052,9 +1071,9 @@ struct Decoder {
             if (o.special_strings) {
                 const std::string& s = v.str();
 
-                if ((s.size() == 5 || s.size() == 6) && (s == "_NaN_" || s == "_Inf_" || s == "-_Inf_")) {
+                if ((s.size() == 5 || s.size() == 6) && (s == "_NaN_" || s == "_Inf_" || s == "-_Inf_" || s == "+_Inf_")) {
                     changed = true;
-                    return Value(s == "_NaN_" ? std::numeric_limits<double>::quiet_NaN() : s == "_Inf_" ? std::numeric_limits<double>::infinity()
+                    return Value(s == "_NaN_" ? std::numeric_limits<double>::quiet_NaN() : s != "-_Inf_" ? std::numeric_limits<double>::infinity()
                                  : -std::numeric_limits<double>::infinity());
                 }
             }
@@ -1320,6 +1339,12 @@ struct Encoder {
                                            : codec::compress(o.compression.c_str(), p, n, o.level, co);
 
             if (o.base64) {
+                // JSON: the payload's Base64 text, unless the codec's output is text already (the
+                // base64 codec's: stored as the string)
+                if (o.compression == "base64") {
+                    return Value(std::string(z.begin(), z.end()));
+                }
+
                 const codec::Bytes t = codec::base64_encode(z.data(), z.size(), 1);
                 return Value(std::string(t.begin(), t.end()));
             }

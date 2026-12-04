@@ -454,6 +454,17 @@ private:
     std::size_t key_colon(const Line& L) const {
         std::size_t k = L.b;
         const std::size_t e = L.ce;
+        props(k, e);                        // (the key's properties first: "&a key:", "!!str key:")
+
+        if (k < e && s_[k] == '*') {
+            // an alias as the key: "*a : value" (an anchor name may hold ':', so "*a:" is an alias)
+            while (k < e && s_[k] != ' ' && s_[k] != '\t') {
+                ++k;
+            }
+
+            k = skip_blanks(k, e);
+            return k < e && s_[k] == ':' && (k + 1 >= e || s_[k + 1] == ' ' || s_[k + 1] == '\t') ? k : std::string::npos;
+        }
 
         if (k < e && (s_[k] == '"' || s_[k] == '\'')) {
             // a quoted key: its closing quote, then the colon
@@ -481,8 +492,8 @@ private:
             return k < e && s_[k] == ':' && (k + 1 >= e || s_[k + 1] == ' ' || s_[k + 1] == '\t') ? k : std::string::npos;
         }
 
-        if (k < e && (s_[k] == '[' || s_[k] == '{' || s_[k] == '|' || s_[k] == '>' || s_[k] == '*')) {
-            return std::string::npos;       // a flow collection, a block scalar or an alias
+        if (k < e && (s_[k] == '[' || s_[k] == '{' || s_[k] == '|' || s_[k] == '>')) {
+            return std::string::npos;       // a flow collection or a block scalar
         }
 
         for (; k < e; ++k) {
@@ -504,17 +515,60 @@ private:
             }
 
             const char c = s_[a];
-            std::size_t k = a + 1;
+            const std::size_t k = prop_end(s_, a, e);
+            (c == '&' ? p.anchor : p.tag) = std::string(s_ + a + 1, k - a - 1);
 
-            while (k < e && s_[k] != ' ' && s_[k] != '\t' && s_[k] != ',' && s_[k] != ']' && s_[k] != '}') {
-                ++k;
+            if (c == '!' && p.tag.empty()) {
+                p.tag = "!";                // the non-specific tag "!": a plain scalar is a string
             }
 
-            (c == '&' ? p.anchor : p.tag) = std::string(s_ + a + 1, k - a - 1);
             a = skip_blanks(k, e);
         }
 
         return p;
+    }
+
+    /** @brief The end of the property (&anchor, !tag) at p[a], before e; a verbatim tag !<...>
+     *  may hold any character but '>' */
+    static std::size_t prop_end(const char* p, std::size_t a, std::size_t e) {
+        std::size_t k = a + 1;
+
+        if (p[a] == '!' && k < e && p[k] == '<') {
+            for (std::size_t g = k; g < e; ++g) {
+                if (p[g] == '>') {
+                    return g + 1;
+                }
+            }
+        }
+
+        while (k < e && !std::strchr(" \t\n,]}", p[k])) {
+            ++k;
+        }
+
+        return k;
+    }
+
+    /** @brief A tag that makes the node a string: !!str (its verbatim form), or the non-specific "!" */
+    static bool strtag(const std::string& t) {
+        return t == "!str" || t == "!" || t == "<tag:yaml.org,2002:str>";
+    }
+
+    /** @brief "?" alone or "? ..." at b on line L: an explicit mapping key */
+    bool qkey(const Line& L, std::size_t b) const {
+        return !L.blank && b < L.ce && s_[b] == '?' && (b + 1 >= L.ce || s_[b + 1] == ' ' || s_[b + 1] == '\t');
+    }
+
+    /** @brief A node (an explicit "? " key, an alias) as a key's text: a string or a number */
+    std::string scalar_key(const Value& v, std::size_t line) const {
+        if (v.is_string()) {
+            return v.str();
+        }
+
+        if (v.is_object() || v.is_array() || v.is_ndarray()) {
+            bad(line, "complex keys (a mapping or a list as a key) are not read");
+        }
+
+        return scalar_text(v);
     }
 
     Value tagged(const Props& p, const Value& v, bool plain, const std::string& text) const {
@@ -522,8 +576,8 @@ private:
             return v;
         }
 
-        if (p.tag == "!str") {
-            return Value(text);             // !!str: the text as it is
+        if (strtag(p.tag)) {
+            return Value(text);             // !!str (or the non-specific "!"): the text as it is
         }
 
         if (p.tag == "!float" && v.is_number()) {
@@ -628,7 +682,7 @@ private:
                 ++i_;
                 Value v = block(parent, depth + 1);
 
-                if (v.is_null() && p.tag == "!str") {
+                if (v.is_null() && strtag(p.tag)) {
                     v = Value(std::string());   // "!!str" with no node: an empty string
                 }
 
@@ -636,14 +690,14 @@ private:
                 return v;
             }
 
-            if (key_colon(L) == std::string::npos || s_[a] == '[' || s_[a] == '{' || s_[a] == '"' || s_[a] == '\'') {
+            if (key_colon(L) == std::string::npos && !qkey(L, a)) {
                 L.b = a;                    // "&a value" / "!!str value": the inline value after them
                 Value v = inline_value(parent, p);
                 return v;
             }
         }
 
-        if (key_colon(L) != std::string::npos) {
+        if (key_colon(L) != std::string::npos || qkey(L, L.b)) {
             return mapping(ind, depth);
         }
 
@@ -694,8 +748,8 @@ private:
             return quoted(t, at, line);
         }
 
-        if (a < e && s_[a] == '?') {
-            bad(line, "complex keys (\"? \") are not read");
+        if (a < e && s_[a] == '*') {
+            return scalar_key(alias(line, std::string(s_ + a + 1, e - a - 1)), line);   // an alias as the key
         }
 
         if (a < e && (s_[a] == '&' || s_[a] == '!')) {
@@ -735,32 +789,59 @@ private:
                 break;                      // a list after "key:" at the same indentation ends here
             }
 
-            const std::size_t colon = key_colon(L);
-
-            if (colon == std::string::npos) {
-                bad(i_, "a mapping entry without \"key: \"");
-            }
-
-            const std::string key = key_text(i_, L.b, colon);
-            std::size_t a = skip_blanks(colon + 1, L.ce);
-            const Props p = props(a, L.ce);
+            std::string key;
             Value v;
 
-            if (a >= L.ce) {
-                // the value on the next lines: deeper, or a list at the key's indentation
-                ++i_;
-                skip_blank_lines();
+            if (qkey(L, L.b)) {
+                // "? key" (a node, on this line and deeper ones), then an optional ": value" line
+                const std::size_t rest = skip_blanks(L.b + 1, L.ce);
+                Value kv;
 
-                if (i_ < end_ && lines_[i_].indent == ind && seq_entry(lines_[i_])) {
-                    v = sequence(ind, depth + 1);
+                if (rest >= L.ce) {
+                    ++i_;
+                    kv = block(ind, depth + 1);
                 } else {
-                    v = block(ind, depth + 1);
+                    L.b = rest;
+                    L.indent = static_cast<int>(rest - L.start);
+                    kv = block(ind, depth + 1);
                 }
 
-                remember(p, v);
+                key = scalar_key(kv, i_ > 0 ? i_ - 1 : 0);
+                skip_blank_lines();
+
+                if (i_ < end_) {
+                    Line& C = lines_[i_];
+
+                    if (C.indent == ind && !C.blank && s_[C.b] == ':' && (C.b + 1 >= C.ce || s_[C.b + 1] == ' ' || s_[C.b + 1] == '\t')) {
+                        const std::size_t a = skip_blanks(C.b + 1, C.ce);
+
+                        if (a >= C.ce) {
+                            v = value_below(ind, depth);
+                        } else {
+                            C.b = a;
+                            C.indent = static_cast<int>(a - C.start);
+                            v = block(ind, depth + 1);
+                        }
+                    }
+                }
             } else {
-                L.b = a;
-                v = inline_value(ind, p);
+                const std::size_t colon = key_colon(L);
+
+                if (colon == std::string::npos) {
+                    bad(i_, "a mapping entry without \"key: \"");
+                }
+
+                key = key_text(i_, L.b, colon);
+                std::size_t a = skip_blanks(colon + 1, L.ce);
+                const Props p = props(a, L.ce);
+
+                if (a >= L.ce) {
+                    v = value_below(ind, depth);
+                    remember(p, v);
+                } else {
+                    L.b = a;
+                    v = inline_value(ind, p);
+                }
             }
 
             if (key == "<<") {
@@ -831,6 +912,42 @@ private:
         }
 
         return Value::object(std::move(merged));
+    }
+
+    /**
+     * @brief A mapping value on the lines after the current one ("key:" or ":" ends it): deeper,
+     * or a list at the key's indentation, which may follow a line of the value's properties alone
+     */
+    Value value_below(int ind, int depth) {
+        ++i_;
+        skip_blank_lines();
+
+        if (i_ < end_ && lines_[i_].indent > ind) {
+            const Line& N = lines_[i_];
+            std::size_t a = N.b;
+            const Props p = props(a, N.ce);
+
+            if (a >= N.ce && a != N.b) {
+                std::size_t j = i_ + 1;
+
+                while (j < end_ && lines_[j].blank) {
+                    ++j;
+                }
+
+                if (j < end_ && lines_[j].indent == ind && seq_entry(lines_[j])) {
+                    i_ = j;
+                    Value v = sequence(ind, depth + 1);
+                    remember(p, v);
+                    return v;
+                }
+            }
+        }
+
+        if (i_ < end_ && lines_[i_].indent == ind && seq_entry(lines_[i_])) {
+            return sequence(ind, depth + 1);
+        }
+
+        return block(ind, depth + 1);
     }
 
     /**
@@ -957,7 +1074,7 @@ private:
 
         t = fold_plain(t);
 
-        Value v = tagged(p, p.tag == "!str" ? Value(t) : resolve_plain(t, o_), true, t);
+        Value v = tagged(p, strtag(p.tag) ? Value(t) : resolve_plain(t, o_), true, t);
         remember(p, v);
         return v;
     }
@@ -988,27 +1105,47 @@ private:
         int ind = explicit_indent ? std::max(parent, 0) + explicit_indent : -1;
         std::vector<std::string> rows;
 
+        bool tabind = false;                // (content indented by tabs, which YAML does not allow: read leniently)
+
         while (i_ < end_) {
             const Line& N = lines_[i_];
-            const bool empty = N.b >= N.e;   // nothing at all (a comment here is content)
+            // the indentation is spaces only: a tab after it is content (" \tx" is "\tx" at indentation 1)
+            const std::size_t w = N.e - N.start;
+            std::size_t sp = 0;
+
+            while (sp < w && s_[N.start + sp] == ' ') {
+                ++sp;
+            }
+
+            int lind = static_cast<int>(sp);
+            bool empty = sp == w;           // nothing but spaces (a comment here is content)
+
+            if (tabind) {
+                lind = N.indent;
+                empty = N.b >= N.e;
+            }
 
             if (empty) {
                 // (spaces beyond the indentation are content)
-                const std::size_t w = N.e - N.start;
                 rows.push_back(ind >= 0 && w > static_cast<std::size_t>(ind) ? std::string(s_ + N.start + ind, w - ind) : std::string());
                 ++i_;
                 continue;
             }
 
             if (ind < 0) {
-                if (N.indent <= parent) {
+                if (lind <= parent && N.indent > parent && N.b < N.e) {
+                    tabind = true;
+                    lind = N.indent;
+                }
+
+                if (lind <= parent) {
                     break;
                 }
 
-                ind = N.indent;
+                ind = lind;
             }
 
-            if (N.indent < ind) {
+            if (lind < ind) {
                 break;
             }
 
@@ -1298,6 +1435,10 @@ private:
 
         at = skip_ws(t, at);
 
+        if (at + 1 < t.size() && t[at] == '?' && std::strchr(" \t\n", t[at + 1])) {
+            at = skip_ws(t, at + 1);        // "? key" in a flow collection: an explicit key
+        }
+
         if (at >= t.size()) {
             bad(line, "a flow collection ends early");
         }
@@ -1306,13 +1447,13 @@ private:
         Props p;
 
         while (at < t.size() && (t[at] == '&' || t[at] == '!')) {
-            std::size_t k = at + 1;
+            const std::size_t k = prop_end(t.c_str(), at, t.size());
+            (t[at] == '&' ? p.anchor : p.tag) = t.substr(at + 1, k - at - 1);
 
-            while (k < t.size() && !std::strchr(" \t,]}", t[k])) {
-                ++k;
+            if (t[at] == '!' && p.tag.empty()) {
+                p.tag = "!";
             }
 
-            (t[at] == '&' ? p.anchor : p.tag) = t.substr(at + 1, k - at - 1);
             at = skip_ws(t, k);
         }
 
@@ -1440,7 +1581,7 @@ private:
 
             const std::string s = fold_plain(t.substr(at, e - at));
             at = k;
-            v = tagged(p, p.tag == "!str" ? Value(s) : resolve_plain(s, o_), true, s);
+            v = tagged(p, strtag(p.tag) ? Value(s) : resolve_plain(s, o_), true, s);
         }
 
         remember(p, v);

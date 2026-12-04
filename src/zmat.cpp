@@ -108,7 +108,7 @@ int decode_clean(const unsigned char* s, std::size_t n, Bytes& out) {
     throw BadData(st == kPadding ? "base64: padding before the end" : "base64: the encoded length is not a multiple of 4");
 }
 
-const char* const kKnown[] = {"zlib", "gzip", "base64", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd", "labelac", "slabelac"};
+const char* const kKnown[] = {"zlib", "gzip", "base64", "identity", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd", "labelac", "slabelac"};
 
 int pick(int level, int def, int maxlevel) {
     return level > 0 ? std::min(level, maxlevel) : def;
@@ -277,6 +277,10 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
         return base64_encode(p, n, level > 0 ? level : 1);
     }
 
+    if (m == "identity") {
+        return Bytes(p, p + n);             // the bytes as they are (JData: no compression)
+    }
+
     if (m == "lz4" || m == "lz4hc") {
         return lz4_compress(p, n, m == "lz4" ? 0 : (level > 0 ? level : 8));
     }
@@ -322,6 +326,10 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 
     if (m == "base64") {
         return base64_decode(p, n);
+    }
+
+    if (m == "identity") {
+        return Bytes(p, p + n);
     }
 
     if (m == "lz4" || m == "lz4hc") {

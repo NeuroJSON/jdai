@@ -325,7 +325,7 @@ void DecodingBuilder::real(double v, DType t) {
 void DecodingBuilder::string(const char* p, std::size_t n) {
     JDAI_GATHER(string(p, n))
 
-    // "_NaN_", "_Inf_", "-_Inf_" are numbers (as jdata_decode reads them)
+    // "_NaN_", "_Inf_", "-_Inf_", "+_Inf_" are numbers (as jdata_decode reads them)
     if (o_.special_strings && (n == 5 || n == 6)) {
         if (n == 5 && std::memcmp(p, "_NaN_", 5) == 0) {
             t_.real(std::numeric_limits<double>::quiet_NaN(), DType::Double);
@@ -339,6 +339,11 @@ void DecodingBuilder::string(const char* p, std::size_t n) {
 
         if (n == 6 && std::memcmp(p, "-_Inf_", 6) == 0) {
             t_.real(-std::numeric_limits<double>::infinity(), DType::Double);
+            return;
+        }
+
+        if (n == 6 && std::memcmp(p, "+_Inf_", 6) == 0) {
+            t_.real(std::numeric_limits<double>::infinity(), DType::Double);
             return;
         }
     }

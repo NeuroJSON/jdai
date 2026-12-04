@@ -129,7 +129,6 @@ mxClassID class_of(DType t) {
             return mxINT16_CLASS;
 
         case DType::UInt16:
-        case DType::Half:                   // loadbj without a half class: the raw uint16 bits
             return mxUINT16_CLASS;
 
         case DType::Int32:
@@ -145,6 +144,7 @@ mxClassID class_of(DType t) {
             return mxUINT64_CLASS;
 
         case DType::Single:
+        case DType::Half:                   // loadbj without a half class: the values as single
             return mxSINGLE_CLASS;
 
         case DType::Double:
@@ -187,7 +187,7 @@ mxArray* array_of(const NDArray& a0) {
 
     const std::size_t n = static_cast<std::size_t>(a.numel());
 
-    if (a.dtype == DType::Char || a.dtype == DType::Byte) {
+    if (a.dtype == DType::Char) {             // (a byte, B, is a uint8 as the spec has it)
         mxArray* r = mxCreateCharArray(static_cast<mwSize>(dims.size()), dims.data());
         mxChar* c = mxGetChars(r);
 
@@ -206,6 +206,18 @@ mxArray* array_of(const NDArray& a0) {
 
         for (std::size_t k = 0; k < n; ++k) {
             l[k] = a.bytes()[k] != 0;
+        }
+
+        return r;
+    }
+
+    if (a.dtype == DType::Half && !a.complex) {
+        float* f = static_cast<float*>(mxGetData(r));
+
+        for (std::size_t k = 0; k < n; ++k) {
+            std::uint16_t h;
+            std::memcpy(&h, a.bytes() + 2 * k, 2);
+            f[k] = half_to_float(h);
         }
 
         return r;
@@ -231,11 +243,6 @@ mxArray* scalar_of(const Value& v) {
         return mxCreateDoubleScalar(v.as_double());
     }
 
-    if (t == DType::Byte) {
-        const char c = static_cast<char>(v.as_uint64());
-        return byte_chars(&c, 1, false);    // 'B' reads as one char, as 'C' does
-    }
-
     mxArray* r = mxCreateNumericMatrix(1, 1, class_of(t), mxREAL);
     void* d = mxGetData(r);
 
@@ -246,9 +253,9 @@ mxArray* scalar_of(const Value& v) {
             break;
         }
 
-        case DType::Half: {
-            const std::uint16_t h = float_to_half(static_cast<float>(v.as_double()));
-            std::memcpy(d, &h, 2);
+        case DType::Half: {                 // (a single, as loadbj gives it)
+            const float f = static_cast<float>(v.as_double());
+            std::memcpy(d, &f, 4);
             break;
         }
 
@@ -340,7 +347,7 @@ public:
                 return mxCreateLogicalScalar(v.as_bool());
 
             case Value::Number:
-                numeric_origin = v.dtype() != DType::Byte;
+                numeric_origin = true;
                 return scalar_of(v);
 
             case Value::String:
@@ -368,7 +375,7 @@ public:
                     return r;
                 }
 
-                numeric_origin = v.nd().dtype != DType::Bool && v.nd().dtype != DType::Char && v.nd().dtype != DType::Byte;
+                numeric_origin = v.nd().dtype != DType::Bool && v.nd().dtype != DType::Char;
                 return array_of(v.nd());
 
             case Value::Ext:
@@ -1058,7 +1065,7 @@ private:
     bool block_list(const Value& v, int depth) const {
         const std::vector<Value>& items = v.array_items();
 
-        if (items.empty() || !(fastarray_ >= 1 && depth >= fastarray_)) {
+        if (items.empty() || !(fastarray_ >= 1 && depth >= fastarray_) || has_big(v)) {
             return items.empty();
         }
 
@@ -1140,6 +1147,128 @@ public:
 
 private:
 
+    /** @brief Whether a JSON value holds an integer above 2^53 (read as uint64/int64) */
+    static bool has_big(const Value& v) {
+        if (v.is_number()) {
+            return v.dtype() == DType::Int64 || v.dtype() == DType::UInt64;
+        }
+
+        if (v.is_array()) {
+            for (std::size_t k = 0; k < v.size(); ++k) {
+                if (has_big(v.array_items()[k])) {
+                    return true;
+                }
+            }
+        } else if (v.is_object()) {
+            for (std::size_t k = 0; k < v.size(); ++k) {
+                if (has_big(v.members()[k].second)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    static mxArray* cast_to(const mxArray* a, const char* cls) {
+        mxArray* in[2] = {const_cast<mxArray*>(a), mxCreateString(cls)};
+        mxArray* out = nullptr;
+        mexCallMATLAB(1, &out, 2, in, "cast");
+        mxDestroyArray(in[1]);
+        return out;
+    }
+
+    /** @brief A 1 x n row of the scalars (all of one class) */
+    static mxArray* scalar_row(const std::vector<mxArray*>& mx) {
+        const std::size_t es = mxGetElementSize(mx[0]);
+        mxArray* r = mxCreateNumericMatrix(1, static_cast<mwSize>(mx.size()), mxGetClassID(mx[0]), mxREAL);
+
+        for (std::size_t k = 0; k < mx.size(); ++k) {
+            std::memcpy(static_cast<std::uint8_t*>(mxGetData(r)) + k * es, mxGetData(mx[k]), es);
+        }
+
+        return r;
+    }
+
+    /**
+     * loadjson's unifyints_: a list holding uint64/int64 items (integers above 2^53) and other
+     * integer-valued numbers takes one integer class (int64 when there are negative values and the
+     * uint64 ones fit it), all numbers: doubles again when a value has a fraction or no class holds
+     * them all. Items are replaced in mx; returns a row when they all are scalars, else nullptr.
+     */
+    static mxArray* unify_ints(std::vector<mxArray*>& mx) {
+        bool anybig = false, allnum = true, hasu = false, hasneg = false, ufits = true, whole = true;
+
+        for (std::size_t k = 0; k < mx.size(); ++k) {
+            const mxArray* a = mx[k];
+            const bool big = mxIsInt64(a) || mxIsUint64(a);
+            anybig = anybig || big;
+            const bool num = mxIsNumeric(a) && !mxIsComplex(a) && !mxIsSparse(a) && mxGetNumberOfElements(a) > 0;
+            allnum = allnum && num;
+
+            if (!num) {
+                continue;
+            }
+
+            const std::size_t n = mxGetNumberOfElements(a);
+
+            if (mxIsUint64(a)) {
+                hasu = true;
+                const std::uint64_t* u = static_cast<const std::uint64_t*>(mxGetData(a));
+
+                for (std::size_t i = 0; i < n; ++i) {
+                    ufits = ufits && u[i] <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+                }
+            } else if (mxIsInt64(a)) {
+                const std::int64_t* q = static_cast<const std::int64_t*>(mxGetData(a));
+
+                for (std::size_t i = 0; i < n; ++i) {
+                    hasneg = hasneg || q[i] < 0;
+                }
+            } else if (mxIsDouble(a)) {
+                const double* d = mxGetPr(a);
+
+                for (std::size_t i = 0; i < n; ++i) {
+                    hasneg = hasneg || d[i] < 0;
+                    whole = whole && std::isfinite(d[i]) && d[i] == std::trunc(d[i]);
+                }
+            } else {
+                whole = false;              // (another class: not one loadjson's numbers take)
+            }
+        }
+
+        if (!anybig) {
+            return nullptr;
+        }
+
+        if (hasu && hasneg && ufits) {
+            hasu = false;
+        }
+
+        const bool scalars = std::all_of(mx.begin(), mx.end(), [](const mxArray* a) {
+            return mxGetNumberOfElements(a) == 1;
+        });
+        const char* cls = hasu ? "uint64" : "int64";
+
+        if (!allnum || (hasu && hasneg) || !whole) {
+            if (!allnum) {
+                return nullptr;
+            }
+
+            cls = "double";
+        }
+
+        for (std::size_t k = 0; k < mx.size(); ++k) {
+            if (std::strcmp(mxGetClassName(mx[k]), cls) != 0) {
+                mxArray* c = cast_to(mx[k], cls);
+                mxDestroyArray(mx[k]);
+                mx[k] = c;
+            }
+        }
+
+        return scalars ? scalar_row(mx) : nullptr;
+    }
+
     mxArray* json_list(const Value& v, bool& numeric_origin) {
         numeric_origin = false;
         const std::vector<Value>& items = v.array_items();
@@ -1157,8 +1286,10 @@ private:
         } leave = {depth_};
 
         bool noeval = false;
+        // (an integer above 2^53 inside: loadjson reads the list item by item, to keep it exact)
+        const bool big = has_big(v);
 
-        if (fastarray_ >= 1 && depth_ >= fastarray_) {
+        if (!big && fastarray_ >= 1 && depth_ >= fastarray_) {
             Scan sc;
             scan(v, sc, 1);
 
@@ -1283,6 +1414,19 @@ private:
             anyobj = anyobj || items[k].is_object();
         }
 
+        if (simplifycell_ && big) {
+            mxArray* row = unify_ints(mx);
+
+            if (row) {
+                for (std::size_t k = 0; k < mx.size(); ++k) {
+                    mxDestroyArray(mx[k]);
+                }
+
+                numeric_origin = true;
+                return row;
+            }
+        }
+
         mxArray* joined = simplifycell_ && !anyobj ? json_join(mx) : nullptr;
 
         if (joined) {
@@ -1290,7 +1434,7 @@ private:
                 mxDestroyArray(mx[k]);
             }
 
-            numeric_origin = mxIsDouble(joined);
+            numeric_origin = mxIsDouble(joined) || mxIsInt64(joined) || mxIsUint64(joined);
             return joined;
         }
 
@@ -1311,7 +1455,10 @@ private:
      */
     mxArray* json_join(std::vector<mxArray*>& mx) {
         const std::size_t n = mx.size();
-        const bool dbl = mxIsDouble(mx[0]) && !mxIsSparse(mx[0]), st = mxIsStruct(mx[0]);
+        // (doubles, or the uint64/int64 of integers above 2^53: 8-byte numbers, one class)
+        const mxClassID cls = mxGetClassID(mx[0]);
+        const bool dbl = (cls == mxDOUBLE_CLASS || cls == mxINT64_CLASS || cls == mxUINT64_CLASS) && !mxIsSparse(mx[0]);
+        const bool st = mxIsStruct(mx[0]);
         const std::vector<std::size_t> d0 = size_of(mx[0]);
 
         if (!dbl && !st) {
@@ -1319,7 +1466,7 @@ private:
         }
 
         for (std::size_t k = 0; k < n; ++k) {
-            if ((dbl ? !(mxIsDouble(mx[k]) && !mxIsSparse(mx[k])) : !mxIsStruct(mx[k])) || size_of(mx[k]) != d0) {
+            if ((dbl ? !(mxGetClassID(mx[k]) == cls && !mxIsSparse(mx[k])) : !mxIsStruct(mx[k])) || size_of(mx[k]) != d0) {
                 return nullptr;
             }
         }
@@ -1401,7 +1548,7 @@ private:
             }
 
             nd::colmajor_to_rowmajor(static_cast<const std::uint8_t*>(mxGetData(mx[0])), perm.data(), dc, 8);
-            mxArray* r = mxCreateDoubleMatrix(static_cast<mwSize>(d0[1]), static_cast<mwSize>(d0[0]), mxREAL);
+            mxArray* r = mxCreateNumericMatrix(static_cast<mwSize>(d0[1]), static_cast<mwSize>(d0[0]), cls, mxREAL);
             std::memcpy(mxGetData(r), perm.data(), perm.size());
             return r;
         }
@@ -1429,7 +1576,7 @@ private:
             md.pop_back();
         }
 
-        mxArray* r = mxCreateNumericArray(static_cast<mwSize>(md.size()), md.data(), mxDOUBLE_CLASS, mxREAL);
+        mxArray* r = mxCreateNumericArray(static_cast<mwSize>(md.size()), md.data(), cls, mxREAL);
         std::memcpy(mxGetData(r), perm.data(), perm.size());
         return r;
     }
@@ -1722,10 +1869,26 @@ private:
         }
 
         mxArray* s = mxCreateStructMatrix(1, 1, static_cast<int>(cn.size()), cn.data());
+        const std::string bytestream = field_name("_ByteStream_");
 
         for (std::size_t k = 0; k < vals.size(); ++k) {
             bool numeric;
-            mxSetFieldByNumber(s, 0, static_cast<int>(k), convert(*vals[k], numeric));
+            const Value& x = *vals[k];
+
+            if (!json_ && !yaml_ && !msgpack_ && x.kind() == Value::BigNum && names[k] == bytestream) {
+                // JData: a binary _ByteStream_ is an H value of raw bytes (a uint8 row, as loadbj.m)
+                const std::string& b = x.str();
+                mxArray* r = mxCreateNumericMatrix(1, static_cast<mwSize>(b.size()), mxUINT8_CLASS, mxREAL);
+
+                if (!b.empty()) {
+                    std::memcpy(mxGetData(r), b.data(), b.size());
+                }
+
+                mxSetFieldByNumber(s, 0, static_cast<int>(k), r);
+                continue;
+            }
+
+            mxSetFieldByNumber(s, 0, static_cast<int>(k), convert(x, numeric));
         }
 
         return s;
@@ -2543,7 +2706,7 @@ void load_json(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
 
     const std::string text = json_input(input);
     JsonReadOptions jo;
-    jo.big_integers = false;               // loadjson reads every number with sscanf('%f')
+    jo.big_integers = true;                // loadjson keeps integers above 2^53 as uint64/int64
     jo.allow_nan = false;
     std::vector<Value> docs;
     std::size_t at = 0;
@@ -2784,7 +2947,7 @@ public:
         eo_.compress_min = zipsize_ < 0 ? 0 : static_cast<std::uint64_t>(zipsize_);
         eo_.annotate = arraytostruct_;
         eo_.annotate_nd = true;
-        eo_.annotate_bool = false;
+        eo_.annotate_bool = true;           // (BJData has no typed boolean array: savebj annotates)
         eo_.keep_order = false;
     }
 
@@ -2901,7 +3064,9 @@ private:
         const std::size_t n = mxGetNumberOfElements(v);
         const std::vector<std::uint64_t> d = dims_of(v);
         const bool cpx = mxIsComplex(v);
-        const bool annotate = !nosub && ((d.size() > 2 && n > 0) || cpx || arraytostruct_ || (!zip_.empty() && static_cast<double>(n) > zipsize_));
+        // (a logical array is annotated: BJData has no typed array of booleans)
+        const bool annotate = !nosub && ((d.size() > 2 && n > 0) || cpx || arraytostruct_ || (mxIsLogical(v) && n > 1) ||
+                                         (!zip_.empty() && static_cast<double>(n) > zipsize_));
 
         if (n == 0) {
             if (!annotate || named) {
@@ -2933,7 +3098,7 @@ private:
                 return Value(a.bytes()[0] != 0);
             }
 
-            a.dtype = DType::UInt8;          // savebj writes logical arrays as uint8
+            a.dtype = DType::UInt8;          // (nosub: savebj writes the bytes)
         }
 
         if (n == 1) {
@@ -3503,29 +3668,45 @@ struct Num {
             case mxUINT32_CLASS:
                 return static_cast<const std::uint32_t*>(data)[k];
 
-            case mxINT64_CLASS: {
-                const std::int64_t x = static_cast<const std::int64_t*>(data)[k];
+            case mxINT64_CLASS:                 // (beyond 2^53: printed by exact())
+                return static_cast<double>(static_cast<const std::int64_t*>(data)[k]);
 
-                if (!octave() && (x > 9007199254740992LL || x < -9007199254740992LL)) {
-                    unsupported("64-bit integers beyond 2^53");   // Octave's sprintf rounds them to double
-                }
-
-                return static_cast<double>(x);
-            }
-
-            case mxUINT64_CLASS: {
-                const std::uint64_t x = static_cast<const std::uint64_t*>(data)[k];
-
-                if (!octave() && (x > 9007199254740992ULL)) {
-                    unsupported("64-bit integers beyond 2^53");
-                }
-
-                return static_cast<double>(x);
-            }
+            case mxUINT64_CLASS:
+                return static_cast<double>(static_cast<const std::uint64_t*>(data)[k]);
 
             default:
                 unsupported("this numeric class");
         }
+    }
+
+    /** @brief A 64-bit integer beyond 2^53 in decimal, exactly (as savejson.m prints it); false otherwise */
+    bool exact(std::size_t k, std::string& s) const {
+        if (data == nullptr || (cls != mxINT64_CLASS && cls != mxUINT64_CLASS)) {
+            return false;
+        }
+
+        char buf[32];
+
+        if (cls == mxINT64_CLASS) {
+            const long long x = static_cast<const std::int64_t*>(data)[k];
+
+            if (x <= 9007199254740992LL && x >= -9007199254740992LL) {
+                return false;
+            }
+
+            std::snprintf(buf, sizeof(buf), "%lld", x);
+        } else {
+            const unsigned long long x = static_cast<const std::uint64_t*>(data)[k];
+
+            if (x <= 9007199254740992ULL) {
+                return false;
+            }
+
+            std::snprintf(buf, sizeof(buf), "%llu", x);
+        }
+
+        s = buf;
+        return true;
     }
 
     static Num owned(std::size_t r, std::size_t c, std::vector<double>&& v, bool isint = false) {
@@ -3934,6 +4115,11 @@ private:
         const codec::Bytes z = zip_ == "labelac"    ? codec::labelac_compress(b8, nbytes, es, nx ? nx : nbytes / es, ny)
                                : zip_ == "slabelac" ? codec::slabelac_compress(b8, nbytes, es, nx ? nx : nbytes / es, ny)
                                                     : codec::compress(zip_.c_str(), b8, nbytes);
+
+        if (zip_ == "base64") {
+            return std::string(z.begin(), z.end());   // (the codec's output is text: as it is)
+        }
+
         const codec::Bytes b = codec::base64_encode(z.data(), z.size(), 1);
         return std::string(b.begin(), b.end());
     }
@@ -4093,6 +4279,13 @@ private:
             }
 
             Num data = Num::owned(cpx ? 2 : 1, n, std::move(vals), is_int_class(dcls));
+
+            if (!cpx && (dcls == mxINT64_CLASS || dcls == mxUINT64_CLASS)) {
+                data.own.clear();               // (the row-major numbers themselves, printed exactly)
+                data.cls = dcls;
+                data.data = re.data();
+            }
+
             f.push_back(num_field("_ArrayData_", std::move(data)));
         }
 
@@ -4124,30 +4317,49 @@ private:
             switch (c) {
                 case '\\': e += "\\\\"; break;
                 case '"': e += "\\\""; break;
-                case '\a': e += "\\a"; break;
                 case '\b': e += "\\b"; break;
                 case '\f': e += "\\f"; break;
                 case '\n': e += "\\n"; break;
                 case '\r': e += "\\r"; break;
                 case '\t': e += "\\t"; break;
-                case '\v': e += "\\v"; break;
                 default: e.push_back(c);
             }
         }
 
         if (e.size() < 6 || e.find('\\') == std::string::npos) {
-            out += e;
+            ctrl_escapes(out, e);
             return;
         }
 
         // a \uXXXX the text spelled out stays an escape: \\uXXXX back to \uXXXX
+        std::string r;
+        r.reserve(e.size());
+
         for (std::size_t k = 0; k < e.size(); ++k) {
             if (e[k] == '\\' && k + 6 < e.size() && e[k + 1] == '\\' && e[k + 2] == 'u' && std::isxdigit(static_cast<unsigned char>(e[k + 3])) &&
                     std::isxdigit(static_cast<unsigned char>(e[k + 4])) && std::isxdigit(static_cast<unsigned char>(e[k + 5])) &&
                     std::isxdigit(static_cast<unsigned char>(e[k + 6]))) {
-                out += '\\';
-                out.append(e, k + 2, 5);
+                r += '\\';
+                r.append(e, k + 2, 5);
                 k += 6;
+            } else {
+                r.push_back(e[k]);
+            }
+        }
+
+        ctrl_escapes(out, r);
+    }
+
+    /** @brief The other control characters as \u00XX (JSON has no \a or \v, nor raw ones), after
+     *  the \uXXXX step, as savejson.m does */
+    static void ctrl_escapes(std::string& out, const std::string& e) {
+        for (std::size_t k = 0; k < e.size(); ++k) {
+            const unsigned char c = static_cast<unsigned char>(e[k]);
+
+            if (c < 32) {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                out += buf;
             } else {
                 out.push_back(e[k]);
             }
@@ -4532,6 +4744,21 @@ private:
                 }
             }
 
+            std::vector<std::uint64_t> raw;    // (64-bit integers: the numbers themselves, printed exactly)
+
+            if (m.data && (m.cls == mxINT64_CLASS || m.cls == mxUINT64_CLASS)) {
+                raw.resize(n);
+
+                for (std::size_t r = 0, k = 0; r < m.rows; ++r) {
+                    for (std::size_t c = 0; c < m.cols; ++c, ++k) {
+                        raw[k] = static_cast<const std::uint64_t*>(m.data)[r + c * m.rows];
+                    }
+                }
+
+                row.cls = m.cls;
+                row.data = raw.data();
+            }
+
             pad(out, level + 1);
             out += "\"_ArrayData_\":";
             matdata(out, row, level + 2);
@@ -4575,7 +4802,13 @@ private:
                 const double x = m.at(r + c * m.rows);
                 hasinf = hasinf || std::isinf(x);
                 hasnan = hasnan || std::isnan(x);
-                f.put(t, x);
+                std::string ex;
+
+                if (m.exact(r + c * m.rows, ex)) {
+                    t += ex;
+                } else {
+                    f.put(t, x);
+                }
 
                 if (c + 1 < m.cols) {
                     t += ',';
