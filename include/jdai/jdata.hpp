@@ -63,7 +63,8 @@ bool jdata_decode_array(const Value& v, Value& out, const DecodeOptions& o = Dec
 /** @brief How NDArrays are annotated */
 struct EncodeOptions {
     /// compression method for array payloads: "" (none) or a zmat method (zlib, gzip, lz4, lz4hc,
-    /// lzma, lzip, xz, zstd)
+    /// lzma, lzip, xz, zstd, base64, identity, labelac, slabelac); several, separated by commas
+    /// ("base64,zlib"), are applied from the last to the first and stored as an _ArrayZipType_ list
     std::string compression;
     int level = 0;                          ///< compression level (0: the method's default)
     std::uint64_t compress_min = 300;       ///< compress arrays of more elements than this (CompressArraySize)

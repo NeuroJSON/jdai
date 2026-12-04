@@ -53,7 +53,8 @@ kept with surrogate escapes and written back unchanged.
 shuffle=0, chunks=None, indent=None, float_digits=0, nonfinite="jdata", soa="col", soa_threshold=0.5,
 compact=False, mmap=None, enum=True, align=0)`
 
-- `compression`, `level`: the codec and its level (0: the codec's default). `compress_min`: only
+- `compression`, `level`: the codec and its level (0: the codec's default); a list of codecs
+  (`["base64", "zlib"]`) applies them from the last to the first, stored as an `_ArrayZipType_` list. `compress_min`: only
   arrays with more elements are compressed (0: all). `shuffle`: byte-shuffle before compressing.
   `chunks`: compress in chunks: a number (1-D chunks of this many elements), a shape (N-D tiles,
   which `load_region` and `update_region` read and write one tile at a time), or `"auto"`: N-D

@@ -76,6 +76,47 @@ std::string text_of(const Value* v) {
     return v && v->is_string() ? v->str() : std::string();
 }
 
+/** @brief _ArrayZipType_ as one name, or several codecs (a list) joined by commas, first to last;
+ *  "" when missing or not text */
+std::string method_of(const Value* v) {
+    if (v && v->is_array()) {
+        std::string m;
+
+        for (std::size_t k = 0; k < v->size(); ++k) {
+            const Value& x = v->array_items()[k];
+
+            if (!x.is_string() || x.str().empty()) {
+                return std::string();
+            }
+
+            m += (k ? "," : "") + x.str();
+        }
+
+        return m;
+    }
+
+    return text_of(v);
+}
+
+/** @brief The codecs of a method_of name, first (the last applied) to last */
+std::vector<std::string> methods_of(const std::string& m) {
+    std::vector<std::string> r;
+    std::size_t at = 0;
+
+    while (at <= m.size()) {
+        const std::size_t c = m.find(',', at);
+        r.push_back(m.substr(at, c == std::string::npos ? std::string::npos : c - at));
+
+        if (c == std::string::npos) {
+            break;
+        }
+
+        at = c + 1;
+    }
+
+    return r;
+}
+
 /** @brief Numbers of a list, an NDArray or a scalar, in memory (row-major) order */
 void numbers(const Value& v, std::vector<double>& out) {
     if (v.is_number() || v.is_bool()) {
@@ -174,6 +215,7 @@ struct Payload {
     codec::Bytes own;
     const std::uint8_t* p = nullptr;
     std::size_t n = 0;
+    bool text = false;                      ///< JSON's Base64 text, decoded here
 };
 
 void payload_of(const Value& z, Payload& out) {
@@ -184,6 +226,7 @@ void payload_of(const Value& z, Payload& out) {
     }
 
     if (z.is_string()) {
+        out.text = true;
         out.own = codec::base64_decode(reinterpret_cast<const std::uint8_t*>(z.str().data()), z.str().size());
     } else if (z.kind() == Value::BigNum) {
         // a byte stream written as H by earlier JData drafts (now [$B): its bytes as they are
@@ -208,6 +251,45 @@ void payload_of(const Value& z, Payload& out) {
 void inflate_into(const std::string& method, const Payload& z, std::uint8_t* dst, std::size_t size, std::size_t shuffle,
                   std::size_t expected_total) {
     const bool sh = shuffle > 1 && size % shuffle == 0;
+
+    if (method.find(',') != std::string::npos) {
+        // several codecs: decoded from the first (left-most, the last applied) to the last. In
+        // JSON, a list starting with base64 stores that codec's text as the string, so the one
+        // Base64 decode of the string was that codec's own
+        std::vector<std::string> ms = methods_of(method);
+
+        if (z.text && ms.size() > 1 && ms[0] == "base64") {
+            ms.erase(ms.begin());
+        }
+
+        try {
+            codec::Bytes u(z.p, z.p + z.n);
+
+            for (std::size_t k = 0; k < ms.size(); ++k) {
+                codec::CodecOptions co;
+                co.expected = k + 1 == ms.size() ? expected_total : 0;
+                u = codec::decompress(ms[k].c_str(), u.data(), u.size(), co);
+            }
+
+            if (u.size() != size) {
+                bad("a compressed array has the wrong size");
+            }
+
+            if (size) {
+                if (sh) {
+                    codec::unshuffle_bytes(u.data(), dst, size / shuffle, shuffle);
+                } else {
+                    std::memcpy(dst, u.data(), size);
+                }
+            }
+        } catch (const codec::BadData& e) {
+            bad(std::string("a compressed array is damaged: ") + e.what());
+        } catch (const std::invalid_argument& e) {
+            bad(e.what());
+        }
+
+        return;
+    }
 
     try {
         if (method == "zlib" && size) {
@@ -252,8 +334,9 @@ void inflate_into(const std::string& method, const Payload& z, std::uint8_t* dst
         codec::Bytes u;
 
         if (method == "base64") {
-            // the codec's Base64 text (in JSON, Base64-encoded again); a writer that encoded
-            // only once left the bytes themselves, which have the array's size
+            // the codec's Base64 text: in JSON, the string itself (whose Base64 decode has given
+            // the array's bytes already); BJData, or a JSON payload encoded twice (by earlier
+            // jdai), gives the text, decoded here
             try {
                 u = codec::decompress(method.c_str(), z.p, z.n, co);
             } catch (const codec::BadData&) {
@@ -640,7 +723,7 @@ struct Decoder {
         const bool cpx = truthy(jdata_field(a, "_ArrayIsComplex_"));
         const std::string ord = text_of(jdata_field(a, "_ArrayOrder_"));
         const bool colmajor = !ord.empty() && (ord[0] == 'c' || ord[0] == 'C' || ord[0] == 'f' || ord[0] == 'F');
-        const std::string method = text_of(jdata_field(a, "_ArrayZipType_"));
+        const std::string method = method_of(jdata_field(a, "_ArrayZipType_"));
         const bool big = text_of(jdata_field(a, "_ArrayZipEndian_")) == "big";
         const std::size_t es = dtype_size(dt);
         const std::size_t planes = cpx ? 2 : 1;
@@ -761,7 +844,7 @@ struct Decoder {
 
         const std::uint64_t numel = product(size);
         const std::vector<std::uint64_t> zipsize = uint_list(jdata_field(a, "_ArrayZipSize_"), "_ArrayZipSize_");
-        const std::string method = text_of(jdata_field(a, "_ArrayZipType_"));
+        const std::string method = method_of(jdata_field(a, "_ArrayZipType_"));
         const bool big = text_of(jdata_field(a, "_ArrayZipEndian_")) == "big";
 
         if (zd && method.empty()) {
@@ -1315,7 +1398,31 @@ struct Encoder {
     /** @brief Whether the codec codes labels with their neighbours (labelac): it takes the shape,
      *  and no byte shuffle */
     bool label_codec() const {
-        return o.compression == "labelac" || o.compression == "slabelac";
+        const std::string m = first_applied();
+        return m == "labelac" || m == "slabelac";
+    }
+
+    /** @brief The codec applied first: the last of several (comma-separated, as _ArrayZipType_
+     *  lists them), else the only one */
+    std::string first_applied() const {
+        const std::size_t c = o.compression.rfind(',');
+        return c == std::string::npos ? o.compression : o.compression.substr(c + 1);
+    }
+
+    /** @brief _ArrayZipType_: the codec's name, or the list of several */
+    Value zip_type() const {
+        if (o.compression.find(',') == std::string::npos) {
+            return Value(o.compression);
+        }
+
+        std::vector<Value> names;
+        const std::vector<std::string> ms = methods_of(o.compression);
+
+        for (std::size_t k = 0; k < ms.size(); ++k) {
+            names.push_back(Value(ms[k]));
+        }
+
+        return Value::array(std::move(names));
     }
 
     /** @brief Compressed bytes of n bytes of es-byte elements; nx, ny the two fastest dimensions
@@ -1334,14 +1441,29 @@ struct Encoder {
         co.nthread = o.threads;
 
         try {
-            codec::Bytes z = o.compression == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
+            // several codecs: applied from the last in the list to the first (a label codec, which
+            // takes the shape, only as the first applied)
+            const std::vector<std::string> ms = methods_of(o.compression);
+            const std::string m0 = ms.back();
+
+            for (std::size_t k = 0; k + 1 < ms.size(); ++k) {
+                if (ms[k] == "labelac" || ms[k] == "slabelac") {
+                    bad("labelac and slabelac can only be the first codec applied (the last in the list)");
+                }
+            }
+
+            codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
                            : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
-                                           : codec::compress(o.compression.c_str(), p, n, o.level, co);
+                                           : codec::compress(m0.c_str(), p, n, o.level, co);
+
+            for (std::size_t k = ms.size() - 1; k-- > 0;) {
+                z = codec::compress(ms[k].c_str(), z.data(), z.size(), o.level, co);
+            }
 
             if (o.base64) {
                 // JSON: the payload's Base64 text, unless the codec's output is text already (the
-                // base64 codec's: stored as the string)
-                if (o.compression == "base64") {
+                // base64 codec's, applied last: stored as the string)
+                if (ms.front() == "base64") {
                     return Value(std::string(z.begin(), z.end()));
                 }
 
@@ -1536,7 +1658,7 @@ struct Encoder {
         zs.push_back(a.complex ? 2 : 1);
         zs.push_back(numel);
         m.push_back(std::make_pair(std::string("_ArrayZipSize_"), uint_row(zs)));
-        m.push_back(std::make_pair(std::string("_ArrayZipType_"), Value(o.compression)));
+        m.push_back(std::make_pair(std::string("_ArrayZipType_"), zip_type()));
 
         const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, es * (a.complex ? 2 : 1)) : o.chunks;
 

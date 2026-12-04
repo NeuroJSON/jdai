@@ -1079,10 +1079,33 @@ SaveOptions save_options(const std::string& format, bool encode, py::object comp
     o.encode = encode;
 
     if (!compression.is_none()) {
-        o.jdata.compression = compression.cast<std::string>();
+        // a codec, or a list of several (applied from the last to the first; stored as given)
+        std::vector<std::string> names;
 
-        if (!o.jdata.compression.empty() && !codec::has_method(o.jdata.compression.c_str())) {
-            throw py::value_error("unknown compression '" + o.jdata.compression + "'");
+        if (py::isinstance<py::str>(compression)) {
+            names.push_back(compression.cast<std::string>());
+        } else {
+            for (py::handle h : compression) {
+                names.push_back(py::str(h).cast<std::string>());
+            }
+
+            if (names.empty()) {
+                throw py::value_error("compression: an empty list of codecs");
+            }
+        }
+
+        o.jdata.compression.clear();
+
+        for (std::size_t k = 0; k < names.size(); ++k) {
+            if (names.size() > 1 && (names[k].empty() || names[k].find(',') != std::string::npos)) {
+                throw py::value_error("compression: a codec name '" + names[k] + "'");
+            }
+
+            if (!names[k].empty() && !codec::has_method(names[k].c_str())) {
+                throw py::value_error("unknown compression '" + names[k] + "'");
+            }
+
+            o.jdata.compression += (k ? "," : "") + names[k];
         }
     }
 

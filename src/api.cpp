@@ -1268,7 +1268,9 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
     const std::string ord = text_of_value(jdata_field(d->annot, "_ArrayOrder_"));
     d->colmajor = !ord.empty() && (ord[0] == 'c' || ord[0] == 'C' || ord[0] == 'f' || ord[0] == 'F');
     d->big = text_of_value(jdata_field(d->annot, "_ArrayZipEndian_")) == "big";
-    d->method = text_of_value(jdata_field(d->annot, "_ArrayZipType_"));
+    // (several codecs, a list: not updated in place; the array is rewritten)
+    const Value* zt = jdata_field(d->annot, "_ArrayZipType_");
+    d->method = zt && zt->is_array() ? std::string(",") : text_of_value(zt);
     const Value* lv = jdata_field(d->annot, "_ArrayZipLevel_");
     d->level = lv && lv->is_number() ? static_cast<int>(lv->as_double()) : 0;
     const Value* sv = jdata_field(d->annot, "_ArrayShuffle_");
@@ -1411,7 +1413,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         *written = 0;
     }
 
-    if (d.big || d.method.empty() || box0.complex != d.cpx || box0.dtype != d.dt || blo.size() != d.size.size() ||
+    if (d.big || d.method.empty() || d.method.find(',') != std::string::npos || box0.complex != d.cpx || box0.dtype != d.dt || blo.size() != d.size.size() ||
             box0.dims.size() != d.size.size()) {
         return false;
     }

@@ -2915,6 +2915,10 @@ std::string utf8_of(const mxChar* c, std::size_t n, std::size_t step = 1) {
 class Saver {
 public:
     explicit Saver(const Opts& o) : opt_(o) {
+        if (o.get("Compression") && !mxIsChar(o.get("Compression"))) {
+            unsupported("several codecs (a Compression list)");   // (left to the .m code)
+        }
+
         zip_ = o.str("Compression", "zlib");
         zipsize_ = o.num("CompressArraySize", 300);
         strzip_ = o.num("CompressStringSize", mxGetInf());
@@ -3802,6 +3806,10 @@ struct Name {
 class JsonSaver {
 public:
     explicit JsonSaver(const Opts& o) : opt_(o) {
+        if (o.get("Compression") && !mxIsChar(o.get("Compression"))) {
+            unsupported("several codecs (a Compression list)");   // (left to the .m code)
+        }
+
         zip_ = o.str("Compression", "zlib");
         zipsize_ = o.num("CompressArraySize", 300);
         compact_ = o.num("Compact", 0) == 1;
@@ -4958,6 +4966,10 @@ public:
         keeptype_ = o.num("KeepType", 0) == 1;
         unpackhex_ = o.num("UnpackHex", 1) != 0;
         preencode_ = o.num("PreEncode", 1) == 1;
+        if (o.get("Compression") && !mxIsChar(o.get("Compression"))) {
+            unsupported("several codecs (a Compression list)");   // (left to the .m code)
+        }
+
         zip_ = o.str("Compression", "zlib");
         zipsize_ = o.num("CompressArraySize", 300);
 

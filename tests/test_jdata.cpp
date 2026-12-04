@@ -138,6 +138,21 @@ TEST(spec_codecs_and_bytestreams) {
     e.base64 = true;
     const Value enc = jdata_encode(Value(a), e);
     CHECK(enc["_ArrayZipData_"].is_string() && enc["_ArrayZipData_"].str() == "AAAAAAAA8D8AAAAAAAAAQA==");
+
+    // several codecs: applied from the last in the list to the first, decoded the other way;
+    // in JSON, a last-applied base64 codec's text is the string (Base64 once)
+    const char* lists[] = {"base64,zlib", "zlib,base64", "lzma,zstd", "zlib,zlib"};
+
+    for (const char* l : lists) {
+        e.compression = l;
+        const Value m = jdata_encode(Value(a), e);
+        CHECK(m["_ArrayZipType_"].is_array() && m["_ArrayZipType_"].size() == 2);
+        const Value d = jdata_decode(parse_json(dump_json(m)));
+        CHECK(d.is_ndarray() && d.nd().numel() == 2 && d.nd().get(0) == 1.0 && d.nd().get(1) == 2.0);
+    }
+
+    e.compression = "base64,zlib";
+    CHECK(jdata_encode(Value(a), e)["_ArrayZipData_"].str().compare(0, 2, "eJ") == 0);   // zlib's header, in Base64
 }
 
 TEST(decode_corpus) {
