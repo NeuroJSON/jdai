@@ -12,7 +12,7 @@ concurrency:
 env:
   # jsonlab, the reference implementation jdai is checked against (test_jdai.m)
   JSONLAB_REPO: NeuroJSON/jsonlab
-  JSONLAB_REF: ee98cc86cf06bfed3fb08ee2134a5645b40d3445
+  JSONLAB_REF: 9312eae9d33b8388224a42639bbecbf01f7751d1
 
 jobs:
   linux:
