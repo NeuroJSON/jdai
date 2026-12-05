@@ -6745,7 +6745,7 @@ void save_yaml(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
 
 void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
     if (nrhs < 1 || !mxIsChar(prhs[0])) {
-        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai_mex('loadbj'|'loadubjson'|'loadjson'|'loadyaml'|'loadmsgpack', input, opt), jdai_mex('savebj'|'savejson'|'saveyaml'|'savemsgpack', rootname, obj, opt), jdai_mex('version'), jdai_mex('threads', n); the jdai class calls it (help jdai)");
+        mexErrMsgIdAndTxt("jdai:usage", "usage: jdai_mex('loadbj'|'loadubjson'|'loadjson'|'loadyaml'|'loadmsgpack', input, opt), jdai_mex('savebj'|'savejson'|'saveyaml'|'savemsgpack', rootname, obj, opt), jdai_mex('version'), jdai_mex('threads', n), jdai_mex('zip'|'unzip', bytes, method[, level]); the jdai class calls it (help jdai)");
     }
 
     char* cmd = mxArrayToString(prhs[0]);
@@ -6797,6 +6797,33 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             Opts so;
             so.s = nrhs > 3 ? prhs[3] : nullptr;
             save_binary(nlhs, plhs, nrhs, prhs, so);
+        } else if (op == "zip" || op == "unzip") {
+            // the bytes of a real numeric, logical or char array, compressed or decompressed with a
+            // zmat method name ('zlib', 'gzip', 'zstd', ...): jsonlab's zlibencode/zlibdecode,
+            // gzipencode/gzipdecode use it before ZMat; zlib and gzip run on jdai's threads
+            if (nrhs < 3 || !mxIsChar(prhs[2])) {
+                mexErrMsgIdAndTxt("jdai:usage", "jdai_mex('%s', bytes, method[, level])", op.c_str());
+            }
+
+            const mxArray* in = prhs[1];
+
+            if (mxIsComplex(in) || mxIsSparse(in) || !(mxIsNumeric(in) || mxIsLogical(in) || mxIsChar(in))) {
+                mexErrMsgIdAndTxt("jdai:usage", "jdai_mex('%s'): input must be a real, full numeric, logical or char array", op.c_str());
+            }
+
+            char* m = mxArrayToString(prhs[2]);
+            const std::string method(m ? m : "");
+            mxFree(m);
+            const std::uint8_t* p = static_cast<const std::uint8_t*>(mxGetData(in));
+            const std::size_t n = mxGetNumberOfElements(in) * mxGetElementSize(in);
+            const int level = nrhs > 3 ? static_cast<int>(mxGetScalar(prhs[3])) : 0;
+            const codec::Bytes z = op == "zip" ? codec::compress(method.c_str(), p, n, level)
+                                               : codec::decompress(method.c_str(), p, n);
+            plhs[0] = mxCreateNumericMatrix(1, z.size(), mxUINT8_CLASS, mxREAL);
+
+            if (!z.empty()) {
+                std::memcpy(mxGetData(plhs[0]), z.data(), z.size());
+            }
         } else if (op == "loadbj" || op == "loadubjson") {
             if (nrhs < 2) {
                 mexErrMsgIdAndTxt("jdai:usage", "jdai.%s(input, opt): no input", op.c_str());

@@ -19,6 +19,8 @@ classdef jdai
 %   ver   = jdai.version()
 %   n     = jdai.threads()  /  jdai.threads(n)            % threads for compression and decoding
 %   tf    = jdai.available()                              % whether the MEX file is built
+%   z     = jdai_mex('zip', x, method[, level])         % the bytes of x compressed ('zlib', 'gzip', 'zstd', ...);
+%   x     = jdai_mex('unzip', z, method)                 % 'unzip' reverses it (jsonlab's zlibencode/gzipencode use these)
 %
 % opt is a struct of jsonlab's options for the matching .m function, or name/value pairs (names
 % are case-insensitive): jdai.loadbj('scan.bjd', 'SimplifyCell', 1). The results are the ones the
