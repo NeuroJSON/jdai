@@ -19,8 +19,10 @@ classdef jdai
 %   ver   = jdai.version()
 %   n     = jdai.threads()  /  jdai.threads(n)            % threads for compression and decoding
 %   tf    = jdai.available()                              % whether the MEX file is built
-%   z     = jdai_mex('zip', x, method[, level])         % the bytes of x compressed ('zlib', 'gzip', 'zstd', ...);
-%   x     = jdai_mex('unzip', z, method)                 % 'unzip' reverses it (jsonlab's zlibencode/gzipencode use these)
+%   z     = jdai.zip(x, method[, level])                 % the bytes of x compressed ('zlib', 'gzip', 'zstd', ...),
+%                                                         % a uint8 row; level 0 or none: the method's default
+%   bytes = jdai.unzip(z, method)                         % decompressed, a uint8 row (used by jsonlab's
+%                                                         % zlibencode/zlibdecode/gzipencode/gzipdecode)
 %
 % opt is a struct of jsonlab's options for the matching .m function, or name/value pairs (names
 % are case-insensitive): jdai.loadbj('scan.bjd', 'SimplifyCell', 1). The results are the ones the
@@ -80,6 +82,17 @@ classdef jdai
 
         function n = threads(varargin)
             n = jdai_mex('threads', varargin{:});
+        end
+
+        function z = zip(x, method, level)
+            if (nargin < 3)
+                level = 0;
+            end
+            z = jdai_mex('zip', x, method, level);
+        end
+
+        function bytes = unzip(z, method)
+            bytes = jdai_mex('unzip', z, method);
         end
 
         function tf = available()
