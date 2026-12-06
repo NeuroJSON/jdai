@@ -70,6 +70,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* the visibility of the C functions; define JDAI_API (empty) beforehand to keep them inside a
+   library that embeds jdai (with -fvisibility=hidden) */
+#ifndef JDAI_API
 #if defined(_WIN32) && defined(JDAI_SHARED_BUILD)
 #define JDAI_API __declspec(dllexport)
 #elif defined(_WIN32) && defined(JDAI_SHARED)
@@ -78,6 +81,7 @@
 #define JDAI_API __attribute__((visibility("default")))
 #else
 #define JDAI_API
+#endif
 #endif
 
 #ifdef __cplusplus
