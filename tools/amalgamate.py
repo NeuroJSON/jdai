@@ -61,7 +61,7 @@ THIRD_POP = """#if defined(__GNUC__) && defined(__cplusplus)
 
 class Inliner:
     def __init__(self, inc):
-        self.inc = inc
+        self.inc = [os.path.normpath(d) for d in inc]  # Windows: compared with normalized paths below
         self.seen = set()
         self.used = set()
         self.in_third = False
@@ -79,7 +79,8 @@ class Inliner:
 
     def file(self, path):
         """the text of a project file with its project #includes inlined (each file once)."""
-        rel = os.path.relpath(path, ROOT)
+        path = os.path.normpath(path)
+        rel = os.path.relpath(path, ROOT).replace(os.sep, "/")  # the same header on every OS
         if path in self.seen:
             return ""
         self.seen.add(path)
