@@ -63,7 +63,7 @@ double to_double(const char* b, std::size_t len) {
     return d;
 }
 
-struct Reader {
+struct JsonReader {
     const char* s;
     std::size_t n;
     const JsonReadOptions& o;
@@ -89,7 +89,7 @@ struct Reader {
         return v;
     }
 
-    Reader(const char* b, std::size_t len, const JsonReadOptions& opt) : s(b), n(len), o(opt) {}
+    JsonReader(const char* b, std::size_t len, const JsonReadOptions& opt) : s(b), n(len), o(opt) {}
 
     [[noreturn]] void bad(std::size_t p, const std::string& what) const {
         throw Error("json: " + what, p);
@@ -826,13 +826,13 @@ int shortest(double d, bool single, int minprec, char* out) {
     return static_cast<int>(o - out);
 }
 
-struct Writer {
+struct JsonWriter {
     const JsonWriteOptions& o;
     std::string& out;
     std::size_t origin = 0;                 ///< where the written value starts in out (o.locate)
     std::string member;                     ///< the path of the top-level member being written
 
-    Writer(const JsonWriteOptions& opt, std::string& s) : o(opt), out(s), origin(s.size()) {}
+    JsonWriter(const JsonWriteOptions& opt, std::string& s) : o(opt), out(s), origin(s.size()) {}
 
     /** @brief A locator from out[a] to out[b] (white space measured later) */
     void locate(const std::string& path, std::size_t a, std::size_t b) {
@@ -1188,14 +1188,14 @@ struct Writer {
 } // namespace
 
 Value parse_json(const char* p, std::size_t n, std::size_t& at, const JsonReadOptions& o) {
-    Reader r(p, n, o);
+    JsonReader r(p, n, o);
     Value v = r.value(at);
     at = r.skip(at);
     return v;
 }
 
 Value parse_json(const char* p, std::size_t n, const JsonReadOptions& o) {
-    Reader r(p, n, o);
+    JsonReader r(p, n, o);
     std::size_t at = 0;
 
     // a UTF-8 byte order mark is skipped
@@ -1227,7 +1227,7 @@ Value parse_json(const char* p, std::size_t n, const JsonReadOptions& o) {
 }
 
 void parse_json(const char* p, std::size_t n, Builder& b, const JsonReadOptions& o) {
-    Reader r(p, n, o);
+    JsonReader r(p, n, o);
     std::size_t at = n >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
     std::size_t roots = 0;
     at = r.skip(at);
@@ -1253,7 +1253,7 @@ Value load_json(const std::string& path, const JsonReadOptions& o) {
 }
 
 void dump_json(const Value& v, std::string& out, const JsonWriteOptions& o) {
-    Writer w(o, out);
+    JsonWriter w(o, out);
     const std::size_t a = out.size();
 
     if (o.locate) {
@@ -1303,7 +1303,7 @@ std::string json_quote(const std::string& s, bool escape_slash) {
     JsonWriteOptions o;
     o.escape_slash = escape_slash;
     std::string out;
-    Writer w(o, out);
+    JsonWriter w(o, out);
     w.string(s);
     return out;
 }

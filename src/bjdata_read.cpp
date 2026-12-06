@@ -72,7 +72,7 @@ struct Field {
     std::size_t stride = 0;
 };
 
-struct Reader {
+struct BjReader {
     const std::uint8_t* p;
     std::size_t n, at;
     const ReadOptions& o;
@@ -81,7 +81,7 @@ struct Reader {
     int depth = 0;
     std::string path = "$";                 ///< the JSON-Mmap path of the value being read (o.mmap)
 
-    Reader(const std::uint8_t* b, std::size_t len, std::size_t start, const ReadOptions& opt)
+    BjReader(const std::uint8_t* b, std::size_t len, std::size_t start, const ReadOptions& opt)
         : p(b), n(len), at(start), o(opt), big(opt.ubjson), swap(opt.ubjson == host_little()) {}
 
     [[noreturn]] void bad(const std::string& what) const {
@@ -652,7 +652,7 @@ struct Reader {
         return d;
     }
 
-    static std::uint64_t product(const std::vector<std::uint64_t>& d, const Reader& r) {
+    static std::uint64_t product(const std::vector<std::uint64_t>& d, const BjReader& r) {
         std::uint64_t total = 0;
 
         if (!bits::dims_product(d, total)) {
@@ -1459,14 +1459,14 @@ struct Reader {
 } // namespace
 
 Value parse_bjdata(const std::uint8_t* p, std::size_t n, std::size_t& at, const ReadOptions& o) {
-    Reader r(p, n, at, o);
+    BjReader r(p, n, at, o);
     Value v = r.value();
     at = r.at;
     return v;
 }
 
 Value parse_bjdata(const std::uint8_t* p, std::size_t n, const ReadOptions& o) {
-    Reader r(p, n, 0, o);
+    BjReader r(p, n, 0, o);
     std::vector<Value> docs;
     std::size_t docstart = 0;
 
@@ -1496,7 +1496,7 @@ Value parse_bjdata(const std::uint8_t* p, std::size_t n, const ReadOptions& o) {
 }
 
 void parse_bjdata(const std::uint8_t* p, std::size_t n, Builder& b, const ReadOptions& o) {
-    Reader r(p, n, 0, o);
+    BjReader r(p, n, 0, o);
     std::size_t roots = 0;
 
     for (;;) {

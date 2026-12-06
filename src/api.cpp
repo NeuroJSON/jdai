@@ -329,7 +329,12 @@ bool stub_ref(const Value& v, std::uint64_t& k) {
     return true;
 }
 
-/** @brief The roots after the document: [start, end) of root k at span[k - 1] */
+} // namespace
+
+namespace internal {
+
+/** @brief The roots after the document: [start, end) of root k at span[k - 1] (outside the unnamed
+ *         namespace, as ChunkedArray::Impl holds them) */
 struct Roots {
     std::vector<std::pair<std::size_t, std::size_t> > span;
     bool scanned = false;
@@ -358,6 +363,12 @@ struct Roots {
         }
     }
 };
+
+} // namespace internal
+
+namespace {
+
+using internal::Roots;
 
 /** @brief The value of record k when it replaces path; false when there is none */
 bool replacement(Format f, const std::uint8_t* p, std::size_t n, const Roots& r, std::uint64_t k, const std::string& path,

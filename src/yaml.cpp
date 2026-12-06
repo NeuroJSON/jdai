@@ -218,7 +218,7 @@ bool reads_as_string(const std::string& s) {
     return resolve_plain(s, o).is_string();
 }
 
-void put_utf8(std::string& o, std::uint32_t cp) {
+void yaml_put_utf8(std::string& o, std::uint32_t cp) {
     if (cp < 0x80) {
         o.push_back(static_cast<char>(cp));
     } else if (cp < 0x800) {
@@ -1342,10 +1342,10 @@ private:
                 case '"': r += '"'; break;
                 case '/': r += '/'; break;
                 case '\\': r += '\\'; break;
-                case 'N': put_utf8(r, 0x85); break;
-                case '_': put_utf8(r, 0xA0); break;
-                case 'L': put_utf8(r, 0x2028); break;
-                case 'P': put_utf8(r, 0x2029); break;
+                case 'N': yaml_put_utf8(r, 0x85); break;
+                case '_': yaml_put_utf8(r, 0xA0); break;
+                case 'L': yaml_put_utf8(r, 0x2028); break;
+                case 'P': yaml_put_utf8(r, 0x2029); break;
                 case 'x': hex = 2; break;
                 case 'u': hex = 4; break;
                 case 'U': hex = 8; break;
@@ -1379,7 +1379,7 @@ private:
                 if (hex == 2) {
                     r += static_cast<char>(cp);   // \xHH: the byte (jsonlab's reading)
                 } else {
-                    put_utf8(r, cp);
+                    yaml_put_utf8(r, cp);
                 }
             }
 
@@ -1722,9 +1722,9 @@ std::string yaml_numbers(const std::string& json) {
     return r;
 }
 
-class Writer {
+class YamlWriter {
 public:
-    Writer(const YamlWriteOptions& o, std::string& out) : out_(out) {
+    YamlWriter(const YamlWriteOptions& o, std::string& out) : out_(out) {
         j_.nonfinite = JsonWriteOptions::NonFiniteLiteral;
         j_.float_digits = o.float_digits;
         j_.float_point = o.float_point;
@@ -2024,7 +2024,7 @@ Value load_yaml(const std::string& path, const JsonReadOptions& o) {
 
 std::string dump_yaml(const Value& v, const YamlWriteOptions& o) {
     std::string out;
-    Writer w(o, out);
+    YamlWriter w(o, out);
     w.root(v);
     return out;
 }

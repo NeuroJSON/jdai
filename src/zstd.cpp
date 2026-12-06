@@ -36,6 +36,7 @@
 #include "bits.hpp"
 #include "threads.hpp"
 
+#ifndef JDAI_NO_ZSTD
 namespace jdai {
 namespace codec {
 
@@ -2656,3 +2657,31 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
 
 } // namespace codec
 } // namespace jdai
+
+#else // JDAI_NO_ZSTD: the codec is left out (CMake JDAI_WITH_ZSTD off, or the single header's default)
+
+#include "jdai/value.hpp"
+
+namespace jdai {
+namespace codec {
+
+Bytes zstd_compress(const std::uint8_t*, std::size_t, int) {
+    throw Error("zstd is not in this build of jdai");
+}
+
+Bytes zstd_decompress(const std::uint8_t*, std::size_t, std::size_t) {
+    throw Error("zstd is not in this build of jdai");
+}
+
+bool zstd_decompress_into(const std::uint8_t*, std::size_t, std::uint8_t*, std::size_t) {
+    throw Error("zstd is not in this build of jdai");
+}
+
+bool zstd_decompress_into(const std::uint8_t*, std::size_t, std::uint8_t*, std::size_t, std::size_t) {
+    throw Error("zstd is not in this build of jdai");
+}
+
+} // namespace codec
+} // namespace jdai
+
+#endif // JDAI_NO_ZSTD

@@ -44,3 +44,37 @@ if(JDAI_BUILD_TOOLS)
     add_test(NAME jdaiconv_cli COMMAND ${CMAKE_COMMAND} -DJDAICONV=$<TARGET_FILE:jdaiconv> -DREF=${REF}
              -DOUT=${CMAKE_CURRENT_BINARY_DIR}/jdaiconv_cli -P ${CMAKE_CURRENT_SOURCE_DIR}/jdaiconv_cli.cmake)
 endif()
+
+# the single headers (single_include/, made by tools/amalgamate.py), built from those files alone: from C++ and
+# C99 (impl.cpp holds the implementation), and the codecs-only header (not with GCC 6: an internal compiler
+# error on the one-file implementation of jdai.hpp)
+if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 6 AND
+        CMAKE_CXX_COMPILER_VERSION VERSION_LESS 7))
+set(JDAI_SH ${CMAKE_CURRENT_SOURCE_DIR}/single_header)
+set(JDAI_SINGLE_INCLUDE ${PROJECT_SOURCE_DIR}/single_include)
+add_library(jdai_single_impl OBJECT ${JDAI_SH}/impl.cpp)
+target_include_directories(jdai_single_impl PRIVATE ${JDAI_SINGLE_INCLUDE})
+add_executable(test_single_header ${JDAI_SH}/test_cpp.cpp $<TARGET_OBJECTS:jdai_single_impl>)
+add_executable(test_single_header_c ${JDAI_SH}/test_c.c $<TARGET_OBJECTS:jdai_single_impl>)
+set_target_properties(test_single_header_c PROPERTIES LINKER_LANGUAGE CXX C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+add_executable(test_single_zlibmt ${JDAI_SH}/test_zlibmt.cpp)
+foreach(t jdai_single_impl test_single_header test_single_header_c test_single_zlibmt)
+    target_include_directories(${t} PRIVATE ${JDAI_SINGLE_INCLUDE})
+    if(MSVC)
+        target_compile_options(${t} PRIVATE /bigobj)
+    else()
+        target_compile_options(${t} PRIVATE -Wall -Wextra)
+    endif()
+endforeach()
+foreach(t test_single_header test_single_header_c test_single_zlibmt)
+    target_link_libraries(${t} PRIVATE Threads::Threads)
+    add_test(NAME ${t} COMMAND ${t})
+endforeach()
+endif()
+
+# the committed single headers are what tools/amalgamate.py makes from the sources now
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME single_header_up_to_date COMMAND ${CMAKE_COMMAND} -DPYTHON=${Python3_EXECUTABLE} -DROOT=${PROJECT_SOURCE_DIR}
+             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/single_include -P ${JDAI_SH}/check_current.cmake)
+endif()

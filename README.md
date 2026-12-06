@@ -36,6 +36,11 @@
 
 ### Coming in the next release
 
+- **Single header** — `single_include/jdai.hpp` is the whole library (C++ and C API) in one file,
+  and `single_include/jdai_zlibmt.hpp` the block-parallel zlib/gzip codecs alone, for projects
+  without CMake: define `JDAI_IMPLEMENTATION` in one C++ file, include the header everywhere.
+  `tools/amalgamate.py` makes them (zlib and gzip by default; zstd, lz4 and labelac on request).
+  See [A single header](#a-single-header).
 - **YAML (experimental)** — `.yaml`/`.yml` files (or `format="yaml"`) are read and written as
   jsonlab's `loadyaml`/`saveyaml` read and write them, with the same JData annotations as JSON:
   block and flow collections, quoted, plain and block (`|`, `>`) scalars, comments, anchors,
@@ -155,6 +160,49 @@ pip install .
 ```
 
 For MATLAB and Octave, see [Using jdai in MATLAB and GNU Octave](#using-jdai-in-matlab-and-gnu-octave).
+
+### A single header
+
+To use jdai in another project without building it, copy one file from `single_include/`:
+
+| file | contents | size |
+|---|---|---|
+| `jdai.hpp` | the whole library: the C++ API, the C API (`jdai.h`), JSON, BJData, UBJSON, MessagePack, YAML, JData, JSON-Mmap | 1.1 MB |
+| `jdai_zlibmt.hpp` | the codecs alone (`jdai::codec`): block-parallel zlib and gzip, base64 | 260 kB |
+
+Both keep zlib, gzip, base64 and identity; zstd, lz4, labelac and the LZMA family are left out
+(they throw "... is not in this build of jdai"). In exactly one C++ file, define
+`JDAI_IMPLEMENTATION` before including the header; every other file just includes it:
+
+```cpp
+// jdai_impl.cpp
+#define JDAI_IMPLEMENTATION
+#include "jdai.hpp"
+```
+
+```cpp
+// anywhere else
+#include "jdai.hpp"
+jdai::Value v = jdai::load("scan.bjd");
+jdai::codec::Bytes z = jdai::codec::zlib_compress(p, n);   // deflated on several threads, one zlib stream
+```
+
+C files include the same `jdai.hpp` and use the C API (`jdai_load`, `jdai_compress`, the `JData`
+table, ...); the implementation file must be C++. Build with C++11 or later and link the thread
+library (`g++ -std=c++11 -pthread`); MSVC needs `/bigobj` for the implementation file. The headers
+are tested with GCC 4.8, 5 and 7 to 12, and Clang 14; GCC 6 stops with an internal compiler error on
+`jdai.hpp`'s implementation (not on `jdai_zlibmt.hpp`), so use the CMake build there.
+
+Other codec sets are made with the script (Python 3):
+
+```shell
+python3 tools/amalgamate.py                              # single_include/jdai.hpp
+python3 tools/amalgamate.py --zlibmt                     # single_include/jdai_zlibmt.hpp
+python3 tools/amalgamate.py --codecs zstd,lz4,labelac -o my/jdai.hpp
+```
+
+`ctest` builds the tests in `tests/single_header` against the committed headers, and checks that
+they are what the script makes from the current sources.
 
 ## Using jdai in Python
 
@@ -463,6 +511,7 @@ The CMake options are
 | `JDAI_WITH_LZMA` | `ON` | lzma, lzip and xz (the bundled LZMA SDK); `OFF` leaves them out |
 | `JDAI_WITH_LZ4` | `ON` | lz4 and lz4hc (the bundled LZ4); `OFF` leaves them out |
 | `JDAI_WITH_LABELAC` | `ON` | the experimental labelac and slabelac codecs; `OFF` leaves them out |
+| `JDAI_WITH_ZSTD` | `ON` | zstd (jdai's own coder); `OFF` leaves it out |
 
 A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma codec is not in this build of jdai". With all three off, `libjdai.a` goes from 2.9 to 2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
 

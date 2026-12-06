@@ -29,10 +29,10 @@
 
 namespace jdai {
 
-namespace {
+namespace internal {
 
-const std::size_t kExternalMin = std::size_t(64) << 10;   // payloads at least this large are referenced
-
+/** @brief A piece of a BjdataStream's output: its own bytes or a referenced payload (outside the unnamed
+ *         namespace, as BjdataStream::Impl holds them) */
 struct Chunk {
     std::string own;
     const std::uint8_t* ext = nullptr;
@@ -40,7 +40,15 @@ struct Chunk {
     std::shared_ptr<void> keep;
 };
 
-struct Writer {
+} // namespace internal
+
+namespace {
+
+using internal::Chunk;
+
+const std::size_t kExternalMin = std::size_t(64) << 10;   // payloads at least this large are referenced
+
+struct BjWriter {
     const WriteOptions& o;
     std::string& cur;                       ///< bytes not yet in a chunk
     std::vector<Chunk>* chunks;             ///< nullptr: everything goes into cur
@@ -65,7 +73,7 @@ struct Writer {
         o.locate->entries.push_back(e);
     }
 
-    Writer(const WriteOptions& opt, std::string& out, std::vector<Chunk>* ch)
+    BjWriter(const WriteOptions& opt, std::string& out, std::vector<Chunk>* ch)
         : o(opt), cur(out), chunks(ch), big(opt.ubjson), swap(opt.ubjson == [] {
         const std::uint16_t one = 1;
         unsigned char b;
@@ -555,8 +563,8 @@ struct Writer {
     }
 
     void ndarray(const NDArray& a0) {
-        NDArray small;
-        const NDArray& a = o.compact && compacted(a0, small) ? small : a0;
+        NDArray compacted_copy;
+        const NDArray& a = o.compact && compacted(a0, compacted_copy) ? compacted_copy : a0;
 
         if (o.compact && a.numel() == 1 && a.dims.size() == 1) {
             scalar_element(a, 0);           // jsonlab writes a one-element vector as a scalar
@@ -901,7 +909,7 @@ struct Writer {
 
         for (std::size_t k = 0; k < fs.size(); ++k) {
             const SoaField& f = fs[k];
-            Writer w(o, s, nullptr);
+            BjWriter w(o, s, nullptr);
             w.key(f.name);
 
             switch (f.kind) {
@@ -1591,12 +1599,12 @@ bool bjdata_soa_eligible(const Value& list, const WriteOptions& o) {
     }
 
     std::string scratch;
-    Writer w(o, scratch, nullptr);
+    BjWriter w(o, scratch, nullptr);
     return w.soa(list);
 }
 
 void dump_bjdata(const Value& v, std::string& out, const WriteOptions& o) {
-    Writer w(o, out, nullptr);
+    BjWriter w(o, out, nullptr);
     w.origin = out.size();
     w.pad(w.payload_header(v));
     const std::size_t a = w.pos();
@@ -1621,7 +1629,7 @@ std::size_t bjdata_pieces(const Value& v, const WriteOptions& o, std::vector<Pie
     };
     std::shared_ptr<Held> h = std::make_shared<Held>();
     h->v = v;                               // its arrays stay alive with the pieces
-    Writer w(o, h->cur, &h->chunks);
+    BjWriter w(o, h->cur, &h->chunks);
     w.pad(w.payload_header(h->v));
     w.any(h->v);
     pieces.clear();
@@ -1688,7 +1696,7 @@ Value BjdataStream::encode_all(const std::vector<Value>& vs) const {
 
 void BjdataStream::encoded_value(const Value& v, const std::string& member) {
     d_->held.push_back(v);
-    Writer w(d_->w, d_->cur, &d_->chunks);
+    BjWriter w(d_->w, d_->cur, &d_->chunks);
     w.flushed = d_->flushed;
 
     if (d_->table && member == "$") {
@@ -1771,7 +1779,7 @@ void save_bjdata_prefixed(const std::string& path, const Value& v, const WriteOp
                           const std::function<std::string(std::uint64_t)>& prefix) {
     std::string cur;
     std::vector<Chunk> chunks;
-    Writer w(o, cur, &chunks);
+    BjWriter w(o, cur, &chunks);
     w.pad(w.payload_header(v));
     const std::size_t a = w.pos();
     w.any(v);

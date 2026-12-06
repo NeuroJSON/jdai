@@ -30,6 +30,7 @@ option(JDAI_BUILD_FORTRAN "Build the Fortran binding (bindings/fortran; needs a 
 option(JDAI_WITH_LZMA "Include lzma, lzip and xz (the bundled LZMA SDK)" ON)
 option(JDAI_WITH_LZ4 "Include lz4 and lz4hc (the bundled LZ4)" ON)
 option(JDAI_WITH_LABELAC "Include the experimental labelac codec" ON)
+option(JDAI_WITH_ZSTD "Include the zstd codec (jdai's own coder)" ON)
 
 find_package(Threads REQUIRED)
 
@@ -52,6 +53,9 @@ else()
 endif()
 if(NOT JDAI_WITH_LABELAC)
     list(APPEND JDAI_CODEC_DEFS JDAI_NO_LABELAC)
+endif()
+if(NOT JDAI_WITH_ZSTD)
+    list(APPEND JDAI_CODEC_DEFS JDAI_NO_ZSTD)
 endif()
 set(JDAI_RYU_SRC third_party/ryu/ryu/d2s.c third_party/ryu/ryu/f2s.c)
 add_library(jdai_thirdparty OBJECT ${JDAI_LZ4_SRC} ${JDAI_LZMA_SRC} ${JDAI_RYU_SRC})
