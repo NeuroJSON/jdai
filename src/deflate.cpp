@@ -30,6 +30,16 @@
 #endif
 #include <thread>
 
+// AVX2 Adler-32 with per-function target attributes: GCC 4.9+ and clang on x86-64 (GCC 4.8's
+// intrinsics need -mavx2 for the whole file). Included here, at file scope: the intrinsic types
+// declared inside a namespace are hidden from a later <intrin.h> (MinGW) by the include guard
+#if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
+#define JDAI_AVX2_ADLER 1
+#include <immintrin.h>
+#else
+#define JDAI_AVX2_ADLER 0
+#endif
+
 namespace jdai {
 namespace codec {
 
@@ -1381,16 +1391,7 @@ std::uint32_t crc32(const std::uint8_t* p, std::size_t n, std::uint32_t crc) {
     return ~crc;
 }
 
-// AVX2 Adler-32 with per-function target attributes: GCC 4.9+ and clang on x86-64 (GCC 4.8's
-// intrinsics need -mavx2 for the whole file)
-#if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
-#define JDAI_AVX2_ADLER 1
-#else
-#define JDAI_AVX2_ADLER 0
-#endif
-
 #if JDAI_AVX2_ADLER
-#include <immintrin.h>
 
 __attribute__((target("avx2"))) static std::uint64_t hsum32_avx2(__m256i v) {
     __m128i x = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));

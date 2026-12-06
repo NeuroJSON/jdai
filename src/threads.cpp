@@ -15,6 +15,10 @@
 #include "jdai/codec.hpp"
 #include "threads.hpp"
 
+#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
+#include <emscripten/threading.h>
+#endif
+
 namespace jdai {
 
 namespace {
@@ -94,8 +98,6 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job) {
 }
 
 #if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
-
-#include <emscripten/threading.h>
 
 namespace {
 
