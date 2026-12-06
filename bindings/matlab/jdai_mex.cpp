@@ -558,11 +558,11 @@ private:
     // ---- loadjson's rules ----
 
     static bool special(const std::string& s) {
-        return s == "_NaN_" || s == "_Inf_" || s == "-_Inf_";
+        return s == "_NaN_" || s == "_Inf_" || s == "-_Inf_" || s == "+_Inf_";
     }
 
     static double special_value(const std::string& s) {
-        return s == "_NaN_" ? mxGetNaN() : s == "_Inf_" ? mxGetInf() : -mxGetInf();
+        return s == "_NaN_" ? mxGetNaN() : s == "-_Inf_" ? -mxGetInf() : mxGetInf();
     }
 
     /** @brief Text as loadjson/loadbj leave it: code points in MATLAB (UTF-8 decoded), bytes in Octave */
@@ -1737,23 +1737,19 @@ private:
     }
 
     mxArray* extension(const Extension& e, bool& numeric_origin) {
-        if ((e.type == 8 && e.bytes.size() == 8) || (e.type == 9 && e.bytes.size() == 16)) {
-            double re, im;
+        // complex64 (type 8) loads as a single complex, complex128 (type 9) as a double complex
+        if (e.type == 8 && e.bytes.size() == 8) {
+            mxArray* r = mxCreateNumericMatrix(1, 1, mxSINGLE_CLASS, mxCOMPLEX);
+            std::memcpy(mxGetData(r), &e.bytes[0], 4);
+            std::memcpy(mxGetImagData(r), &e.bytes[4], 4);
+            numeric_origin = true;
+            return r;
+        }
 
-            if (e.type == 8) {
-                float a, b;
-                std::memcpy(&a, &e.bytes[0], 4);
-                std::memcpy(&b, &e.bytes[4], 4);
-                re = a;
-                im = b;
-            } else {
-                std::memcpy(&re, &e.bytes[0], 8);
-                std::memcpy(&im, &e.bytes[8], 8);
-            }
-
+        if (e.type == 9 && e.bytes.size() == 16) {
             mxArray* r = mxCreateDoubleMatrix(1, 1, mxCOMPLEX);
-            *mxGetPr(r) = re;
-            *mxGetPi(r) = im;
+            std::memcpy(mxGetPr(r), &e.bytes[0], 8);
+            std::memcpy(mxGetPi(r), &e.bytes[8], 8);
             numeric_origin = true;
             return r;
         }
@@ -2012,7 +2008,12 @@ private:
 
         if (simplifycell_ && allnum) {
             // the items are lists ('[', typed or not) or numbers, as loadbj.m tells them apart
-            mxArray* joined = join(mx, items[0].is_array() || items[0].is_ndarray());
+            const bool itemarrays = items[0].is_array() || items[0].is_ndarray();
+            mxArray* joined = complex_row(mx, itemarrays);
+
+            if (!joined) {
+                joined = join(mx, itemarrays);
+            }
 
             if (joined) {
                 for (std::size_t k = 0; k < mx.size(); ++k) {
@@ -2031,6 +2032,45 @@ private:
         }
 
         return c;
+    }
+
+    /**
+     * A list of number scalars with at least one complex (BJData complex extensions), as loadbj.m
+     * joins them: a 1 x n complex row (n x 1 for one-number lists), single when all are single,
+     * else double (mixed classes)
+     */
+    static mxArray* complex_row(const std::vector<mxArray*>& mx, bool column) {
+        bool cpx = false, sgl = true;
+
+        for (std::size_t k = 0; k < mx.size(); ++k) {
+            if (!mxIsNumeric(mx[k]) || mxIsSparse(mx[k]) || mxGetNumberOfElements(mx[k]) != 1 || mxGetNumberOfDimensions(mx[k]) != 2) {
+                return nullptr;
+            }
+
+            cpx = cpx || mxIsComplex(mx[k]);
+            sgl = sgl && mxGetClassID(mx[k]) == mxSINGLE_CLASS;
+        }
+
+        if (!cpx) {
+            return nullptr;
+        }
+
+        const mwSize n = static_cast<mwSize>(mx.size());
+        mxArray* r = mxCreateNumericMatrix(column ? n : 1, column ? 1 : n, sgl ? mxSINGLE_CLASS : mxDOUBLE_CLASS, mxCOMPLEX);
+
+        for (mwSize k = 0; k < n; ++k) {
+            if (sgl) {
+                static_cast<float*>(mxGetData(r))[k] = *static_cast<float*>(mxGetData(mx[k]));
+                static_cast<float*>(mxGetImagData(r))[k] = mxIsComplex(mx[k]) ? *static_cast<float*>(mxGetImagData(mx[k])) : 0.0f;
+            } else {
+                mxArray* d = to_double(mx[k]);
+                mxGetPr(r)[k] = mxGetPr(d)[0];
+                mxGetPi(r)[k] = mxIsComplex(d) ? mxGetPi(d)[0] : 0.0;
+                mxDestroyArray(d);
+            }
+        }
+
+        return r;
     }
 
     /**
