@@ -25,6 +25,7 @@
 - [Using jdai in Python](#using-jdai-in-python)
 - [Using jdai in MATLAB and GNU Octave](#using-jdai-in-matlab-and-gnu-octave)
 - [Using jdai in C++ and C](#using-jdai-in-c-and-c)
+- [Using jdai in Fortran](#using-jdai-in-fortran)
 - [The jdaiconv command line tool](#the-jdaiconv-command-line-tool)
 - [Compile jdai](#compile-jdai)
 - [Performance](#performance)
@@ -406,6 +407,31 @@ The headers in `include/jdai` document the rest: `value.hpp` and `convert.hpp` (
 its conversions), `json.hpp` and `bjdata.hpp` (the parsers and writers), `jdata.hpp` (the
 annotations), `codec.hpp` (the codecs), `mmap.hpp` (JSON-Mmap tables), `builder.hpp` (parsing
 into your own objects) and `dlpack.hpp` (DLPack tensors).
+
+## Using jdai in Fortran
+
+`bindings/fortran/jdai.f90` is a Fortran 2008 module over the C interface (build it with
+`-DJDAI_BUILD_FORTRAN=ON`). Documents are read with their arrays in column-major order, so a JSON
+list `[[1,2,3],[4,5,6]]` and an annotated, compressed array of size `[2,3]` both arrive as a
+Fortran `a(2,3)`:
+
+```fortran
+use jdai
+type(jd_value) :: cfg, out
+real(8), allocatable :: node(:,:)
+character(len=:), allocatable :: id
+
+cfg = jd_load('input.json')
+call jd_get(cfg, '$.Session.ID', id)
+call jd_get_array(cfg, '$.Mesh.MeshNode', node)
+out = jd_object()
+call jd_set(out, 'MeshNode', node)
+call jd_save('out.jdb', out, compression='zlib')
+call jd_free(out)
+call jd_free(cfg)
+```
+
+See [bindings/fortran/README.md](bindings/fortran/README.md) for the whole interface.
 
 ## The jdaiconv command line tool
 
