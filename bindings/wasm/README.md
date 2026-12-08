@@ -4,7 +4,8 @@ jdai compiled with Emscripten. It loads, saves and converts JSON, BJData, UBJSON
 YAML with JData annotations, in browsers and Node.js. Its output is byte for byte what native jdai
 writes. This build adds three things jda (pure JavaScript) lacks:
 
-- **Every jdai codec:** zlib, gzip, lz4, lz4hc, zstd, lzma, lzip and xz.
+- **Every jdai codec:** zlib, gzip, lz4, lz4hc, zstd, lzma, lzip and xz, and the experimental
+  labelac and slabelac for label arrays.
 - **Partial reads:** open a File, a Blob or a URL with a JSON-Mmap table (.pmat, .jmat, .bmmap,
   .jmmap), and read one value through `File.slice` or an HTTP Range request. A GB-sized file is
   never read whole.

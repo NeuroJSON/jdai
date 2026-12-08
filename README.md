@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.1.1
+- **Version:** 0.2.0
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -26,6 +26,7 @@
 - [Using jdai in MATLAB and GNU Octave](#using-jdai-in-matlab-and-gnu-octave)
 - [Using jdai in C++ and C](#using-jdai-in-c-and-c)
 - [Using jdai in Fortran](#using-jdai-in-fortran)
+- [Using jdai in JavaScript (WebAssembly)](#using-jdai-in-javascript-webassembly)
 - [The jdaiconv command line tool](#the-jdaiconv-command-line-tool)
 - [Compile jdai](#compile-jdai)
 - [Performance](#performance)
@@ -34,29 +35,61 @@
 
 ## What's New
 
-### Coming in the next release
+### jdai 0.2.0
 
 - **Single header** — `single_include/jdai.hpp` is the whole library (C++ and C API) in one file,
   and `single_include/jdai_zlibmt.hpp` the block-parallel zlib/gzip codecs alone, for projects
   without CMake: define `JDAI_IMPLEMENTATION` in one C++ file, include the header everywhere.
   `tools/amalgamate.py` makes them (zlib and gzip by default; zstd, lz4 and labelac on request).
-  See [A single header](#a-single-header).
+  Defining `JDAI_API` empty beforehand keeps an embedded copy's C functions out of a shared
+  library's exports. See [A single header](#a-single-header).
 - **YAML (experimental)** — `.yaml`/`.yml` files (or `format="yaml"`) are read and written as
   jsonlab's `loadyaml`/`saveyaml` read and write them, with the same JData annotations as JSON:
   block and flow collections, quoted, plain and block (`|`, `>`) scalars, comments, anchors,
   aliases and merge keys, and several documents. Not read: complex keys (`? `). In Python,
-  `jdai.dumps(x, format="yaml")` gives a `str`.
-- **Faster loads** — large arrays in huge pages when the kernel has them to spare, their page
-  faults taken on several threads, and zstd and lz4 decoded straight into the arrays: loading
-  256 MiB of compressed doubles is 2-3 times faster (zstd+shuffle 351 -> 97 ms on a 64-core
-  machine).
-
+  `jdai.dumps(x, format="yaml")` gives a `str`; in MATLAB and Octave, `jdai.loadyaml` and
+  `jdai.saveyaml` back jsonlab's functions.
+- **WebAssembly** — `bindings/wasm` builds jdai with Emscripten for browsers and Node.js, with the
+  same output as native jdai byte for byte. It reads one member of a JSON-Mmap file, or the tiles
+  of a chunked array that a region meets, through `File.slice` or HTTP Range requests, and
+  `jdai.pool()` decodes tiles in Web Workers. Builds without some codecs, formats or the writers
+  are down to 219 kB. See [bindings/wasm/README.md](bindings/wasm/README.md).
+- **Fortran** — `bindings/fortran/jdai.f90`, a Fortran 2008 module over the C interface
+  (`-DJDAI_BUILD_FORTRAN=ON`), reads documents with their arrays in column-major order and writes
+  real, integer and complex arrays. See [Using jdai in Fortran](#using-jdai-in-fortran).
 - **Aligned payloads and DLPack** — `align=64` (`WriteOptions::align`, `jdaiconv --align 64`)
   pads a BJData file with no-op bytes so that every uncompressed array starts at a multiple of 64
   bytes, in a JSON-Mmap file too; `load(..., view=True)` then gives aligned zero-copy views.
   `jdai/dlpack.hpp` (and `jdai_to_dlpack`/`jdai_from_dlpack` in C) exchanges N-D arrays with
   PyTorch, JAX, CuPy and numpy as DLPack tensors, sharing their memory; in Python, `jdai.save`
   stores any object with `__dlpack__` through a numpy view of it.
+- **Faster loads** — large arrays in huge pages when the kernel has them to spare, their page
+  faults taken on several threads, and zstd and lz4 decoded straight into the arrays: loading
+  256 MiB of compressed doubles is 2-3 times faster (zstd+shuffle 351 -> 97 ms on a 64-core
+  machine).
+- **Codecs for label arrays (experimental)** — for segmentations, atlases and masks, `labelac`
+  codes each element from its 3-D neighbours (adaptive contexts and rANS; lossless): the NextBrain
+  atlas in 3-D tiles takes 3.4 MB, against 11.4 MB with zlib and shuffling. `slabelac` first codes
+  the 4×4×4 blocks of one label as a coarse array, is about as small, and decodes about 1.7 times
+  as fast. `compression="slabelac"` in Python, `jdaiconv -z slabelac`, and readable by jsonlab
+  and by the WebAssembly build.
+- **JData parity with jsonlab** — `_ArrayZipType_` can be a list of codecs, applied in turn (in
+  Python, `compression=["base64", "zlib"]`); the `identity` codec; `_ByteStream_` and `[$B` byte
+  streams; integers beyond 64 bits kept exactly; and MessagePack's typed N-D arrays (extension
+  `0xc1`, jsonlab's `PackedArray`).
+- **MATLAB and Octave** — the `jdai` class (`jdai.m`) with a static method per operation:
+  `jdai.loadbj`, `jdai.savejson`, `jdai.loadmsgpack`, `jdai.savemsgpack`, ..., and
+  `jdai.zip`/`jdai.unzip` for raw bytes, which jsonlab's `zlibencode`, `zlibdecode`,
+  `gzipencode` and `gzipdecode` use before ZMat and Java.
+- **Smaller builds** — the CMake options `JDAI_WITH_ZSTD`, `JDAI_WITH_LZ4`, `JDAI_WITH_LZMA` and
+  `JDAI_WITH_LABELAC` leave codecs out; `jdaiconv` gains `--chunk-index`, `--chunk-constants`,
+  `--mmap`/`--no-mmap` and `--align`.
+- **Fixes** — in Python, `shuffle=True` shuffled by 1 byte (no effect); it now shuffles by the
+  element size, as `-1` does. An explicit `nonfinite="null"` was ignored when arrays were
+  JData-encoded; `JsonWriteOptions::NonFiniteAuto`, the new default, keeps the earlier behaviour
+  (JData strings when encoding, else `null`). On Windows, files that cannot be mapped are read
+  into an aligned buffer. Several MEX fixes (`+_Inf_`, complex64, joined complex lists,
+  structure-of-arrays fields).
 
 ### jdai 0.1.1
 
@@ -75,10 +108,7 @@
   more.
 - **Codecs built in** — zlib, gzip, zstd, lz4, lz4hc, lzma, lzip and xz, plus base64; zlib is
   block-parallel (zlibmt: still a standard zlib stream, inflated on several threads), and
-  payloads can be byte-shuffled. For label arrays (segmentations, atlases, masks), the
-  experimental `labelac` and `slabelac` codecs code each element from its 3-D neighbours (the
-  NextBrain atlas in 3-D tiles: 3.4 MB, against 11.4 MB with zlib); `slabelac` skips 4×4×4 blocks
-  of one label and decodes about 1.5 times as fast.
+  payloads can be byte-shuffled.
 - **N-D chunks** — arrays can be compressed in N-D tiles (`chunks="auto"` picks tiles of about
   256 KiB to 1 MiB), so that a slice, a line or a block is read, or written back, by
   decompressing only the tiles it meets.
@@ -125,12 +155,13 @@ The work is done in C++ with up to 8 threads: compression and decompression of l
 of the chunks of an array, and of the arrays of a document. Among the codecs, `lz4` is the
 fastest; `zstd` gives smaller files at a similar speed when decoding; `zlib`/`gzip` are the most
 widely readable (jsonlab reads them with no extra toolbox, Python with its standard library);
-`lzma`/`xz` compress most, slowly.
+`lzma`/`xz` compress most, slowly. For label arrays (segmentations, atlases, masks), the
+experimental `labelac` and `slabelac` codecs give files about a third the size of zlib's.
 
 ## Installation
 
 The Python module is on [PyPI](https://pypi.org/project/jdai/), with prebuilt wheels for Linux
-(x86_64 and aarch64), macOS (Intel and Apple Silicon) and Windows, for Python 3.9 to 3.13:
+(x86_64 and aarch64), macOS (Intel and Apple Silicon) and Windows, for Python 3.9 to 3.14:
 
 ```shell
 pip install jdai
@@ -254,8 +285,8 @@ other Python values).
 
 jdai gives [jsonlab](https://github.com/NeuroJSON/jsonlab) a compiled backend: the `jdai` class
 (`jdai.m`) and the MEX file behind it, `jdai_mex.mexa64` (MATLAB) or `jdai_mex.mex` (Octave). Once
-they are on the path, jsonlab's `loadjson`, `loadbj`, `loadyaml`, `savejson`, `savebj` and
-`saveyaml` use them by themselves (their `Backend` option: `'auto'`, the
+they are on the path, jsonlab's `loadjson`, `loadbj`, `loadyaml`, `loadmsgpack`, `savejson`,
+`savebj`, `saveyaml` and `savemsgpack` use them by themselves (their `Backend` option: `'auto'`, the
 default; `'mex'` requires it; `'m'` never uses it), with the same results as jsonlab's `.m`
 code: for JSON and BJData, 3 to 86 times faster in MATLAB and 2.5 to 300 times in Octave (against
 jsonlab as of 2026-11-30, with its vectorized `.m` readers and writers). Options or values jdai
@@ -283,6 +314,7 @@ Its methods can also be called directly (options as a struct or name/value pairs
 [data, needdecode] = jdai.loadbj('scan.bjd');
 bytes = jdai.savebj('', data, 'Compression', 'zstd');
 text = jdai.saveyaml('', data);
+z = jdai.zip(uint8(bytes), 'zstd');   % raw bytes, compressed; jdai.unzip(z, 'zstd') gives them back
 jdai.threads(4);
 jdai.version()
 ```
@@ -481,6 +513,30 @@ call jd_free(cfg)
 
 See [bindings/fortran/README.md](bindings/fortran/README.md) for the whole interface.
 
+## Using jdai in JavaScript (WebAssembly)
+
+`bindings/wasm` builds jdai with Emscripten (`sh bindings/wasm/build.sh docker`) for browsers and
+Node.js 18 or later: `jdai.js`/`jdai.wasm` on one thread, `jdai-mt.js` with threads on
+cross-origin isolated pages, and `jdai-api.js`, the JavaScript interface over either. It loads,
+saves and converts JSON, BJData, UBJSON and MessagePack with every codec, byte for byte as native
+jdai does (YAML is in the `.wasm` but not yet in `jdai-api.js`), and reads parts of large files
+without downloading them:
+
+```js
+const jd = await jdai.init({ threads: self.crossOriginIsolated });
+const v = jd.load(bytes);                                   // N-D arrays as jd.NDArray
+const b = jd.save(v, { compression: 'zstd', shuffle: true });
+
+const f = await jd.open('https://example.org/atlas.pmat');  // a URL, a File or a Blob
+const meta = await f.get('$.meta');                         // one member, over an HTTP Range request
+const pool = await jdai.pool({ script: 'jdai.js' });        // Web Workers that decode tiles
+const vol = await f.chunked('$.labels', { pool });          // a chunked array, read tile by tile
+const slice = await vol.slice(2, 90);                       // fetches and decodes only its tiles
+```
+
+Smaller builds leave out codecs, formats or the writers (219 kB for a read-only zlib/gzip/zstd
+build optimized for size). See [bindings/wasm/README.md](bindings/wasm/README.md).
+
 ## The jdaiconv command line tool
 
 `jdaiconv` converts between the formats, compressing arrays on the way:
@@ -507,13 +563,14 @@ The CMake options are
 | `JDAI_BUILD_TESTS` | `ON` | the C++ and C tests (`ctest`), and the Python tests when the module is built |
 | `JDAI_BUILD_PYTHON` | `OFF` | the Python module (needs pybind11 and numpy) |
 | `JDAI_BUILD_EXAMPLES` | `ON` | the C++ examples (`examples/cpp`), run by `ctest` with the Python ones (`examples/python`) when the module is built |
+| `JDAI_BUILD_FORTRAN` | `OFF` | the Fortran module `jdai` (`libjdai_fortran.a`, `jdai.mod`), its test and example (needs a Fortran 2008 compiler) |
 | `JDAI_BUILD_BENCH` | `OFF` | `bench_jdai`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDAI_NLOHMANN_INCLUDE=dir`) |
 | `JDAI_WITH_LZMA` | `ON` | lzma, lzip and xz (the bundled LZMA SDK); `OFF` leaves them out |
 | `JDAI_WITH_LZ4` | `ON` | lz4 and lz4hc (the bundled LZ4); `OFF` leaves them out |
 | `JDAI_WITH_LABELAC` | `ON` | the experimental labelac and slabelac codecs; `OFF` leaves them out |
 | `JDAI_WITH_ZSTD` | `ON` | zstd (jdai's own coder); `OFF` leaves it out |
 
-A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma codec is not in this build of jdai". With all three off, `libjdai.a` goes from 2.9 to 2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
+A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma codec is not in this build of jdai". With LZMA, LZ4 and labelac off, `libjdai.a` goes from 2.9 to 2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
 
 for example
 
@@ -549,6 +606,7 @@ jsonlab's options for the MEX file have most of them (the C interface has no chu
 | The fastest reads of large arrays from a local disk or RAM | no compression, `.pmat`, `load(..., view=True)` | arrays are views of the mapped file: no copy, pages read when used (little-endian numeric arrays; complex and logical ones are copied) |
 | Slices, lines or blocks of big arrays, updated in place | `chunks={"shape": "auto", "index": True, "slack": 16}`, then `load_region` / `update_region` | the index finds a tile without reading the others; spare bytes after each tile let a changed tile be written back in place |
 | Tables: a list of records, or columns | a list of dicts with the same keys (stored as structure-of-arrays columns), `compression="zstd"` or `"lz4"`, `shuffle=True` | string columns with repeated values are stored as enumerations by default: a 1-million-row table takes 5.7 MB, against Parquet's 10.0 MB |
+| Label volumes (segmentations, atlases, masks) | `compression="slabelac"`, `chunks="auto"` | lossless, about a third of zlib's size (the NextBrain atlas: 3.4 MB against 11.4 MB); the tiles are decoded on all threads. Readers need the codec: jdai, or jsonlab 3.0.0 or later |
 | Many small arrays (a few hundred elements each) | no compression (the default `compress_min=300` leaves arrays of up to 300 elements alone) | 10000 arrays of 100 doubles take 8.7 MB uncompressed and 9.9 MB with zstd, which is 3 to 5 times slower |
 | Documents of many small values | `.pmat` (BJData with a JSON-Mmap table); `load(..., keys=...)` to read members | one member read in a millisecond from a 25 MB document; `update` rewrites it in place |
 | Text that people read or edit | `.jmat`/`.json` with the same options | base64 payloads are a third larger than binary ones, and text is slower to parse |

@@ -1,6 +1,6 @@
 # jdai examples
 
-The same tasks from C++, Python and C: documents, numeric arrays, and records.
+The same tasks from C++, Python, C and Fortran: documents, numeric arrays, and records.
 
 ## C++: `neurojson::jdata`
 
@@ -30,6 +30,12 @@ The same ground in Python (numpy arrays in and out). `ctest` runs them when the 
 | example | shows |
 |---|---|
 | [`c/hello_jdata.c`](c/hello_jdata.c) | the C interface as one struct: a document built with `JData.object()`, `JData.set`, `JData.matrix` and `JData.ndarray`; values read by member name, JSON-Mmap path or JSON Pointer; JSON text; a compressed `.pmat` file and back; errors. Built as C99 and as C11 (where `JDAI_VAL(x)` makes a value of `x`'s type) |
+
+## Fortran: `use jdai`
+
+| example | shows |
+|---|---|
+| [`fortran/hello_jdata.f90`](fortran/hello_jdata.f90) | settings and arrays parsed from JSON text and read by JSON-Mmap path, with defaults; a document of real and complex arrays (column-major) built, saved as indented JSON and as zlib-compressed BJData, and read back. Built with `-DJDAI_BUILD_FORTRAN=ON`; see [bindings/fortran/README.md](../bindings/fortran/README.md) |
 
 To build a C++ example by hand against an installed jdai:
 
