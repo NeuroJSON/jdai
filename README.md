@@ -581,7 +581,7 @@ ctest --test-dir build --output-on-failure
 PYTHONPATH=build/bindings/python python -m pytest tests/python
 ```
 
-The CI (`.github/workflows/ci.yml`) builds and tests jdai with GCC (4.8, 5 and current), Clang,
+The CI (`.github/workflows/ci.yml`) checks the formatting (`make pretty`), builds and tests jdai with GCC (4.8, 5 and current), Clang,
 AddressSanitizer and UndefinedBehaviorSanitizer on Linux, Apple Clang on macOS and MSVC on
 Windows, and checks the MEX file against jsonlab in MATLAB and Octave. Python wheels are built by
 `.github/workflows/wheels.yml` (cibuildwheel).
@@ -726,6 +726,12 @@ or browse the github site at https://github.com/NeuroJSON/jdai
 You can make changes to the files as needed. Once you are satisfied with your changes, and ready
 to share them with others, please submit your changes as a "pull request" on github. The project
 maintainer, Dr. Qianqian Fang, will review the changes and choose to accept the patch.
+
+Before committing, run `make pretty` from the top of the repository: it formats the C/C++ code
+with astyle 3.1, the Python code with black 23.12.1 (100 columns) and the MATLAB/Octave code with
+MISS_HIT 0.9.44 (`miss_hit.cfg`), and the CI's format job fails when it would change anything.
+After changing the library's sources, run `python3 tools/amalgamate.py` (and `--zlibmt`) to
+regenerate the single headers, which `ctest` checks.
 
 We appreciate any suggestions and feedback from you. Please use the NeuroJSON forum to report
 any questions you may have regarding jdai:

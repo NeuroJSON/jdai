@@ -15,6 +15,27 @@ env:
   JSONLAB_REF: 9312eae9d33b8388224a42639bbecbf01f7751d1
 
 jobs:
+  format:
+    name: format (astyle / black / mh_style)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the formatters
+        # astyle 3.1 (Ubuntu 22.04) is the version `make pretty` is written for
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends astyle
+          python -m pip install black==23.12.1 miss_hit==0.9.44
+      - name: make pretty must be a no-op
+        run: |
+          make pretty
+          if ! git diff --exit-code; then
+            echo "::error::Code is not formatted. Run 'make pretty' and commit the result."
+            exit 1
+          fi
+
   linux:
     name: linux (${{ matrix.cc }})
     runs-on: ubuntu-24.04
