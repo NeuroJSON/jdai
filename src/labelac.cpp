@@ -633,10 +633,21 @@ Bytes values_of(const std::uint32_t* sym, const Header& h) {
     }
 
     switch (es) {
-        case 1: write_values<std::uint8_t>(sym, count, h.values, out.data()); break;
-        case 2: write_values<std::uint16_t>(sym, count, h.values, out.data()); break;
-        case 4: write_values<std::uint32_t>(sym, count, h.values, out.data()); break;
-        default: write_values<std::uint64_t>(sym, count, h.values, out.data()); break;
+        case 1:
+            write_values<std::uint8_t>(sym, count, h.values, out.data());
+            break;
+
+        case 2:
+            write_values<std::uint16_t>(sym, count, h.values, out.data());
+            break;
+
+        case 4:
+            write_values<std::uint32_t>(sym, count, h.values, out.data());
+            break;
+
+        default:
+            write_values<std::uint64_t>(sym, count, h.values, out.data());
+            break;
     }
 
     return out;

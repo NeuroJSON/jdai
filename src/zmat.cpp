@@ -117,24 +117,32 @@ int pick(int level, int def, int maxlevel) {
 /** @brief Whether a known method's code is in this build (JDAI_NO_LZMA, JDAI_NO_LZ4, JDAI_NO_LABELAC, JDAI_NO_ZSTD) */
 bool built_in(const char* m) {
 #ifdef JDAI_NO_LZMA
+
     if (!std::strcmp(m, "lzma") || !std::strcmp(m, "lzip") || !std::strcmp(m, "xz")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_LZ4
+
     if (!std::strcmp(m, "lz4") || !std::strcmp(m, "lz4hc")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_LABELAC
+
     if (!std::strcmp(m, "labelac") || !std::strcmp(m, "slabelac")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_ZSTD
+
     if (!std::strcmp(m, "zstd")) {
         return false;
     }
+
 #endif
     (void)m;
     return true;

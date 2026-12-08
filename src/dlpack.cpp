@@ -132,7 +132,7 @@ NDArray exportable(const Value& v) {
 
 template <typename Managed>
 Exported<Managed>* make_export(const Value& v) {
-    std::unique_ptr<Exported<Managed> > e(new Exported<Managed>());
+    std::unique_ptr<Exported<Managed>> e(new Exported<Managed>());
     e->a = exportable(v);
     const NDArray& a = e->a;
     const std::size_t nd = a.dims.size();

@@ -205,7 +205,9 @@ TEST(round_trips) {
 TEST(final_block_at_buffer_boundary) {
     std::mt19937 rng(7);
 
-    for (std::size_t n : {16000u, 32000u, 48000u, 15999u, 16001u}) {
+    for (std::size_t n : {
+                16000u, 32000u, 48000u, 15999u, 16001u
+            }) {
         Bytes data(n);
 
         for (std::size_t i = 0; i < n; ++i) {

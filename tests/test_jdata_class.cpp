@@ -24,7 +24,7 @@ struct Point {
 JDAI_DEFINE_TYPE(Point, x, y, label)
 
 class Box {
-public:
+  public:
     Box() {}
     Box(int w, int h) : w_(w), h_(h) {}
     int area() const {
@@ -32,7 +32,7 @@ public:
     }
     JDAI_DEFINE_TYPE_INTRUSIVE(Box, w_, h_)
 
-private:
+  private:
     int w_ = 0, h_ = 0;
 };
 
@@ -47,7 +47,8 @@ TEST(construct_like_nlohmann) {
         {"nothing", nullptr},
         {"answer", {{"everything", 42}}},
         {"list", {1, 0, 2}},
-        {"object", {{"currency", "USD"}, {"value", 42.99}}}};
+        {"object", {{"currency", "USD"}, {"value", 42.99}}}
+    };
     CHECK(j.is_object() && j.size() == 7);
     CHECK(j["pi"] == 3.141);
     CHECK(j["happy"] == true);
@@ -57,7 +58,7 @@ TEST(construct_like_nlohmann) {
     CHECK(j["list"].is_array() && j["list"].size() == 3 && j["list"][2] == 2);
     CHECK(j["object"]["currency"] == "USD");
     CHECK(j.dump() == R"({"pi":3.141,"happy":true,"name":"Niels","nothing":null,"answer":{"everything":42},)"
-                      R"("list":[1,0,2],"object":{"currency":"USD","value":42.99}})");
+          R"("list":[1,0,2],"object":{"currency":"USD","value":42.99}})");
 
     // the same built member by member
     jdata k;
@@ -146,24 +147,30 @@ TEST(access_and_errors) {
     CHECK_THROWS(j.at("a").at(5));
     CHECK_THROWS(j.at(0));                  // an object has no items
     bool typed = false;
+
     try {
         j.at("a").get<std::string>();
     } catch (const neurojson::type_error&) {
         typed = true;
     }
+
     CHECK(typed);
     bool ranged = false;
+
     try {
         j.at("missing");
     } catch (const neurojson::out_of_range&) {
         ranged = true;
     }
+
     CHECK(ranged);
+
     try {
         j.at("missing");
     } catch (const neurojson::Error&) {           // both are neurojson::Error
         ranged = false;
     }
+
     CHECK(!ranged);
 
     jdata m = j;
@@ -184,27 +191,35 @@ TEST(access_and_errors) {
 TEST(iteration) {
     jdata o = {{"a", 1}, {"b", 2}, {"c", 3}};
     int sum = 0;
+
     for (auto& v : o) {
         sum += v.get<int>();
     }
+
     CHECK(sum == 6);
     std::string keys;
+
     for (auto& el : o.items()) {
         keys += el.key();
         el.value() = el.value().get<int>() * 10;
     }
+
     CHECK(keys == "abc" && o["c"] == 30);
     std::string idx;
     const jdata l = {"x", "y"};
+
     for (auto& el : l.items()) {
         idx += el.key() + el.value().get<std::string>();
     }
+
     CHECK(idx == "0x1y");
+
     for (jdata::iterator it = o.begin(); it != o.end(); ++it) {
         if (it.key() == "a") {
             CHECK(*it == 10);
         }
     }
+
     jdata none;
     CHECK(none.begin() == none.end());
     CHECK_THROWS(jdata(1).begin());
@@ -215,58 +230,58 @@ TEST(containers) {
     std::vector<double> sp(1000, 0.5);
     jdata j = sp;
     CHECK(j.is_ndarray() && j.nd().dtype == neurojson::DType::Double && j.size() == 1000);
-    CHECK(j.get<std::vector<double> >() == sp);
-    CHECK(j.get<std::vector<float> >()[999] == 0.5f);
-    CHECK(jdata::list(std::vector<int>{1, 2}).is_array());
+    CHECK(j.get<std::vector<double>>() == sp);
+    CHECK(j.get<std::vector<float>>()[999] == 0.5f);
+    CHECK(jdata::list(std::vector<int> {1, 2}).is_array());
 
     std::array<int, 3> arr = {{4, 5, 6}};
     jdata ja = arr;
-    CHECK((ja.get<std::array<int, 3> >() == arr));
-    CHECK_THROWS((ja.get<std::array<int, 2> >()));
-    CHECK((jdata({1, 2, 3}).get<std::array<int, 3> >()[1] == 2));   // from a list too
+    CHECK((ja.get<std::array<int, 3>>() == arr));
+    CHECK_THROWS((ja.get<std::array<int, 2>>()));
+    CHECK((jdata({1, 2, 3}).get<std::array<int, 3>>()[1] == 2));   // from a list too
 
     std::vector<std::string> names = {"ann", "bob"};
     jdata jn = names;
-    CHECK(jn.is_array() && jn[1] == "bob" && jn.get<std::vector<std::string> >() == names);
+    CHECK(jn.is_array() && jn[1] == "bob" && jn.get<std::vector<std::string>>() == names);
 
     std::map<std::string, int> m = {{"one", 1}, {"two", 2}};
     jdata jm = m;
     CHECK(jm.is_object() && jm["two"] == 2);
-    CHECK((jm.get<std::map<std::string, int> >() == m));
-    std::unordered_map<std::string, std::vector<int> > um = {{"v", {1, 2}}};
-    CHECK((jdata(um).get<std::unordered_map<std::string, std::vector<int> > >() == um));
+    CHECK((jm.get<std::map<std::string, int>>() == m));
+    std::unordered_map<std::string, std::vector<int>> um = {{"v", {1, 2}}};
+    CHECK((jdata(um).get<std::unordered_map<std::string, std::vector<int>>>() == um));
     std::map<int, std::string> im = {{1, "a"}, {2, "b"}};
     jdata ji = im;
     CHECK(ji.is_array() && ji[0][0] == 1);  // non-string keys: [key, value] pairs
-    CHECK((ji.get<std::map<int, std::string> >() == im));
+    CHECK((ji.get<std::map<int, std::string>>() == im));
 
     std::set<int> st = {3, 1, 2};
-    CHECK(jdata(st).get<std::set<int> >() == st);
+    CHECK(jdata(st).get<std::set<int>>() == st);
     std::list<std::string> ls = {"p", "q"};
-    CHECK(jdata(ls).get<std::list<std::string> >() == ls);
+    CHECK(jdata(ls).get<std::list<std::string>>() == ls);
     std::deque<bool> dq = {true, false};
     jdata jd = dq;
-    CHECK(jd.is_ndarray() && jd.nd().dtype == neurojson::DType::Bool && jd.get<std::deque<bool> >() == dq);
+    CHECK(jd.is_ndarray() && jd.nd().dtype == neurojson::DType::Bool && jd.get<std::deque<bool>>() == dq);
 
     std::pair<std::string, int> pr("x", 1);
-    CHECK((jdata(pr).get<std::pair<std::string, int> >() == pr));
+    CHECK((jdata(pr).get<std::pair<std::string, int>>() == pr));
     std::tuple<int, std::string, double> tu(1, "a", 2.5);
     jdata jt = tu;
     CHECK(jt.dump() == R"([1,"a",2.5])");
-    CHECK((jt.get<std::tuple<int, std::string, double> >() == tu));
+    CHECK((jt.get<std::tuple<int, std::string, double>>() == tu));
 
-    std::vector<std::complex<double> > cx = {{1, 2}, {3, -4}};
+    std::vector<std::complex<double>> cx = {{1, 2}, {3, -4}};
     jdata jc = cx;
     CHECK(jc.is_ndarray() && jc.nd().complex);
-    CHECK(jc.get<std::vector<std::complex<double> > >() == cx);
+    CHECK(jc.get<std::vector<std::complex<double>>>() == cx);
 
     // nested vectors: a list of typed rows, and the rows of a matrix back
-    std::vector<std::vector<int> > vv = {{1, 2}, {3, 4}};
-    CHECK((jdata(vv).get<std::vector<std::vector<int> > >() == vv));
-    jdata mat = neurojson::ndarray<int>({2, 3}, std::vector<int>{1, 2, 3, 4, 5, 6});
-    std::vector<std::vector<int> > rows = mat.get<std::vector<std::vector<int> > >();
+    std::vector<std::vector<int>> vv = {{1, 2}, {3, 4}};
+    CHECK((jdata(vv).get<std::vector<std::vector<int>>>() == vv));
+    jdata mat = neurojson::ndarray<int>({2, 3}, std::vector<int> {1, 2, 3, 4, 5, 6});
+    std::vector<std::vector<int>> rows = mat.get<std::vector<std::vector<int>>>();
     CHECK(rows.size() == 2 && rows[1][2] == 6);
-    CHECK_THROWS(mat.get<std::vector<int> >());   // a matrix is not a vector of numbers
+    CHECK_THROWS(mat.get<std::vector<int>>());   // a matrix is not a vector of numbers
 }
 
 TEST(user_types_and_records) {
@@ -287,11 +302,11 @@ TEST(user_types_and_records) {
     std::vector<geo::Point> pts(100, p);
     jdata jp = pts;
     CHECK(jp.is_array() && jp.records() && jp.size() == 100);
-    CHECK(jp.get<std::vector<geo::Point> >()[99].label == "a");
+    CHECK(jp.get<std::vector<geo::Point>>()[99].label == "a");
     // records are written as a structure-of-arrays in BJData, and read back as the same list
     std::vector<std::uint8_t> b = jdata::to_bjdata(jp);
     CHECK(b.size() > 2 && b[0] == '{' && b[1] == '$');   // columnar, jdai's default
-    CHECK(jdata::from_bjdata(b).get<std::vector<geo::Point> >()[50].y == 2);
+    CHECK(jdata::from_bjdata(b).get<std::vector<geo::Point>>()[50].y == 2);
 
     jdata bad = {{"x", 1}};
     CHECK_THROWS(bad.get<geo::Point>());    // a missing member
@@ -315,13 +330,15 @@ TEST(ndarrays) {
     CHECK(img.nd<float>()(0, 0, 0) == 0 && copy.nd<float>()(0, 0, 0) == 1);
 
     // column-major arrays keep their layout; the view indexes logically
-    jdata cm = neurojson::ndarray<int>({2, 3}, std::vector<int>{1, 4, 2, 5, 3, 6}, neurojson::Order::ColMajor);
+    jdata cm = neurojson::ndarray<int>({2, 3}, std::vector<int> {1, 4, 2, 5, 3, 6}, neurojson::Order::ColMajor);
     auto c = static_cast<const jdata&>(cm).nd<int>();
     CHECK(c(0, 1) == 2 && c(1, 2) == 6);
     double total = 0;
+
     for (int x : c) {
         total += x;
     }
+
     CHECK(total == 21);
 
     // memory the caller owns, not copied
@@ -373,9 +390,11 @@ TEST(arrays_from_braces) {
         {matrix<float>({1, 2.5}), neurojson::DType::Single, {2}},
         {matrix({{}, {}}), neurojson::DType::Double, {2, 0}},
     };
+
     for (std::size_t k = 0; k < cases.size(); ++k) {
         const jdata& a = cases[k].a;
         CHECK(a.is_ndarray() && a.nd().dtype == cases[k].t && a.nd().dims == cases[k].dims && !a.nd().complex);
+
         if (!(a.is_ndarray() && a.nd().dtype == cases[k].t && a.nd().dims == cases[k].dims)) {
             std::printf("  case %u: %s %u dims\n", static_cast<unsigned>(k), a.is_ndarray() ? jdai::dtype_name(a.nd().dtype) : a.type_name(),
                         static_cast<unsigned>(a.is_ndarray() ? a.nd().dims.size() : 0));
@@ -389,7 +408,7 @@ TEST(arrays_from_braces) {
     CHECK(matrix({std::int64_t(9007199254740993LL), std::int64_t(1)}).nd<std::int64_t>()(0) == 9007199254740993LL);
     jdata c = matrix({{1, 2, 3}, {4, 5, 6}}, neurojson::Order::ColMajor);
     CHECK(c.nd().order == neurojson::Order::ColMajor && c.nd<int>()(1, 0) == 4 && c.nd<int>()[1] == 4);
-    CHECK(matrix({{1, 2}, {3, 4}}) == neurojson::ndarray<int>({2, 2}, std::vector<int>{1, 2, 3, 4}));
+    CHECK(matrix({{1, 2}, {3, 4}}) == neurojson::ndarray<int>({2, 2}, std::vector<int> {1, 2, 3, 4}));
 
     // errors: ragged braces, numbers that do not fit the asked type
     CHECK_THROWS(matrix({{1, 2}, {3}}));
@@ -466,11 +485,13 @@ TEST(neurojson_names) {
     jdata k = R"({"a": [1, 2]})"_jdata;
     CHECK(k["a"][1] == 2);
     bool caught = false;
+
     try {
         k.at("z");
     } catch (const neurojson::out_of_range&) {
         caught = true;
     }
+
     CHECK(caught);
     neurojson::SaveOptions o;
     o.jdata.compression = "zlib";

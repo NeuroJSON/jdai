@@ -271,7 +271,7 @@ std::string record_prefix(const std::string& path, bool json) {
         return "{\"_DataInfo_\":{\"_DataReplaces_\":\"" + q + "\"},\"_DataRecord_\":";
     }
 
-    const auto key = [](std::string& b, const std::string& k) {
+    const auto key = [](std::string & b, const std::string & k) {
         b.push_back('U');
         b.push_back(static_cast<char>(k.size()));
         b += k;
@@ -336,7 +336,7 @@ namespace internal {
 /** @brief The roots after the document: [start, end) of root k at span[k - 1] (outside the unnamed
  *         namespace, as ChunkedArray::Impl holds them) */
 struct Roots {
-    std::vector<std::pair<std::size_t, std::size_t> > span;
+    std::vector<std::pair<std::size_t, std::size_t>> span;
     bool scanned = false;
 
     void scan(Format f, const std::uint8_t* p, std::size_t n, std::size_t docend, const LoadOptions& o) {
@@ -398,7 +398,7 @@ template <class F>
 void walk_stubs(Value& v0, const std::string& base, F lookup) {
     struct Walk {
         F& lookup;
-        std::vector<std::pair<const std::string*, std::uint64_t> > steps;   // (name or null, index)
+        std::vector<std::pair<const std::string*, std::uint64_t>> steps;   // (name or null, index)
         std::string base;
 
         std::string here() const {
@@ -456,7 +456,7 @@ void walk_stubs(Value& v0, const std::string& base, F lookup) {
 /** @brief The stubs inside v (whose path is path) replaced by their records' values (read from the file) */
 void resolve_stubs(Format f, const std::uint8_t* p, std::size_t n, std::size_t docend, Roots& roots, const LoadOptions& o, Value& v,
                    const std::string& path) {
-    walk_stubs(v, path, [&](std::uint64_t k, const std::string& at, Value& out) {
+    walk_stubs(v, path, [&](std::uint64_t k, const std::string & at, Value & out) {
         roots.scan(f, p, n, docend, o);
         return replacement(f, p, n, roots, k, at, o, out);
     });
@@ -507,7 +507,7 @@ bool jdata_replace(Value& roots) {
     }
 
     // the document is the root after the table; "$k" is root 1 + k
-    walk_stubs(r[1], "$", [&](std::uint64_t k, const std::string& at, Value& out) {
+    walk_stubs(r[1], "$", [&](std::uint64_t k, const std::string & at, Value & out) {
         std::string of;
 
         if (k == 0 || 1 + k >= r.size() || !replacement_record(r[static_cast<std::size_t>(1 + k)], &of) || of != at) {
@@ -982,11 +982,28 @@ std::string text_of_value(const Value* v) {
 /** @brief Bytes of a BJData integer of marker m (0: not an integer marker) */
 std::size_t int_bytes(std::uint8_t m) {
     switch (m) {
-        case 'i': case 'U': case 'C': return 1;
-        case 'I': case 'u': case 'h': return 2;
-        case 'l': case 'm': case 'd': return 4;
-        case 'L': case 'M': case 'D': return 8;
-        default: return 0;
+        case 'i':
+        case 'U':
+        case 'C':
+            return 1;
+
+        case 'I':
+        case 'u':
+        case 'h':
+            return 2;
+
+        case 'l':
+        case 'm':
+        case 'd':
+            return 4;
+
+        case 'L':
+        case 'M':
+        case 'D':
+            return 8;
+
+        default:
+            return 0;
     }
 }
 
@@ -1202,7 +1219,7 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
         return false;
     }
 
-    const auto uints = [](const Value& w, std::vector<std::uint64_t>& out) {
+    const auto uints = [](const Value & w, std::vector<std::uint64_t>& out) {
         const Value dv = jdata_decode(w);
 
         if (dv.is_ndarray()) {
@@ -1272,7 +1289,7 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
         return false;
     }
 
-    const auto truthy_of = [](const Value* x) {
+    const auto truthy_of = [](const Value * x) {
         return x && ((x->is_bool() && x->as_bool()) || (x->is_number() && x->as_double() != 0));
     };
     d->cpx = truthy_of(jdata_field(d->annot, "_ArrayIsComplex_"));
@@ -1549,7 +1566,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
     // the new records, numbered after the roots there are; their stubs must fit the slots
     std::uint64_t next = d.roots.span.size();
     std::string tail;
-    std::vector<std::pair<std::size_t, std::string> > stubs;    // (slot index in jobs, bytes)
+    std::vector<std::pair<std::size_t, std::string>> stubs;    // (slot index in jobs, bytes)
 
     for (std::size_t t = 0; t < jobs.size(); ++t) {
         Job& j = jobs[t];
@@ -1596,7 +1613,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         throw Error("cannot open " + d.path + " for update");
     }
 
-    const auto put = [&](std::size_t at, const std::string& b) {
+    const auto put = [&](std::size_t at, const std::string & b) {
         if (std::fseek(f, static_cast<long>(at), SEEK_SET) != 0 || std::fwrite(b.data(), 1, b.size(), f) != b.size()) {
             std::fclose(f);
             throw Error("cannot write the update");
@@ -2102,7 +2119,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
                 const std::string av = save_bytes(held, sa);
                 const std::uint64_t ab = std::min(a->before, a->start - 1);
 
-                        if (av.size() <= ab + a->length + a->after) {
+                if (av.size() <= ab + a->length + a->after) {
                     e = a;                  // written in place of the value holding it
                     kp = a->path;
                     top = false;
@@ -2127,6 +2144,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
         nvsize = nv.size();
         pieces.push_back(Piece(reinterpret_cast<const std::uint8_t*>(nv.data()), nv.size()));
     }
+
     const char pad = json ? ' ' : 'N';
     const bool stale = fb && fb->is_number() && fb->as_double() != static_cast<double>(n);
     const bool located = e && e->fields >= 2 && e->start > 0;

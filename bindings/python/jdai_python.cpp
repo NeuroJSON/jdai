@@ -130,7 +130,7 @@ class ToPython {
         return *cache[complex][k];
     }
 
-public:
+  public:
     ~ToPython() {
         for (std::unordered_map<std::string, PyObject*>::iterator it = keys_.begin(); it != keys_.end(); ++it) {
             Py_DECREF(it->second);
@@ -145,7 +145,7 @@ public:
         return steal(convert(v, 0));
     }
 
-private:
+  private:
     std::unordered_map<std::string, PyObject*> keys_;   // member names made once (as json's memo)
 
     /** @brief A new reference (nullptr with a Python error set, or throws) */
@@ -280,7 +280,7 @@ private:
     }
 
     static const std::size_t kStrSlots = 4096;
-    std::vector<std::pair<const std::string*, PyObject*> > strs_ = std::vector<std::pair<const std::string*, PyObject*> >(kStrSlots, std::make_pair(nullptr, nullptr));
+    std::vector<std::pair<const std::string*, PyObject*>> strs_ = std::vector<std::pair<const std::string*, PyObject*>>(kStrSlots, std::make_pair(nullptr, nullptr));
 
     /** @brief A member name: borrowed from the cache */
     PyObject* name(const std::string& k) {
@@ -319,7 +319,7 @@ private:
         return decimal_(s);
     }
 
-public:
+  public:
     bool zero_copy_ = false;                ///< views of a mapped file: always shared, never copied
 
     py::object array(const NDArray& a) {
@@ -392,7 +392,7 @@ public:
 // ----------------------------------------------------------------------
 
 class PyBuilder : public Builder {
-public:
+  public:
     ~PyBuilder() {
         for (std::size_t k = 0; k < stack_.size(); ++k) {
             Py_XDECREF(stack_[k].dict);
@@ -505,7 +505,7 @@ public:
 
     void end_array() {
         std::vector<PyObject*> items;
-        std::vector<std::pair<std::size_t, std::size_t> > waiting;
+        std::vector<std::pair<std::size_t, std::size_t>> waiting;
         items.swap(stack_.back().items);
         waiting.swap(stack_.back().waiting);
         stack_.pop_back();
@@ -633,12 +633,12 @@ public:
         }
     }
 
-private:
+  private:
     struct Frame {
         PyObject* dict = nullptr;           ///< an object being built
         PyObject* key = nullptr;            ///< its next member's name (borrowed)
         std::vector<PyObject*> items;       ///< a list's items so far (owned)
-        std::vector<std::pair<std::size_t, std::size_t> > waiting;   ///< its placeholders: (index, id)
+        std::vector<std::pair<std::size_t, std::size_t>> waiting;   ///< its placeholders: (index, id)
     };
 
     /** @brief Where a placeholder stands: a dict and name, a list and index, or roots_[index] */
@@ -662,7 +662,7 @@ private:
     std::vector<Frame> stack_;
     std::vector<PyObject*> roots_;
     std::unordered_map<std::string, PyObject*> names_;
-    std::vector<std::pair<const char*, PyObject*> > strs_ = std::vector<std::pair<const char*, PyObject*> >(kSlots, std::make_pair(nullptr, nullptr));
+    std::vector<std::pair<const char*, PyObject*>> strs_ = std::vector<std::pair<const char*, PyObject*>>(kSlots, std::make_pair(nullptr, nullptr));
     std::vector<std::size_t> lens_ = std::vector<std::size_t>(kSlots, 0);
     ToPython tp_;
 
@@ -699,7 +699,7 @@ private:
 class PyBjdataWriter;
 
 class FromPython {
-public:
+  public:
     friend class PyBjdataWriter;           // its UTF-8 rules, for the same bytes
 
     FromPython() {
@@ -740,7 +740,7 @@ public:
             Value obj = Value::object();
             Members& m = obj.members_mut();
             m.reserve(static_cast<std::size_t>(PyDict_Size(p)));
-            PyObject *k, *val;
+            PyObject* k, *val;
             Py_ssize_t pos = 0;
 
             while (PyDict_Next(p, &pos, &k, &val)) {
@@ -781,6 +781,7 @@ public:
                 py::buffer_info info = py::reinterpret_borrow<py::buffer>(o).request();
                 b.assign(static_cast<const char*>(info.ptr), static_cast<std::size_t>(info.size * info.itemsize));
             }
+
             NDArray a = NDArray::make(DType::Byte, std::vector<std::uint64_t>(1, b.size()));
 
             if (!b.empty()) {
@@ -823,7 +824,7 @@ public:
         throw py::type_error(std::string("jdai cannot store values of type ") + Py_TYPE(p)->tp_name);
     }
 
-private:
+  private:
     py::object generic_, ascontiguous_, decimal_;
 
     static void deeper(int depth) {
@@ -878,10 +879,10 @@ private:
             // beyond uint8)
             if (i >= 0) {
                 return Value::integer(i, i < 256 ? DType::UInt8
-                                         : i < 32768 ? DType::Int16
-                                         : i < 65536 ? DType::UInt16
-                                         : i <= 2147483647LL ? DType::Int32
-                                         : i <= 4294967295LL ? DType::UInt32 : DType::Int64);
+                                      : i < 32768 ? DType::Int16
+                                      : i < 65536 ? DType::UInt16
+                                      : i <= 2147483647LL ? DType::Int32
+                                      : i <= 4294967295LL ? DType::UInt32 : DType::Int64);
             }
 
             return Value::integer(i, i >= -128 ? DType::Int8 : i >= -32768 ? DType::Int16 : i >= -2147483647LL - 1 ? DType::Int32 : DType::Int64);
@@ -1625,8 +1626,8 @@ py::object py_mmap(py::object path, bool scan) {
 
 #define JDAI_SAVE_ARGS                                                                                                    \
     py::object compression, int level, std::uint64_t compress_min, bool annotate, py::object shuffle, py::object chunks,       \
-        py::object indent, int float_digits, const std::string &nonfinite, py::object soa, double soa_threshold, bool compact, \
-        py::object mmap, bool enums, std::size_t align
+    py::object indent, int float_digits, const std::string &nonfinite, py::object soa, double soa_threshold, bool compact, \
+    py::object mmap, bool enums, std::size_t align
 
 #define JDAI_SAVE_PASS compression, level, compress_min, annotate, shuffle, chunks, indent, float_digits, nonfinite, soa, soa_threshold, compact, mmap, enums, align
 
@@ -1638,7 +1639,7 @@ py::object py_mmap(py::object path, bool scan) {
  *  them; hands everything else (numpy arrays, lists that may become enumerations or structures of
  *  arrays, unusual types) over as a Value, so the bytes are the same either way */
 class PyBjdataWriter {
-public:
+  public:
     PyBjdataWriter(BjdataStream& s, FromPython& fp, const SaveOptions& o, bool table)
         : s_(s), out_(&s.out()), fp_(fp), o_(o), table_(table) {
         out_->reserve(std::size_t(1) << 16);
@@ -1650,10 +1651,10 @@ public:
             // encoded together, their arrays side by side on the threads (as save() encodes a tree)
             std::vector<PyObject*> given;
             std::vector<Value> vals;
-            PyObject *k, *v;
+            PyObject* k, *v;
             Py_ssize_t pos = 0;
 
-            std::vector<std::pair<PyObject*, Value> > enums;   // members made enumerations here
+            std::vector<std::pair<PyObject*, Value>> enums;   // members made enumerations here
 
             while (PyDict_Next(p, &pos, &k, &v)) {
                 Value e;
@@ -1749,7 +1750,7 @@ public:
         give(p, 0, "$");
     }
 
-private:
+  private:
     BjdataStream& s_;
     std::string* out_;                      ///< the stream's buffer (the same string throughout)
     FromPython& fp_;
@@ -1840,7 +1841,7 @@ private:
     }
 
     static bool str_keys(PyObject* d) {
-        PyObject *k, *v;
+        PyObject* k, *v;
         Py_ssize_t pos = 0;
 
         while (PyDict_Next(d, &pos, &k, &v)) {
@@ -2047,7 +2048,7 @@ private:
         }
 
         std::vector<PyObject*> names;
-        PyObject *k, *v;
+        PyObject* k, *v;
         Py_ssize_t pos = 0;
 
         while (PyDict_Next(first, &pos, &k, &v)) {
@@ -2144,7 +2145,7 @@ private:
                 key(c, static_cast<std::size_t>(n));
             }
         } else if (depth < 900 && PyDict_CheckExact(p) && str_keys(p)) {
-            PyObject *k, *v;
+            PyObject* k, *v;
             Py_ssize_t pos = 0;
             put('{');
 
@@ -2205,7 +2206,9 @@ bool wants_table(const SaveOptions& o, const std::string& path) {
 
     const std::size_t dot = path.find_last_of('.');
     std::string e = dot == std::string::npos ? std::string() : path.substr(dot + 1);
-    std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
     return e == "pmat" || e == "jmat" || e == "bmmap" || e == "jmmap";
 }
 
@@ -2314,7 +2317,7 @@ py::tuple py_repack(py::object path, py::object out, std::size_t slack) {
 }
 
 py::object py_encode(py::object obj, py::object compression, int level, std::uint64_t compress_min, bool annotate, py::object shuffle,
-                  py::object chunks, bool base64, bool enums) {
+                     py::object chunks, bool base64, bool enums) {
     SaveOptions o = save_options("bjdata", true, compression, level, compress_min, annotate, shuffle, chunks, py::none(), 0,
                                  "jdata", py::none(), 0.5, false);
     o.jdata.base64 = base64;
@@ -2359,21 +2362,21 @@ PYBIND11_MODULE(jdai, m) {
     });
 
     py::class_<PyExtension>(m, "Extension", "A BJData extension value ('E'): an integer type id and its bytes")
-        .def(py::init([](std::uint64_t type, py::bytes data) {
-                 PyExtension e;
-                 e.type = type;
-                 e.data = data;
-                 return e;
-             }),
-             py::arg("type"), py::arg("data"))
-        .def_readwrite("type", &PyExtension::type)
-        .def_readwrite("data", &PyExtension::data)
-        .def("__eq__", [](const PyExtension& a, const PyExtension& b) {
-            return a.type == b.type && std::string(a.data) == std::string(b.data);
-        })
-        .def("__repr__", [](const PyExtension& e) {
-            return "jdai.Extension(type=" + std::to_string(e.type) + ", data=" + py::repr(e.data).cast<std::string>() + ")";
-        });
+    .def(py::init([](std::uint64_t type, py::bytes data) {
+        PyExtension e;
+        e.type = type;
+        e.data = data;
+        return e;
+    }),
+    py::arg("type"), py::arg("data"))
+    .def_readwrite("type", &PyExtension::type)
+    .def_readwrite("data", &PyExtension::data)
+    .def("__eq__", [](const PyExtension & a, const PyExtension & b) {
+        return a.type == b.type && std::string(a.data) == std::string(b.data);
+    })
+    .def("__repr__", [](const PyExtension & e) {
+        return "jdai.Extension(type=" + std::to_string(e.type) + ", data=" + py::repr(e.data).cast<std::string>() + ")";
+    });
 
     const char* load_doc =
         "Read a document. format: 'auto' (from the file name or the bytes), 'json', 'bjdata', 'ubjson', 'msgpack',\n"
@@ -2470,8 +2473,14 @@ PYBIND11_MODULE(jdai, m) {
     m.def("decode", &py_decode, "Turn the JData annotations in a value back into numpy arrays (order: 'keep', 'C' or 'F')",
           py::arg("obj"), py::arg("order") = "keep");
 
-    m.def("_set_direct", [](bool on) { g_direct = on; }, "Testing: save BJData straight from Python objects (True, the default) or through a jdai tree");
-    m.def("threads", []() { return threads(); }, "The number of threads jdai uses (compression, array decoding)");
-    m.def("set_threads", [](int n) { set_threads(n); }, "Set the number of threads jdai uses (0: the default, at most 8)",
-          py::arg("n"));
+    m.def("_set_direct", [](bool on) {
+        g_direct = on;
+    }, "Testing: save BJData straight from Python objects (True, the default) or through a jdai tree");
+    m.def("threads", []() {
+        return threads();
+    }, "The number of threads jdai uses (compression, array decoding)");
+    m.def("set_threads", [](int n) {
+        set_threads(n);
+    }, "Set the number of threads jdai uses (0: the default, at most 8)",
+    py::arg("n"));
 }

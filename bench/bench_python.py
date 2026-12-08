@@ -40,13 +40,15 @@ def optional(name):
         return None
 
 
-h5py, jdata, orjson, msgpack, bjdata = (optional(m) for m in ("h5py", "jdata", "orjson", "msgpack", "bjdata"))
+h5py, jdata, orjson, msgpack, bjdata = (
+    optional(m) for m in ("h5py", "jdata", "orjson", "msgpack", "bjdata")
+)
 pa, pq, feather = (optional(m) for m in ("pyarrow", "pyarrow.parquet", "pyarrow.feather"))
 
 folder = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()
 repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 documents = [a for a in sys.argv[3:] if a != "--docs-only"]
-docs_only = "--docs-only" in sys.argv[3:]   # the documents alone, without the array and table cases
+docs_only = "--docs-only" in sys.argv[3:]  # the documents alone, without the array and table cases
 
 
 def best(f):
@@ -62,7 +64,10 @@ def cases():
     rng = np.random.default_rng(1)
     n = 2048
     k = np.arange(n * n, dtype=np.float64)
-    nested = {"a": [1, "text", np.arange(1, 101, dtype=np.int16)], "s": {"x": rng.random((100, 100)), "y": "abc"}}
+    nested = {
+        "a": [1, "text", np.arange(1, 101, dtype=np.int16)],
+        "s": {"x": rng.random((100, 100)), "y": "abc"},
+    }
     return {
         "rand_big": {"v": rng.standard_normal((n, n))},
         "smooth_big": {"v": (np.sin(k * 1e-4) * 100 + np.cos(k * 3.7e-3)).reshape(n, n)},
@@ -107,7 +112,10 @@ def flat(d, prefix=""):
 def to_arrow(d):
     """A dict of equally long columns as a pyarrow Table (arrays flattened, shapes in the metadata)"""
     if is_table(d):
-        cols = {k: (pa.array(v).dictionary_encode() if k == "cat" else pa.array(v)) for k, v in d.items()}
+        cols = {
+            k: (pa.array(v).dictionary_encode() if k == "cat" else pa.array(v))
+            for k, v in d.items()
+        }
         return pa.table(cols)
     fl = flat(d)
     lens = {v.size for v in fl.values()}
@@ -123,7 +131,11 @@ def from_arrow(t):
     out = {}
     for name in t.column_names:
         col = t.column(name)
-        if pa.types.is_string(col.type) or pa.types.is_dictionary(col.type) or pa.types.is_large_string(col.type):
+        if (
+            pa.types.is_string(col.type)
+            or pa.types.is_dictionary(col.type)
+            or pa.types.is_large_string(col.type)
+        ):
             out[name] = col.to_pylist()
         else:
             a = col.to_numpy()
@@ -135,39 +147,83 @@ def arrow_formats(table_case):
     f = {}
     if not pa:
         return f
-    for name, codec in (("arrow_ipc", "uncompressed"), ("arrow_ipc_lz4", "lz4"), ("arrow_ipc_zstd", "zstd")):
-        f[name] = ("arrow", lambda d, p, c=codec: feather.write_feather(to_arrow(d), p, compression=c),
-                   lambda p: from_arrow(feather.read_table(p)))
+    for name, codec in (
+        ("arrow_ipc", "uncompressed"),
+        ("arrow_ipc_lz4", "lz4"),
+        ("arrow_ipc_zstd", "zstd"),
+    ):
+        f[name] = (
+            "arrow",
+            lambda d, p, c=codec: feather.write_feather(to_arrow(d), p, compression=c),
+            lambda p: from_arrow(feather.read_table(p)),
+        )
     for name, codec in (("parquet", "snappy"), ("parquet_zstd", "zstd")):
-        f[name] = ("parquet", lambda d, p, c=codec: pq.write_table(to_arrow(d), p, compression=c),
-                   lambda p: from_arrow(pq.read_table(p)))
+        f[name] = (
+            "parquet",
+            lambda d, p, c=codec: pq.write_table(to_arrow(d), p, compression=c),
+            lambda p: from_arrow(pq.read_table(p)),
+        )
     if table_case:
-        f["arrow_ipc_lz4_arrow"] = ("arrow", lambda d, p: feather.write_feather(to_arrow(d), p, compression="lz4"),
-                                    lambda p: feather.read_table(p))
-        f["parquet_zstd_arrow"] = ("parquet", lambda d, p: pq.write_table(to_arrow(d), p, compression="zstd"),
-                                   lambda p: pq.read_table(p))
+        f["arrow_ipc_lz4_arrow"] = (
+            "arrow",
+            lambda d, p: feather.write_feather(to_arrow(d), p, compression="lz4"),
+            lambda p: feather.read_table(p),
+        )
+        f["parquet_zstd_arrow"] = (
+            "parquet",
+            lambda d, p: pq.write_table(to_arrow(d), p, compression="zstd"),
+            lambda p: pq.read_table(p),
+        )
     return f
 
 
 def table_formats():
     f = {}
     for name, zip_ in (("jdai_bjd", None), ("jdai_bjd_zstd", "zstd"), ("jdai_bjd_lz4", "lz4")):
-        f[name] = ("bjd", lambda d, p, z=zip_: jdai.save(d, p, compression=z, compress_min=0), jdai.load)
-    f["jdai_json_zstd"] = ("json", lambda d, p: jdai.save(d, p, compression="zstd", compress_min=0), jdai.load)
+        f[name] = (
+            "bjd",
+            lambda d, p, z=zip_: jdai.save(d, p, compression=z, compress_min=0),
+            jdai.load,
+        )
+    f["jdai_json_zstd"] = (
+        "json",
+        lambda d, p: jdai.save(d, p, compression="zstd", compress_min=0),
+        jdai.load,
+    )
     f.update(arrow_formats(True))
     return f
 
 
 def array_formats():
     f = {}
-    for name, zip_ in (("jdai_bjd", None), ("jdai_bjd_zlib", "zlib"), ("jdai_bjd_zstd", "zstd"), ("jdai_bjd_lz4", "lz4")):
-        f[name] = ("bjd", lambda d, p, z=zip_: jdai.save(d, p, compression=z, compress_min=0), jdai.load)
-    f["jdai_json_zstd"] = ("json", lambda d, p: jdai.save(d, p, compression="zstd", compress_min=0), jdai.load)
-    f["npz"] = ("npz", lambda d, p: np.savez(p, **{k.replace("/", "."): v for k, v in flat(d).items()}),
-                lambda p: dict(np.load(p)))
-    f["npz_zip"] = ("npz", lambda d, p: np.savez_compressed(p, **{k.replace("/", "."): v for k, v in flat(d).items()}),
-                    lambda p: dict(np.load(p)))
+    for name, zip_ in (
+        ("jdai_bjd", None),
+        ("jdai_bjd_zlib", "zlib"),
+        ("jdai_bjd_zstd", "zstd"),
+        ("jdai_bjd_lz4", "lz4"),
+    ):
+        f[name] = (
+            "bjd",
+            lambda d, p, z=zip_: jdai.save(d, p, compression=z, compress_min=0),
+            jdai.load,
+        )
+    f["jdai_json_zstd"] = (
+        "json",
+        lambda d, p: jdai.save(d, p, compression="zstd", compress_min=0),
+        jdai.load,
+    )
+    f["npz"] = (
+        "npz",
+        lambda d, p: np.savez(p, **{k.replace("/", "."): v for k, v in flat(d).items()}),
+        lambda p: dict(np.load(p)),
+    )
+    f["npz_zip"] = (
+        "npz",
+        lambda d, p: np.savez_compressed(p, **{k.replace("/", "."): v for k, v in flat(d).items()}),
+        lambda p: dict(np.load(p)),
+    )
     if h5py:
+
         def h5save(d, p, gzip=False):
             with h5py.File(p, "w") as h:
                 for k, v in flat(d).items():
@@ -176,14 +232,20 @@ def array_formats():
         def h5load(p):
             out = {}
             with h5py.File(p, "r") as h:
-                h.visititems(lambda k, v: out.__setitem__(k, v[()]) if isinstance(v, h5py.Dataset) else None)
+                h.visititems(
+                    lambda k, v: out.__setitem__(k, v[()]) if isinstance(v, h5py.Dataset) else None
+                )
             return out
 
         f["h5"] = ("h5", h5save, h5load)
         f["h5_gzip"] = ("h5", lambda d, p: h5save(d, p, True), h5load)
     if jdata:
         f["pyjdata_bjd"] = ("jdb", lambda d, p: jdata.save(d, p), jdata.load)
-        f["pyjdata_bjd_zlib"] = ("jdb", lambda d, p: jdata.save(d, p, {"compression": "zlib"}), jdata.load)
+        f["pyjdata_bjd_zlib"] = (
+            "jdb",
+            lambda d, p: jdata.save(d, p, {"compression": "zlib"}),
+            jdata.load,
+        )
     f.update(arrow_formats(False))
     return f
 
@@ -193,16 +255,30 @@ def tree_formats():
         "jdai_json": ("json", lambda d, p: jdai.save(d, p), jdai.load),
         "jdai_bjd": ("bjd", lambda d, p: jdai.save(d, p), jdai.load),
         "jdai_msgpack": ("msgpack", lambda d, p: jdai.save(d, p), jdai.load),
-        "json": ("json", lambda d, p: open(p, "w").write(json.dumps(d, separators=(",", ":"))),
-                 lambda p: json.loads(open(p, "rb").read())),
+        "json": (
+            "json",
+            lambda d, p: open(p, "w").write(json.dumps(d, separators=(",", ":"))),
+            lambda p: json.loads(open(p, "rb").read()),
+        ),
     }
     if orjson:
-        f["orjson"] = ("json", lambda d, p: open(p, "wb").write(orjson.dumps(d)), lambda p: orjson.loads(open(p, "rb").read()))
+        f["orjson"] = (
+            "json",
+            lambda d, p: open(p, "wb").write(orjson.dumps(d)),
+            lambda p: orjson.loads(open(p, "rb").read()),
+        )
     if msgpack:
-        f["msgpack"] = ("msgpack", lambda d, p: open(p, "wb").write(msgpack.packb(d)),
-                        lambda p: msgpack.unpackb(open(p, "rb").read()))
+        f["msgpack"] = (
+            "msgpack",
+            lambda d, p: open(p, "wb").write(msgpack.packb(d)),
+            lambda p: msgpack.unpackb(open(p, "rb").read()),
+        )
     if bjdata:
-        f["bjdata"] = ("bjd", lambda d, p: open(p, "wb").write(bjdata.dumpb(d)), lambda p: bjdata.loadb(open(p, "rb").read()))
+        f["bjdata"] = (
+            "bjd",
+            lambda d, p: open(p, "wb").write(bjdata.dumpb(d)),
+            lambda p: bjdata.loadb(open(p, "rb").read()),
+        )
     if jdata:
         f["pyjdata_json"] = ("json", lambda d, p: jdata.save(d, p), jdata.load)
     return f
@@ -214,16 +290,25 @@ def run(name, value, formats):
         try:
             ts = best(lambda: save(value, path))
             tl = best(lambda: load(path))
-        except Exception as e:                        # a format that cannot hold this value
+        except Exception as e:  # a format that cannot hold this value
             print("# %s,%s: %s" % (name, fmt, str(e).splitlines()[0][:80]), flush=True)
             continue
         print("%s,%s,%.4f,%.4f,%d" % (name, fmt, ts, tl, os.path.getsize(path)), flush=True)
         os.remove(path)
 
 
-print("# jdai %s, %d threads, numpy %s%s%s, best of %d, files in %s" % (
-    jdai.__version__, jdai.threads(), np.__version__, ", h5py %s" % h5py.__version__ if h5py else "",
-    ", pyarrow %s" % pa.__version__ if pa else "", repeats, folder))
+print(
+    "# jdai %s, %d threads, numpy %s%s%s, best of %d, files in %s"
+    % (
+        jdai.__version__,
+        jdai.threads(),
+        np.__version__,
+        ", h5py %s" % h5py.__version__ if h5py else "",
+        ", pyarrow %s" % pa.__version__ if pa else "",
+        repeats,
+        folder,
+    )
+)
 print("case,format,save_s,load_s,bytes")
 if pa:
     # pyarrow imports some modules on first use (and may warn about them then): not in the timings

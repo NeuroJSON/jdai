@@ -27,10 +27,14 @@ int main() {
 
     // block-parallel zlib and gzip, read back by jdai and in the reference streams' formats
     std::vector<std::uint8_t> raw(12u << 20);
+
     for (std::size_t i = 0; i < raw.size(); ++i) {
         raw[i] = static_cast<std::uint8_t>(((i * 2654435761u) >> 27) + i % 5);
     }
-    for (const char* m : {"zlib", "gzip"}) {
+
+    for (const char* m : {
+                "zlib", "gzip"
+            }) {
         codec::Bytes z = codec::compress(m, raw.data(), raw.size());
         CHECK(z.size() > 0 && z.size() < raw.size() / 2);
         CHECK(codec::decompress(m, z.data(), z.size()) == raw);
@@ -42,13 +46,18 @@ int main() {
 
     // a JData document with a zlib-compressed 2-D array, as BJData and as JSON
     jdai::NDArray nd = jdai::NDArray::make(jdai::DType::Double, {300, 4});
+
     for (std::uint64_t k = 0; k < 1200; ++k) {
         nd.mutable_data<double>()[k] = 0.5 * static_cast<double>(k);
     }
+
     jdai::Value doc = jdai::Value::object();
     doc["name"] = jdai::Value("single header");
     doc["data"] = jdai::Value(std::move(nd));
-    for (jdai::Format f : {jdai::Format::BJData, jdai::Format::JSON}) {
+
+    for (jdai::Format f : {
+                jdai::Format::BJData, jdai::Format::JSON
+            }) {
         jdai::SaveOptions so;
         so.format = f;
         so.jdata.compression = "zlib";
@@ -63,11 +72,13 @@ int main() {
     CHECK(codec::has_method("zlib") && codec::has_method("gzip") && codec::has_method("base64"));
     CHECK(!codec::has_method("zstd") && !codec::has_method("lz4") && !codec::has_method("lzma"));
     bool threw = false;
+
     try {
         codec::compress("zstd", raw.data(), 100);
     } catch (const std::exception&) {
         threw = true;
     }
+
     CHECK(threw);
 
     std::printf("single header (C++): %d failed checks\n", failures);

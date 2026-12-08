@@ -21,15 +21,44 @@ Every other C or C++ file just includes it. Link with the platform's thread libr
 import argparse, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INC_BASE = [os.path.join(ROOT, d) for d in ("include", "src", "third_party/ryu", "third_party/fast_float/include",
-                                            "third_party/dlpack/include")]
+INC_BASE = [
+    os.path.join(ROOT, d)
+    for d in (
+        "include",
+        "src",
+        "third_party/ryu",
+        "third_party/fast_float/include",
+        "third_party/dlpack/include",
+    )
+]
 
 ALL_CODECS = ("zlib", "gzip", "zstd", "lz4", "labelac")
 # library sources, in a dependency-friendly order (C sources of the C API last)
 # (fileio.cpp includes <windows.h> on Windows: last, so that its macros reach as little code as possible)
-LIB_SRC = ["threads", "deflate", "zmat", "zstd", "lzcodecs", "labelac", "value", "ndops", "chunks", "builder",
-           "json", "yaml", "bjdata_read", "bjdata_write", "msgpack", "jdata", "jdata_class", "mmap",
-           "api", "dlpack", "capi", "fileio"]
+LIB_SRC = [
+    "threads",
+    "deflate",
+    "zmat",
+    "zstd",
+    "lzcodecs",
+    "labelac",
+    "value",
+    "ndops",
+    "chunks",
+    "builder",
+    "json",
+    "yaml",
+    "bjdata_read",
+    "bjdata_write",
+    "msgpack",
+    "jdata",
+    "jdata_class",
+    "mmap",
+    "api",
+    "dlpack",
+    "capi",
+    "fileio",
+]
 ZLIBMT_SRC = ["threads", "deflate", "zmat", "zstd", "lzcodecs", "labelac"]
 PUBLIC = ["jdai/jdai.hpp", "jdai/stream.hpp", "jdai/dlpack.hpp"]
 
@@ -39,9 +68,9 @@ LICENSES = """ * jdai: Copyright (c) 2026 Qianqian Fang <q.fang at neu.edu>; dua
 %s"""
 THIRD = {
     "ryu": " * Ryu (float to text, third_party/ryu): Copyright 2018 Ulf Adams; Apache License 2.0 or Boost Software\n"
-           " *   License 1.0 (https://github.com/ulfjack/ryu).\n",
+    " *   License 1.0 (https://github.com/ulfjack/ryu).\n",
     "fast_float": " * fast_float (text to float, third_party/fast_float): Daniel Lemire et al.; Apache License 2.0, MIT or\n"
-                  " *   Boost Software License 1.0 (https://github.com/fastfloat/fast_float).\n",
+    " *   Boost Software License 1.0 (https://github.com/fastfloat/fast_float).\n",
     "dlpack": " * DLPack (third_party/dlpack): Apache License 2.0 (https://github.com/dmlc/dlpack).\n",
     "lz4": " * LZ4 (third_party/lz4): Copyright Yann Collet; BSD 2-Clause license (https://github.com/lz4/lz4).\n",
 }
@@ -61,7 +90,9 @@ THIRD_POP = """#if defined(__GNUC__) && defined(__cplusplus)
 
 class Inliner:
     def __init__(self, inc):
-        self.inc = [os.path.normpath(d) for d in inc]  # Windows: compared with normalized paths below
+        self.inc = [
+            os.path.normpath(d) for d in inc
+        ]  # Windows: compared with normalized paths below
         self.seen = set()
         self.used = set()
         self.in_third = False
@@ -73,7 +104,11 @@ class Inliner:
             # jdai's own files, and third-party ones only from the selected include folders (a left-out
             # codec's headers stay out even when a file of its folder asks for them)
             own = not os.path.relpath(p, ROOT).startswith("third_party")
-            if os.path.isfile(p) and p.startswith(ROOT + os.sep) and (own or any(p.startswith(x + os.sep) for x in self.inc)):
+            if (
+                os.path.isfile(p)
+                and p.startswith(ROOT + os.sep)
+                and (own or any(p.startswith(x + os.sep) for x in self.inc))
+            ):
                 return p
         return None
 
@@ -153,19 +188,28 @@ def build(codecs, zlibmt, outpath, cmdline):
     if "lz4" in codecs:
         impl.append(inl.file(os.path.join(ROOT, "third_party/lz4/lz4.c")))
         impl.append(inl.file(os.path.join(ROOT, "third_party/lz4/lz4hc.c")))
-    for s in (ZLIBMT_SRC if zlibmt else LIB_SRC):
+    for s in ZLIBMT_SRC if zlibmt else LIB_SRC:
         impl.append(inl.file(os.path.join(ROOT, "src", s + ".cpp")))
     if not zlibmt:
         # the C API's function table: C linkage (jdai.h declares it for C only)
         capi = inl.file(os.path.join(ROOT, "src/capi_struct.c"))
-        capi = capi.replace("const jdai_api JData = {", 'extern "C" {\nJDAI_API extern const jdai_api JData;\n}\n'
-                                                         'extern "C" const jdai_api JData = {', 1)
-        assert 'extern "C" const jdai_api JData' in capi, "capi_struct.c changed: update amalgamate.py"
+        capi = capi.replace(
+            "const jdai_api JData = {",
+            'extern "C" {\nJDAI_API extern const jdai_api JData;\n}\n'
+            'extern "C" const jdai_api JData = {',
+            1,
+        )
+        assert (
+            'extern "C" const jdai_api JData' in capi
+        ), "capi_struct.c changed: update amalgamate.py"
         impl.append(capi)
 
     third = "".join(THIRD[k] for k in ("ryu", "fast_float", "dlpack", "lz4") if k in inl.used)
-    usage = ("the parallel zlib/gzip codecs (zlibmt) and the zmat-style dispatcher of jdai::codec" if zlibmt else
-             "the jdai library (C++ API and C API)")
+    usage = (
+        "the parallel zlib/gzip codecs (zlibmt) and the zmat-style dispatcher of jdai::codec"
+        if zlibmt
+        else "the jdai library (C++ API and C API)"
+    )
     head = """/* %(name)s: %(usage)s as a single header.
  * Generated by tools/amalgamate.py from jdai %(ver)s (https://github.com/NeuroJSON/jdai); do not edit this file:
  * edit the sources and run the script again (%(cmd)s).
@@ -184,17 +228,28 @@ def build(codecs, zlibmt, outpath, cmdline):
  *
  * LICENSES
 %(lic)s */
-""" % dict(name=name, usage=usage, ver=version(), cmd=cmdline, have=have,
-           left="\n * Left out: %s; calling them throws a std::runtime_error (\"... is not in this build of jdai\")." %
-           ", ".join([c for c in ALL_CODECS if c not in codecs] + ["lzma", "lzip", "xz"]),
-           cfiles="" if zlibmt else " or C", lic=LICENSES % third,
-           compilers="Tested with GCC 4.8 to 12 and Clang 14." if zlibmt else
-           "Tested with GCC 4.8, 5, 7 to 12 and Clang 14;\n *   GCC 6 has a compiler bug (an internal compiler error) on the one-file implementation: use another\n"
-           " *   compiler or the CMake build there. MSVC needs /bigobj for the implementation file.",
-           capi="" if zlibmt else "\n *   From C, use the jdai_* functions or the JData table (jdai.h); the implementation file must be C++.")
+""" % dict(
+        name=name,
+        usage=usage,
+        ver=version(),
+        cmd=cmdline,
+        have=have,
+        left='\n * Left out: %s; calling them throws a std::runtime_error ("... is not in this build of jdai").'
+        % ", ".join([c for c in ALL_CODECS if c not in codecs] + ["lzma", "lzip", "xz"]),
+        cfiles="" if zlibmt else " or C",
+        lic=LICENSES % third,
+        compilers="Tested with GCC 4.8 to 12 and Clang 14."
+        if zlibmt
+        else "Tested with GCC 4.8, 5, 7 to 12 and Clang 14;\n *   GCC 6 has a compiler bug (an internal compiler error) on the one-file implementation: use another\n"
+        " *   compiler or the CMake build there. MSVC needs /bigobj for the implementation file.",
+        capi=""
+        if zlibmt
+        else "\n *   From C, use the jdai_* functions or the JData table (jdai.h); the implementation file must be C++.",
+    )
     impl_guard = guard + "_IMPLEMENTED"
     body = [head, "#ifndef %s\n#define %s\n" % (guard, guard)] + decl + ["\n#endif // %s\n" % guard]
-    body.append("""
+    body.append(
+        """
 #if defined(JDAI_IMPLEMENTATION) && !defined(%(g)s)
 #define %(g)s
 #ifndef __cplusplus
@@ -206,37 +261,70 @@ def build(codecs, zlibmt, outpath, cmdline):
 /* classes of the implementation use types of unnamed namespaces: fine in the one implementation file */
 #pragma GCC diagnostic ignored "-Wsubobject-linkage"
 #endif
-""" % dict(g=impl_guard, name=name, defs="\n".join("#ifndef %s\n#define %s\n#endif" % (d, d) for d in defs)))
+"""
+        % dict(
+            g=impl_guard,
+            name=name,
+            defs="\n".join("#ifndef %s\n#define %s\n#endif" % (d, d) for d in defs),
+        )
+    )
     body += impl
-    body.append("""
+    body.append(
+        """
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 6
 #pragma GCC diagnostic pop
 #endif
 #endif // JDAI_IMPLEMENTATION
-""")
+"""
+    )
     text = "\n".join(body)
     text = re.sub(r"\n{4,}", "\n\n\n", text)
     os.makedirs(os.path.dirname(os.path.abspath(outpath)), exist_ok=True)
     with open(outpath, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    print("%s: %d lines, %d KiB (codecs: %s)" % (os.path.relpath(outpath), text.count("\n"), len(text.encode()) // 1024, have),
-          file=sys.stderr)
+    print(
+        "%s: %d lines, %d KiB (codecs: %s)"
+        % (os.path.relpath(outpath), text.count("\n"), len(text.encode()) // 1024, have),
+        file=sys.stderr,
+    )
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--zlibmt", action="store_true", help="the codecs only (jdai::codec), not the whole library")
-    ap.add_argument("--codecs", default="zlib,gzip", help="comma-separated: zlib,gzip (always), zstd, lz4, labelac; or 'all'")
-    ap.add_argument("-o", "--output", help="output file (default single_include/jdai.hpp or jdai_zlibmt.hpp)")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "--zlibmt", action="store_true", help="the codecs only (jdai::codec), not the whole library"
+    )
+    ap.add_argument(
+        "--codecs",
+        default="zlib,gzip",
+        help="comma-separated: zlib,gzip (always), zstd, lz4, labelac; or 'all'",
+    )
+    ap.add_argument(
+        "-o", "--output", help="output file (default single_include/jdai.hpp or jdai_zlibmt.hpp)"
+    )
     a = ap.parse_args()
-    codecs = ALL_CODECS if a.codecs == "all" else tuple(c.strip() for c in a.codecs.split(",") if c.strip())
+    codecs = (
+        ALL_CODECS
+        if a.codecs == "all"
+        else tuple(c.strip() for c in a.codecs.split(",") if c.strip())
+    )
     bad = [c for c in codecs if c not in ALL_CODECS]
     if bad:
-        ap.error("unknown or unsupported codec(s): %s (lzma/lzip/xz need the CMake build)" % ", ".join(bad))
+        ap.error(
+            "unknown or unsupported codec(s): %s (lzma/lzip/xz need the CMake build)"
+            % ", ".join(bad)
+        )
     codecs = tuple(sorted(set(codecs) | {"zlib", "gzip"}, key=ALL_CODECS.index))
-    out = a.output or os.path.join(ROOT, "single_include", "jdai_zlibmt.hpp" if a.zlibmt else "jdai.hpp")
-    cmd = "python3 tools/amalgamate.py" + (" --zlibmt" if a.zlibmt else "") + \
-        ("" if codecs == ("zlib", "gzip") else " --codecs " + ",".join(codecs))
+    out = a.output or os.path.join(
+        ROOT, "single_include", "jdai_zlibmt.hpp" if a.zlibmt else "jdai.hpp"
+    )
+    cmd = (
+        "python3 tools/amalgamate.py"
+        + (" --zlibmt" if a.zlibmt else "")
+        + ("" if codecs == ("zlib", "gzip") else " --codecs " + ",".join(codecs))
+    )
     build(codecs, a.zlibmt, out, cmd)
 
 

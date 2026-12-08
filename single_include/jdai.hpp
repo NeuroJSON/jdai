@@ -73,15 +73,15 @@
 /* the visibility of the C functions; define JDAI_API (empty) beforehand to keep them inside a
    library that embeds jdai (with -fvisibility=hidden) */
 #ifndef JDAI_API
-#if defined(_WIN32) && defined(JDAI_SHARED_BUILD)
-#define JDAI_API __declspec(dllexport)
-#elif defined(_WIN32) && defined(JDAI_SHARED)
-#define JDAI_API __declspec(dllimport)
-#elif defined(__GNUC__)
-#define JDAI_API __attribute__((visibility("default")))
-#else
-#define JDAI_API
-#endif
+    #if defined(_WIN32) && defined(JDAI_SHARED_BUILD)
+        #define JDAI_API __declspec(dllexport)
+    #elif defined(_WIN32) && defined(JDAI_SHARED)
+        #define JDAI_API __declspec(dllimport)
+    #elif defined(__GNUC__)
+        #define JDAI_API __attribute__((visibility("default")))
+    #else
+        #define JDAI_API
+    #endif
 #endif
 
 #ifdef __cplusplus
@@ -373,23 +373,23 @@ static inline jdai_value* jdai_val_bool_(_Bool x) {
     return jdai_new_bool(x);
 }
 #define JDAI_VAL(x) _Generic((x), \
-    _Bool: jdai_val_bool_, \
-    char: jdai_val_i8_, \
-    signed char: jdai_val_i8_, \
-    short: jdai_val_i16_, \
-    int: jdai_val_i32_, \
-    long: jdai_val_long_, \
-    long long: jdai_new_int64, \
-    unsigned char: jdai_val_u8_, \
-    unsigned short: jdai_val_u16_, \
-    unsigned: jdai_val_u32_, \
-    unsigned long: jdai_val_ulong_, \
-    unsigned long long: jdai_new_uint64, \
-    float: jdai_val_f32_, \
-    double: jdai_new_double, \
-    long double: jdai_new_double, \
-    char*: jdai_new_text, \
-    const char*: jdai_new_text)(x)
+                             _Bool: jdai_val_bool_, \
+                             char: jdai_val_i8_, \
+                             signed char: jdai_val_i8_, \
+                             short: jdai_val_i16_, \
+                             int: jdai_val_i32_, \
+                             long: jdai_val_long_, \
+                             long long: jdai_new_int64, \
+                             unsigned char: jdai_val_u8_, \
+                             unsigned short: jdai_val_u16_, \
+                             unsigned: jdai_val_u32_, \
+                             unsigned long: jdai_val_ulong_, \
+                             unsigned long long: jdai_new_uint64, \
+                             float: jdai_val_f32_, \
+                             double: jdai_new_double, \
+                             long double: jdai_new_double, \
+                             char*: jdai_new_text, \
+                             const char*: jdai_new_text)(x)
 #endif
 #endif
 
@@ -504,7 +504,7 @@ namespace jdai {
 
 /** @brief Errors from jdai: malformed input (with its byte offset when known), bad arguments */
 class Error : public std::runtime_error {
-public:
+  public:
     explicit Error(const std::string& what, std::size_t pos = static_cast<std::size_t>(-1))
         : std::runtime_error(pos == static_cast<std::size_t>(-1) ? what : what + " at byte " + std::to_string(pos + 1)), pos_(pos) {}
 
@@ -513,19 +513,19 @@ public:
         return pos_;
     }
 
-private:
+  private:
     std::size_t pos_;
 };
 
 /** @brief A value of the wrong kind or type for an operation (get<int>() of a string, ...) */
 class type_error : public Error {
-public:
+  public:
     explicit type_error(const std::string& what) : Error(what) {}
 };
 
 /** @brief A member or item that is not there (at()), or a number out of the range of a type */
 class out_of_range : public Error {
-public:
+  public:
     explicit out_of_range(const std::string& what) : Error(what) {}
 };
 
@@ -580,7 +580,7 @@ Buffer allocate_bytes(std::size_t n);
 
 /** @brief Where NDArray buffers come from: a binding can return memory of its own arrays */
 class Allocator {
-public:
+  public:
     virtual ~Allocator() {}
     /** @brief nbytes of memory for an array of this type, logical dims, order and complexity */
     virtual Buffer allocate(DType type, const std::vector<std::uint64_t>& dims, Order order, bool complex, std::size_t nbytes) = 0;
@@ -658,7 +658,7 @@ namespace detail {
 template <typename T, typename Enable = void>
 struct dtype_of;
 template <typename T>
-struct dtype_of<T, typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value>::type> {
+struct dtype_of < T, typename std::enable_if < std::is_integral<T>::value&& !std::is_same<T, bool>::value >::type > {
     static const DType value = sizeof(T) == 1 ? (std::is_signed<T>::value ? DType::Int8 : DType::UInt8)
                                : sizeof(T) == 2 ? (std::is_signed<T>::value ? DType::Int16 : DType::UInt16)
                                : sizeof(T) == 4 ? (std::is_signed<T>::value ? DType::Int32 : DType::UInt32)
@@ -671,7 +671,7 @@ struct dtype_of<T, typename std::enable_if<std::is_floating_point<T>::value>::ty
 
 /** @brief An arithmetic type other than bool: a number */
 template <typename T>
-struct is_number : std::integral_constant<bool, std::is_arithmetic<T>::value && !std::is_same<T, bool>::value> {};
+struct is_number : std::integral_constant < bool, std::is_arithmetic<T>::value&& !std::is_same<T, bool>::value > {};
 
 } // namespace detail
 
@@ -693,9 +693,9 @@ struct lazy_and<true, T, F> : std::integral_constant<bool, T::value> {};
 
 /** @brief Types the Value constructors take themselves (not through to_jdata) */
 template <typename T>
-struct is_native : std::integral_constant<bool, std::is_same<T, Value>::value || std::is_arithmetic<T>::value ||
-                                                    std::is_same<T, std::string>::value || std::is_same<T, std::nullptr_t>::value ||
-                                                    std::is_pointer<T>::value || std::is_array<T>::value> {};
+struct is_native : std::integral_constant < bool, std::is_same<T, Value>::value || std::is_arithmetic<T>::value ||
+    std::is_same<T, std::string>::value || std::is_same<T, std::nullptr_t>::value ||
+    std::is_pointer<T>::value || std::is_array<T>::value > {};
 
 /** @brief A to_jdata(Value&, const T&) that argument-dependent lookup finds */
 template <typename T>
@@ -719,20 +719,20 @@ struct has_from_jdata {
 
 /** @brief T is built with to_jdata (a container, a user type) */
 template <typename T>
-struct is_convertible_in : lazy_and<!is_native<T>::value && !std::is_same<T, NDArray>::value, has_to_jdata<T>, void> {};
+struct is_convertible_in : lazy_and < !is_native<T>::value&& !std::is_same<T, NDArray>::value, has_to_jdata<T>, void > {};
 
 /** @brief T may be the target of an implicit conversion (nlohmann/json's rules: not a pointer, not
  *  the value itself, not an initializer list) */
 template <typename T>
 struct is_implicit_target
-    : lazy_and<!std::is_pointer<T>::value && !std::is_same<T, Value>::value && !std::is_same<T, std::nullptr_t>::value &&
-                   !std::is_same<T, std::initializer_list<char> >::value && !std::is_reference<T>::value,
-               has_from_jdata<T>, void> {};
+    : lazy_and < !std::is_pointer<T>::value&& !std::is_same<T, Value>::value&& !std::is_same<T, std::nullptr_t>::value&&
+      !std::is_same<T, std::initializer_list<char>>::value&& !std::is_reference<T>::value,
+      has_from_jdata<T>, void > {};
 
 } // namespace detail
 
 /** @brief An object's members in insertion order */
-typedef std::vector<std::pair<std::string, Value> > Members;
+typedef std::vector<std::pair<std::string, Value>> Members;
 
 /** @brief A BJData extension value ('E'): its type id and payload */
 struct Extension {
@@ -741,7 +741,7 @@ struct Extension {
 };
 
 class Value {
-public:
+  public:
     enum Kind : std::uint8_t { Null, Bool, Number, String, Array, Object, ND, Ext, BigNum };
 
     Value() : kind_(Null), dtype_(DType::Double) {
@@ -771,7 +771,7 @@ public:
     /** @brief A container or a user type, through to_jdata (convert.hpp) */
     template <typename T, typename D = typename std::decay<T>::type,
               typename std::enable_if<detail::is_convertible_in<D>::value, int>::type = 0>
-    Value(T&& v) : Value() {
+    Value(T && v) : Value() {
         serializer<D>::to(*this, std::forward<T>(v));
     }
     Value(const char* s);
@@ -792,9 +792,11 @@ public:
     template <typename C>
     static Value list(const C& c) {
         Value a = array();
+
         for (typename C::const_iterator it = c.begin(); it != c.end(); ++it) {
             a.push_back(Value(*it));
         }
+
         return a;
     }
 
@@ -1017,7 +1019,7 @@ public:
         return !(*this == o);
     }
 
-private:
+  private:
     Kind kind_;
     DType dtype_;
     union {
@@ -1039,27 +1041,36 @@ namespace detail {
 template <typename T>
 typename std::enable_if<std::is_integral<T>::value>::type number_to(const Value& j, T& x) {
     typedef std::numeric_limits<T> L;
+
     if (j.is_integer()) {
         if (j.is_unsigned()) {
             const std::uint64_t u = j.as_uint64();
+
             if (u > static_cast<std::uint64_t>(L::max())) {
                 throw out_of_range("the number " + std::to_string(static_cast<unsigned long long>(u)) + " does not fit");
             }
+
             x = static_cast<T>(u);
         } else {
             const std::int64_t i = j.as_int64();
+
             if ((i < 0 && !L::is_signed) || (L::is_signed && i < static_cast<std::int64_t>(L::min())) ||
                     (i > 0 && static_cast<std::uint64_t>(i) > static_cast<std::uint64_t>(L::max()))) {
                 throw out_of_range("the number " + std::to_string(static_cast<long long>(i)) + " does not fit");
             }
+
             x = static_cast<T>(i);
         }
+
         return;
     }
+
     const double d = j.as_double();
+
     if (!(d > static_cast<double>(L::min()) - 1.0 && d < static_cast<double>(L::max()) + 1.0)) {
         throw out_of_range("the number does not fit");
     }
+
     x = static_cast<T>(d);                  // truncated, as nlohmann/json does
 }
 template <typename T>
@@ -1087,7 +1098,7 @@ class value_iterator {
     typedef typename std::conditional<Const, std::vector<Value>::const_iterator, std::vector<Value>::iterator>::type AI;
     typedef typename std::conditional<Const, Members::const_iterator, Members::iterator>::type MI;
 
-public:
+  public:
     typedef std::bidirectional_iterator_tag iterator_category;
     typedef Value value_type;
     typedef std::ptrdiff_t difference_type;
@@ -1105,7 +1116,7 @@ public:
         return obj_ ? m_->second : *a_;
     }
     pointer operator->() const {
-        return &**this;
+        return &** this;
     }
     value_iterator& operator++() {
         if (obj_) {
@@ -1113,6 +1124,7 @@ public:
         } else {
             ++a_;
         }
+
         return *this;
     }
     value_iterator operator++(int) {
@@ -1126,6 +1138,7 @@ public:
         } else {
             --a_;
         }
+
         return *this;
     }
     value_iterator operator--(int) {
@@ -1147,8 +1160,8 @@ public:
         return **this;
     }
 
-private:
-    friend class value_iterator<!Const>;
+  private:
+    friend class value_iterator < !Const >;
     bool obj_;
     AI a_;
     MI m_;
@@ -1158,9 +1171,9 @@ private:
 /** @brief The range items() gives: its iterator is its own element, with key() and value() */
 template <bool Const>
 class value_items {
-public:
+  public:
     class iterator : public value_iterator<Const> {
-    public:
+      public:
         explicit iterator(const value_iterator<Const>& i) : value_iterator<Const>(i) {}
         iterator& operator*() {
             return *this;
@@ -1178,7 +1191,7 @@ public:
         return iterator(e_);
     }
 
-private:
+  private:
     value_iterator<Const> b_, e_;
 };
 
@@ -1191,7 +1204,7 @@ template <typename T, typename std::enable_if<detail::is_number<T>::value, int>:
 bool operator==(const Value& v, T x) {
     return std::is_floating_point<T>::value ? value_equals_double(v, static_cast<double>(x))
            : std::is_signed<T>::value       ? value_equals_int(v, static_cast<std::int64_t>(x))
-                                            : value_equals_uint(v, static_cast<std::uint64_t>(x));
+           : value_equals_uint(v, static_cast<std::uint64_t>(x));
 }
 template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
 bool operator==(T x, const Value& v) {
@@ -1624,7 +1637,7 @@ namespace jdai {
 
 /** @brief What the parsers call for each value they read */
 class Builder {
-public:
+  public:
     virtual ~Builder() {}
 
     virtual void null() = 0;
@@ -1687,7 +1700,7 @@ void parse_json(const char* p, std::size_t n, Builder& b, const JsonReadOptions&
 
 /** @brief Builds jdai::Value trees from the events (each root kept, in order) */
 class ValueBuilder : public Builder {
-public:
+  public:
     void null();
     void boolean(bool b);
     void integer(std::int64_t v, DType t);
@@ -1713,7 +1726,7 @@ public:
         return stack_.empty();
     }
 
-private:
+  private:
     struct Frame {
         Value v;
         std::string key;
@@ -1729,7 +1742,7 @@ void emit(const Value& v, Builder& b);
 
 /** @brief Decodes JData annotations on the way to a target builder (see the file comment) */
 class DecodingBuilder : public Builder {
-public:
+  public:
     DecodingBuilder(Builder& target, const DecodeOptions& o = DecodeOptions()) : t_(target), o_(o) {}
 
     void null();
@@ -1747,7 +1760,7 @@ public:
     void ndarray(NDArray&& a);
     void value(Value&& v);
 
-private:
+  private:
     Builder& t_;
     DecodeOptions o_;
     ValueBuilder cap_;                      ///< an annotation being gathered
@@ -2066,13 +2079,14 @@ struct nd_traits<std::complex<F>, typename std::enable_if<std::is_floating_point
 template <typename T>
 T nd_element(const NDArray& a, std::uint64_t k) {
     const std::uint8_t* p = a.bytes() + k * a.elem_size();
+
     switch (a.dtype) {
 #define JDAI_ND_CASE(D, C) \
-    case DType::D: { \
-        C x; \
-        std::memcpy(&x, p, sizeof(C)); \
-        return static_cast<T>(x); \
-    }
+case DType::D: { \
+    C x; \
+    std::memcpy(&x, p, sizeof(C)); \
+    return static_cast<T>(x); \
+}
         JDAI_ND_CASE(Int8, std::int8_t)
         JDAI_ND_CASE(UInt8, std::uint8_t)
         JDAI_ND_CASE(Int16, std::int16_t)
@@ -2086,14 +2100,17 @@ T nd_element(const NDArray& a, std::uint64_t k) {
         JDAI_ND_CASE(Char, std::uint8_t)
         JDAI_ND_CASE(Byte, std::uint8_t)
 #undef JDAI_ND_CASE
+
         case DType::Bool:
             return static_cast<T>(*p != 0);
+
         case DType::Half: {
             std::uint16_t h;
             std::memcpy(&h, p, 2);
             return static_cast<T>(half_to_float(h));
         }
     }
+
     return T();
 }
 
@@ -2102,13 +2119,16 @@ std::complex<F> nd_complex_element(const NDArray& a, std::uint64_t k) {
     if (!a.complex) {
         return std::complex<F>(nd_element<F>(a, k), 0);
     }
+
     const std::uint8_t* p = a.bytes() + k * a.elem_size();
+
     if (a.dtype == DType::Single) {
         float re, im;
         std::memcpy(&re, p, 4);
         std::memcpy(&im, p + 4, 4);
         return std::complex<F>(static_cast<F>(re), static_cast<F>(im));
     }
+
     double re, im;
     std::memcpy(&re, p, 8);
     std::memcpy(&im, p + 8, 8);
@@ -2118,11 +2138,11 @@ std::complex<F> nd_complex_element(const NDArray& a, std::uint64_t k) {
 template <typename T>
 struct is_complex : std::false_type {};
 template <typename F>
-struct is_complex<std::complex<F> > : std::true_type {};
+struct is_complex<std::complex<F>> : std::true_type {};
 
 /** @brief Element k as T: a number, a bool or a complex number */
 template <typename T>
-typename std::enable_if<!is_complex<T>::value, T>::type nd_element_as(const NDArray& a, std::uint64_t k) {
+typename std::enable_if < !is_complex<T>::value, T >::type nd_element_as(const NDArray& a, std::uint64_t k) {
     return nd_element<T>(a, k);
 }
 template <typename T>
@@ -2133,9 +2153,11 @@ typename std::enable_if<is_complex<T>::value, T>::type nd_element_as(const NDArr
 /** @brief The extents of an array other than its longest one are all 1 (a vector in any order) */
 inline bool nd_is_vector(const NDArray& a) {
     std::size_t big = 0;
+
     for (std::size_t k = 0; k < a.dims.size(); ++k) {
         big += a.dims[k] > 1;
     }
+
     return big <= 1;
 }
 
@@ -2166,71 +2188,79 @@ NDArray nd_from_range(It b, std::size_t n) {
     NDArray a = NDArray::make(nd_traits<T>::dtype(), std::vector<std::uint64_t>(1, n), Order::RowMajor, nd_traits<T>::complex);
     std::uint8_t* p = a.mutable_bytes();
     const std::size_t es = dtype_size(a.dtype);
+
     for (std::size_t k = 0; k < n; ++k, ++b) {
         nd_store(p, es, k, *b);
     }
+
     return a;
 }
 
 /** @brief The rows of an N-D array (its sub-arrays along the first index), as values */
 inline std::vector<Value> nd_rows(const NDArray& a) {
     std::vector<Value> rows;
+
     if (a.dims.size() < 2) {
         return rows;
     }
+
     NDArray rm = a.to_order(Order::RowMajor);
     std::vector<std::uint64_t> sub(a.dims.begin() + 1, a.dims.end());
     const std::size_t n = static_cast<std::size_t>(a.dims[0]);
     const std::size_t bytes = n ? rm.nbytes() / n : 0;
+
     for (std::size_t r = 0; r < n; ++r) {
         NDArray s = NDArray::make(a.dtype, sub, Order::RowMajor, a.complex);
+
         if (bytes) {
             std::memcpy(s.mutable_bytes(), rm.bytes() + r * bytes, bytes);
         }
+
         rows.push_back(Value(std::move(s)));
     }
+
     return rows;
 }
 
 template <typename C>
 struct is_sequence : std::false_type {};
 template <typename T, typename A>
-struct is_sequence<std::vector<T, A> > : std::true_type {};
+struct is_sequence<std::vector<T, A>> : std::true_type {};
 template <typename T, typename A>
-struct is_sequence<std::list<T, A> > : std::true_type {};
+struct is_sequence<std::list<T, A>> : std::true_type {};
 template <typename T, typename A>
-struct is_sequence<std::deque<T, A> > : std::true_type {};
+struct is_sequence<std::deque<T, A>> : std::true_type {};
 template <typename T, std::size_t N>
-struct is_sequence<std::array<T, N> > : std::true_type {};
+struct is_sequence<std::array<T, N>> : std::true_type {};
 template <typename T, typename C, typename A>
-struct is_sequence<std::set<T, C, A> > : std::true_type {};
+struct is_sequence<std::set<T, C, A>> : std::true_type {};
 template <typename T, typename C, typename A>
-struct is_sequence<std::multiset<T, C, A> > : std::true_type {};
+struct is_sequence<std::multiset<T, C, A>> : std::true_type {};
 template <typename T, typename H, typename E, typename A>
-struct is_sequence<std::unordered_set<T, H, E, A> > : std::true_type {};
+struct is_sequence<std::unordered_set<T, H, E, A>> : std::true_type {};
 template <typename T, typename H, typename E, typename A>
-struct is_sequence<std::unordered_multiset<T, H, E, A> > : std::true_type {};
+struct is_sequence<std::unordered_multiset<T, H, E, A>> : std::true_type {};
 
 template <typename C>
 struct is_string_map : std::false_type {};
 template <typename T, typename C, typename A>
-struct is_string_map<std::map<std::string, T, C, A> > : std::true_type {};
+struct is_string_map<std::map<std::string, T, C, A>> : std::true_type {};
 template <typename T, typename H, typename E, typename A>
-struct is_string_map<std::unordered_map<std::string, T, H, E, A> > : std::true_type {};
+struct is_string_map<std::unordered_map<std::string, T, H, E, A>> : std::true_type {};
 
 template <typename C>
 struct is_other_map : std::false_type {};
 template <typename K, typename T, typename C, typename A>
-struct is_other_map<std::map<K, T, C, A> > : std::integral_constant<bool, !std::is_same<K, std::string>::value> {};
+struct is_other_map<std::map<K, T, C, A>> : std::integral_constant < bool, !std::is_same<K, std::string>::value > {};
 template <typename K, typename T, typename C, typename A>
-struct is_other_map<std::multimap<K, T, C, A> > : std::true_type {};
+struct is_other_map<std::multimap<K, T, C, A>> : std::true_type {};
 template <typename K, typename T, typename H, typename E, typename A>
-struct is_other_map<std::unordered_map<K, T, H, E, A> > : std::integral_constant<bool, !std::is_same<K, std::string>::value> {};
+struct is_other_map<std::unordered_map<K, T, H, E, A>> : std::integral_constant < bool, !std::is_same<K, std::string>::value > {};
 
 template <typename C>
 struct is_std_array : std::false_type {};
 template <typename T, std::size_t N>
-struct is_std_array<std::array<T, N> > : std::true_type {};
+struct is_std_array<std::array<T, N>> : std::true_type {};
 
 template <typename C>
 void reserve_if(C&, std::size_t) {}
@@ -2240,7 +2270,7 @@ void reserve_if(std::vector<T, A>& c, std::size_t n) {
 }
 
 template <typename C, typename T>
-typename std::enable_if<!is_std_array<C>::value>::type put_item(C& c, std::size_t, const T& x) {
+typename std::enable_if < !is_std_array<C>::value >::type put_item(C& c, std::size_t, const T& x) {
     c.insert(c.end(), x);
 }
 template <typename C, typename T>
@@ -2249,7 +2279,7 @@ typename std::enable_if<is_std_array<C>::value>::type put_item(C& c, std::size_t
 }
 
 template <typename C>
-typename std::enable_if<!is_std_array<C>::value>::type check_count(const C&, std::size_t) {}
+typename std::enable_if < !is_std_array<C>::value >::type check_count(const C&, std::size_t) {}
 template <typename C>
 typename std::enable_if<is_std_array<C>::value>::type check_count(const C&, std::size_t n) {
     if (n != std::tuple_size<C>::value) {
@@ -2261,7 +2291,7 @@ typename std::enable_if<is_std_array<C>::value>::type check_count(const C&, std:
 template <std::size_t... I>
 struct index_seq {};
 template <std::size_t N, std::size_t... I>
-struct make_index_seq : make_index_seq<N - 1, N - 1, I...> {};
+struct make_index_seq : make_index_seq < N - 1, N - 1, I... > {};
 template <std::size_t... I>
 struct make_index_seq<0, I...> {
     typedef index_seq<I...> type;
@@ -2301,21 +2331,23 @@ void from_jdata(const Value& j, std::complex<F>& c) {
 // ---- sequences: vector, array, list, deque, set, ... -----------------------------------------
 
 /** @brief A container of numbers, booleans or complex numbers: a typed 1-D array */
-template <typename C, typename std::enable_if<detail::is_sequence<C>::value && detail::nd_traits<typename C::value_type>::ok, int>::type = 0>
+template < typename C, typename std::enable_if < detail::is_sequence<C>::value&& detail::nd_traits<typename C::value_type>::ok, int >::type = 0 >
 void to_jdata(Value& j, const C& c) {
     j = Value(detail::nd_from_range<typename C::value_type>(c.begin(), c.size()));
 }
 
 /** @brief A container of other things: a list (of records when its items are all objects) */
-template <typename C, typename std::enable_if<detail::is_sequence<C>::value && !detail::nd_traits<typename C::value_type>::ok, int>::type = 0>
+template < typename C, typename std::enable_if < detail::is_sequence<C>::value&& !detail::nd_traits<typename C::value_type>::ok, int >::type = 0 >
 void to_jdata(Value& j, const C& c) {
     std::vector<Value> items;
     items.reserve(c.size());
     bool records = !c.empty();
+
     for (typename C::const_iterator it = c.begin(); it != c.end(); ++it) {
         items.push_back(Value(*it));
         records = records && items.back().is_object();
     }
+
     j = Value::array(std::move(items));
     j.set_records(records);
 }
@@ -2327,22 +2359,27 @@ namespace detail {
 template <typename T>
 bool view_fits(const NDArray& a) {
     typedef typename std::remove_const<T>::type U;
+
     if (std::is_same<U, std::uint16_t>::value && !a.complex && a.dtype == DType::Half) {
         return true;                        // half-precision bits
     }
+
     if (!nd_traits<U>::ok || a.complex != nd_traits<U>::complex) {
         return false;
     }
+
     const DType d = nd_traits<U>::dtype();
+
     if (d == a.dtype) {
         return true;
     }
+
     return sizeof(U) == 1 && std::is_integral<U>::value && !std::is_same<U, bool>::value && (a.dtype == DType::Char || a.dtype == DType::Byte ||
-                                                                                               a.dtype == DType::Int8 || a.dtype == DType::UInt8);
+            a.dtype == DType::Int8 || a.dtype == DType::UInt8);
 }
 
 template <typename C, typename T>
-typename std::enable_if<!is_std_array<C>::value>::type fill_from(C& c, const T* p, std::size_t n) {
+typename std::enable_if < !is_std_array<C>::value >::type fill_from(C& c, const T* p, std::size_t n) {
     for (std::size_t k = 0; k < n; ++k) {
         c.insert(c.end(), p[k]);            // sequences and sets alike
     }
@@ -2363,14 +2400,18 @@ void nd_into(const NDArray& a, C& c, std::true_type) {
         throw type_error("cannot convert an N-D array of more than one dimension to a container of numbers "
                          "(use a container of containers for its rows)");
     }
+
     typedef typename C::value_type T;
     const std::size_t n = static_cast<std::size_t>(a.numel());
     check_count(c, n);
+
     if (view_fits<T>(a) && sizeof(T) * n == a.nbytes()) {
         fill_from(c, reinterpret_cast<const T*>(a.bytes()), n);   // the same element type: copied as it is
         return;
     }
+
     reserve_if(c, n);
+
     for (std::size_t k = 0; k < n; ++k) {
         put_item(c, k, nd_element_as<T>(a, k));
     }
@@ -2382,9 +2423,11 @@ void nd_into(const NDArray& a, C& c, std::false_type) {
     if (a.dims.size() < 2) {
         throw type_error("cannot convert a 1-D array to a container of containers");
     }
+
     std::vector<Value> rows = nd_rows(a);
     check_count(c, rows.size());
     reserve_if(c, rows.size());
+
     for (std::size_t k = 0; k < rows.size(); ++k) {
         put_item(c, k, rows[k].get<typename C::value_type>());
     }
@@ -2396,16 +2439,20 @@ template <typename C, typename std::enable_if<detail::is_sequence<C>::value, int
 void from_jdata(const Value& j, C& c) {
     typedef typename C::value_type T;
     c = C();
+
     if (j.is_ndarray()) {
         detail::nd_into(j.nd(), c, std::integral_constant<bool, detail::nd_traits<T>::ok>());
         return;
     }
+
     if (!j.is_array()) {
         detail::kind_error("a container", j);
     }
+
     const std::vector<Value>& items = j.array_items();
     detail::check_count(c, items.size());
     detail::reserve_if(c, items.size());
+
     for (std::size_t k = 0; k < items.size(); ++k) {
         detail::put_item(c, k, items[k].get<T>());
     }
@@ -2417,6 +2464,7 @@ void from_jdata(const Value& j, C& c) {
 template <typename M, typename std::enable_if<detail::is_string_map<M>::value, int>::type = 0>
 void to_jdata(Value& j, const M& m) {
     j = Value::object();
+
     for (typename M::const_iterator it = m.begin(); it != m.end(); ++it) {
         j.append(it->first, Value(it->second));
     }
@@ -2427,8 +2475,10 @@ void from_jdata(const Value& j, M& m) {
     if (!j.is_object()) {
         detail::kind_error("a map", j);
     }
+
     m.clear();
     const Members& ms = j.members();
+
     for (std::size_t k = 0; k < ms.size(); ++k) {
         m[ms[k].first] = ms[k].second.template get<typename M::mapped_type>();
     }
@@ -2438,6 +2488,7 @@ void from_jdata(const Value& j, M& m) {
 template <typename M, typename std::enable_if<detail::is_other_map<M>::value, int>::type = 0>
 void to_jdata(Value& j, const M& m) {
     j = Value::array();
+
     for (typename M::const_iterator it = m.begin(); it != m.end(); ++it) {
         j.push_back(Value::array({Value(it->first), Value(it->second)}));
     }
@@ -2448,11 +2499,14 @@ void from_jdata(const Value& j, M& m) {
     if (!j.is_array()) {
         detail::kind_error("a map", j);
     }
+
     m.clear();
+
     for (const Value& p : j.array_items()) {
         if (!p.is_array() || p.size() != 2) {
             throw type_error("a map's items must be [key, value] pairs");
         }
+
         m.insert(std::make_pair(p.at(0).template get<typename M::key_type>(), p.at(1).template get<typename M::mapped_type>()));
     }
 }
@@ -2468,6 +2522,7 @@ void from_jdata(const Value& j, std::pair<A, B>& p) {
     if (!j.is_array() || j.size() != 2) {
         detail::kind_error("a pair", j);
     }
+
     j.at(0).get_to(p.first);
     j.at(1).get_to(p.second);
 }
@@ -2481,6 +2536,7 @@ void from_jdata(const Value& j, std::tuple<T...>& t) {
     if (!j.is_array() || j.size() != sizeof...(T)) {
         detail::kind_error("a tuple", j);
     }
+
     detail::tuple_from(j, t, typename detail::make_index_seq<sizeof...(T)>::type());
 }
 
@@ -2513,7 +2569,7 @@ T Value::value(const std::string& key, const T& def) const {
  */
 template <typename T>
 class ndview {
-public:
+  public:
     typedef T value_type;
     typedef T* iterator;
 
@@ -2536,9 +2592,11 @@ public:
         static_assert(sizeof...(I) > 0, "give at least one index");
         const std::uint64_t idx[] = {static_cast<std::uint64_t>(i)...};
         std::uint64_t off = 0;
+
         for (std::size_t k = 0; k < sizeof...(I) && k < dims_.size(); ++k) {
             off += idx[k] * strides_[k];
         }
+
         return p_[off];
     }
 
@@ -2546,17 +2604,22 @@ public:
     T& at(I... i) const {
         static_assert(sizeof...(I) > 0, "give at least one index");
         const std::uint64_t idx[] = {static_cast<std::uint64_t>(i)...};
+
         if (sizeof...(I) != dims_.size()) {
             throw out_of_range("an array of " + std::to_string(static_cast<unsigned long long>(dims_.size())) + " dimensions takes as many indices");
         }
+
         std::uint64_t off = 0;
+
         for (std::size_t k = 0; k < dims_.size(); ++k) {
             if (idx[k] >= dims_[k]) {
                 throw out_of_range("index " + std::to_string(static_cast<unsigned long long>(idx[k])) + " of dimension " +
                                    std::to_string(static_cast<unsigned long long>(k)) + " is past its extent");
             }
+
             off += idx[k] * strides_[k];
         }
+
         return p_[off];
     }
 
@@ -2585,7 +2648,7 @@ public:
         return p_ + n_;
     }
 
-private:
+  private:
     T* p_;
     std::vector<std::uint64_t> dims_, strides_;
     Order order_;
@@ -2606,18 +2669,22 @@ template <typename T>
 ndview<T> Value::nd() {
     static_assert(sizeof(bool) == 1, "jdai stores logical arrays as one byte per element");
     NDArray& a = nd_mut();
+
     if (!detail::view_fits<T>(a)) {
         detail::view_error<T>(a);
     }
+
     return ndview<T>(reinterpret_cast<T*>(a.mutable_bytes()), a.dims, a.order);
 }
 
 template <typename T>
 ndview<const T> Value::nd() const {
     const NDArray& a = nd();
+
     if (!detail::view_fits<T>(a)) {
         detail::view_error<T>(a);
     }
+
     return ndview<const T>(reinterpret_cast<const T*>(a.bytes()), a.dims, a.order);
 }
 
@@ -2626,7 +2693,7 @@ namespace detail {
 /** @brief An element of ndarray()'s nested braces: a number of any arithmetic type (kept with its
  *  type) or a list of elements; the inner braces of {{1, 2}, {3, 4}} are lists */
 class nd_elem {
-public:
+  public:
     template <typename T, typename std::enable_if<std::is_arithmetic<T>::value, int>::type = 0>
     nd_elem(T x) : list_(false), num_(x) {}
     nd_elem(std::initializer_list<nd_elem> items) : list_(true), sub_(items) {}
@@ -2641,7 +2708,7 @@ public:
         return sub_;
     }
 
-private:
+  private:
     bool list_;
     Value num_;
     std::vector<nd_elem> sub_;
@@ -2688,9 +2755,11 @@ template <typename T>
 Value zeros(const std::vector<std::uint64_t>& dims, Order order = Order::RowMajor) {
     static_assert(detail::nd_traits<T>::ok, "an N-D array holds numbers, booleans or complex numbers");
     NDArray a = NDArray::make(detail::nd_traits<T>::dtype(), dims, order, detail::nd_traits<T>::complex);
+
     if (a.nbytes()) {
         std::memset(a.mutable_bytes(), 0, a.nbytes());
     }
+
     return Value(std::move(a));
 }
 
@@ -2700,14 +2769,18 @@ template <typename T>
 Value ndarray(const std::vector<std::uint64_t>& dims, const std::vector<T>& data, Order order = Order::RowMajor) {
     Value v = zeros<T>(dims, order);
     NDArray& a = v.nd_mut();
+
     if (a.numel() != data.size()) {
         throw out_of_range("ndarray(): " + std::to_string(static_cast<unsigned long long>(data.size())) + " elements for " +
                            std::to_string(static_cast<unsigned long long>(a.numel())));
     }
+
     const std::size_t es = dtype_size(a.dtype);
+
     for (std::size_t k = 0; k < data.size(); ++k) {
         detail::nd_store(a.mutable_bytes(), es, k, data[k]);
     }
+
     return v;
 }
 
@@ -2842,7 +2915,7 @@ struct MmapEntry {
 
 /** @brief A JSON-Mmap table */
 struct MmapTable {
-    std::vector<std::pair<std::string, Value> > meta;   ///< records whose name is not a path
+    std::vector<std::pair<std::string, Value>> meta;   ///< records whose name is not a path
     std::vector<MmapEntry> entries;
 
     /** @brief The locator of a path, nullptr when absent */
@@ -3022,7 +3095,7 @@ Value load(const std::string& path, const LoadOptions& o = LoadOptions());
  *        mapped file
  */
 class ChunkedArray {
-public:
+  public:
     /** @brief false when key is not such an array, or the file has no table that locates it */
     bool open(const std::string& path, const std::string& key, const LoadOptions& o = LoadOptions());
 
@@ -3058,7 +3131,7 @@ public:
 
     struct Impl;
 
-private:
+  private:
     friend struct ChunkedArrayAccess;
     bool attach(const std::shared_ptr<Impl>& d, const std::string& path, const std::string& key, const LoadOptions& o, std::size_t at);
     std::shared_ptr<Impl> d_;
@@ -3187,7 +3260,7 @@ namespace jdai {
 struct SaveOptions;
 
 class BjdataStream {
-public:
+  public:
     /** @brief o: as for save() (BJData); table: write a JSON-Mmap table */
     BjdataStream(const SaveOptions& o, bool table);
     ~BjdataStream();
@@ -3224,7 +3297,7 @@ public:
 
     struct Impl;
 
-private:
+  private:
     std::unique_ptr<Impl> d_;
 };
 
@@ -5909,7 +5982,7 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
 
 #if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
-#include <emscripten/threading.h>
+    #include <emscripten/threading.h>
 #endif
 
 namespace jdai {
@@ -5996,7 +6069,7 @@ namespace {
 
 /** @brief Threads kept for every fork_join; a thread waiting for its own tasks runs queued ones */
 class Pool {
-public:
+  public:
     void run(std::size_t n, const std::function<void(std::size_t)>& f) {
         struct Group {
             std::atomic<std::size_t> left;
@@ -6020,14 +6093,18 @@ public:
             std::lock_guard<std::mutex> lock(m_);
 
             for (std::size_t k = 1; k < n; ++k) {
-                q_.push_back([task, k]() { task(k); });
+                q_.push_back([task, k]() {
+                    task(k);
+                });
             }
 
             // threads start on the main thread only: one a pthread starts is proxied to the main
             // thread, which may be busy waiting here; the tasks get done either way, since a
             // waiting thread runs queued tasks itself
             while (emscripten_is_main_runtime_thread() && workers_.size() + 1 < std::min<std::size_t>(std::max<std::size_t>(n, static_cast<std::size_t>(threads())), kMax)) {
-                workers_.push_back(std::thread([this]() { loop(); }));
+                workers_.push_back(std::thread([this]() {
+                    loop();
+                }));
                 workers_.back().detach();
             }
         }
@@ -6060,11 +6137,11 @@ public:
         }
     }
 
-private:
+  private:
     static const std::size_t kMax = 64;
     std::mutex m_;
     std::condition_variable cv_;
-    std::deque<std::function<void()> > q_;
+    std::deque<std::function<void()>> q_;
     std::vector<std::thread> workers_;
 
     void loop() {
@@ -6073,7 +6150,9 @@ private:
 
             {
                 std::unique_lock<std::mutex> lock(m_);
-                cv_.wait(lock, [this]() { return !q_.empty(); });
+                cv_.wait(lock, [this]() {
+                    return !q_.empty();
+                });
                 t = std::move(q_.front());
                 q_.pop_front();
             }
@@ -6185,7 +6264,7 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f) {
 #include <vector>
 
 #if defined(_MSC_VER) && !defined(__clang__)
-#include <intrin.h>
+    #include <intrin.h>
 #endif
 
 namespace jdai {
@@ -6198,6 +6277,7 @@ inline int ctz64(std::uint64_t x) {
     _BitScanForward64(&i, x);
     return static_cast<int>(i);
 #else
+
     if (_BitScanForward(&i, static_cast<unsigned long>(x))) {
         return static_cast<int>(i);
     }
@@ -6268,10 +6348,10 @@ inline bool dims_product(const std::vector<std::uint64_t>& d, std::uint64_t& n) 
 // intrinsics need -mavx2 for the whole file). Included here, at file scope: the intrinsic types
 // declared inside a namespace are hidden from a later <intrin.h> (MinGW) by the include guard
 #if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
-#define JDAI_AVX2_ADLER 1
-#include <immintrin.h>
+    #define JDAI_AVX2_ADLER 1
+    #include <immintrin.h>
 #else
-#define JDAI_AVX2_ADLER 0
+    #define JDAI_AVX2_ADLER 0
 #endif
 
 namespace jdai {
@@ -7907,7 +7987,7 @@ Pieces inflate_pieces(const std::uint8_t* p, std::size_t n, std::size_t limit, s
     // or past the next segment that decoded, and go on chaining from there
     std::size_t at = 0;
 
-    auto add = [&](Buf&& b, std::uint32_t sum) {
+    auto add = [&](Buf && b, std::uint32_t sum) {
         r.total += b.size();
 
         if (limit && r.total > limit) {
@@ -8462,24 +8542,32 @@ int pick(int level, int def, int maxlevel) {
 /** @brief Whether a known method's code is in this build (JDAI_NO_LZMA, JDAI_NO_LZ4, JDAI_NO_LABELAC, JDAI_NO_ZSTD) */
 bool built_in(const char* m) {
 #ifdef JDAI_NO_LZMA
+
     if (!std::strcmp(m, "lzma") || !std::strcmp(m, "lzip") || !std::strcmp(m, "xz")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_LZ4
+
     if (!std::strcmp(m, "lz4") || !std::strcmp(m, "lz4hc")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_LABELAC
+
     if (!std::strcmp(m, "labelac") || !std::strcmp(m, "slabelac")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_ZSTD
+
     if (!std::strcmp(m, "zstd")) {
         return false;
     }
+
 #endif
     (void)m;
     return true;
@@ -8770,13 +8858,13 @@ struct NoInit : std::allocator<T> {
         ::new (static_cast<void*>(p)) U;
     }
     template <class U, class... A>
-    void construct(U* p, A&&... a) {
+    void construct(U* p, A&& ... a) {
         ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
     }
 };
 
 /** @brief A frame's output while it is decoded (no zero-fill on growth) */
-typedef std::vector<std::uint8_t, NoInit<std::uint8_t> > FrameBytes;
+typedef std::vector<std::uint8_t, NoInit<std::uint8_t>> FrameBytes;
 
 // Frame buffers kept for reuse (at most kPoolBytes in all): a large payload is decoded frame by
 // frame into buffers of a few MiB, and memory freed back to the system and allocated again must be
@@ -12491,10 +12579,21 @@ Bytes values_of(const std::uint32_t* sym, const Header& h) {
     }
 
     switch (es) {
-        case 1: write_values<std::uint8_t>(sym, count, h.values, out.data()); break;
-        case 2: write_values<std::uint16_t>(sym, count, h.values, out.data()); break;
-        case 4: write_values<std::uint32_t>(sym, count, h.values, out.data()); break;
-        default: write_values<std::uint64_t>(sym, count, h.values, out.data()); break;
+        case 1:
+            write_values<std::uint8_t>(sym, count, h.values, out.data());
+            break;
+
+        case 2:
+            write_values<std::uint16_t>(sym, count, h.values, out.data());
+            break;
+
+        case 4:
+            write_values<std::uint32_t>(sym, count, h.values, out.data());
+            break;
+
+        default:
+            write_values<std::uint64_t>(sym, count, h.values, out.data());
+            break;
     }
 
     return out;
@@ -13012,6 +13111,7 @@ Buffer allocate_bytes(std::size_t n) {
             return b;
         }
     }
+
 #endif
     // one allocation, 64-byte aligned inside; the owner frees the original pointer
     std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
@@ -13034,7 +13134,7 @@ Buffer allocate_bytes(std::size_t n) {
 namespace {
 
 class DefaultAllocator : public Allocator {
-public:
+  public:
     Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
         return allocate_bytes(nbytes);
     }
@@ -13473,20 +13573,28 @@ const char* Value::type_name() const {
     switch (kind_) {
         case Null:
             return "null";
+
         case Bool:
             return "boolean";
+
         case Number:
             return "number";
+
         case String:
             return "string";
+
         case Array:
             return "array";
+
         case Object:
             return "object";
+
         case ND:
             return "ndarray";
+
         case Ext:
             return "extension";
+
         case BigNum:
             return "bignum";
     }
@@ -13610,10 +13718,12 @@ bool Value::empty() const {
     switch (kind_) {
         case Null:
             return true;
+
         case Array:
         case Object:
         case ND:
             return size() == 0;
+
         default:
             return false;
     }
@@ -13624,25 +13734,32 @@ void Value::clear() {
         case Bool:
             u_.u = 0;
             break;
+
         case Number:
             u_.u = 0;                       // 0 in every type (integers and +0.0)
             break;
+
         case String:
         case BigNum:
             str_mut().clear();
             break;
+
         case Array:
             *this = array();
             break;
+
         case Object:
             *this = object();
             break;
+
         case ND:
             *this = Value(NDArray::make(nd().dtype, std::vector<std::uint64_t>(1, 0), nd().order, nd().complex));
             break;
+
         case Ext:
             *this = extension(ext().type, std::vector<std::uint8_t>());
             break;
+
         default:
             break;
     }
@@ -19568,8 +19685,8 @@ struct JsonReader {
             if (dropped == 0) {
                 if (!neg) {
                     return mant <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
-                               ? Value::integer(static_cast<std::int64_t>(mant), DType::Int64)
-                               : Value::uinteger(mant, DType::UInt64);
+                           ? Value::integer(static_cast<std::int64_t>(mant), DType::Int64)
+                           : Value::uinteger(mant, DType::UInt64);
                 }
 
                 if (mant <= (std::uint64_t(1) << 63)) {
@@ -19844,6 +19961,7 @@ struct JsonReader {
                 Value v = value(p);
                 m.push_back(std::make_pair(std::move(key), std::move(v)));
             }
+
             p = skip(p);
 
             if (p < n && s[p] == ',') {
@@ -20797,7 +20915,7 @@ struct Props {
 };
 
 class Parser {
-public:
+  public:
     Parser(const char* p, std::size_t n, const JsonReadOptions& o) : s_(p), n_(n), o_(o) {}
 
     std::vector<Value> documents() {
@@ -20866,7 +20984,7 @@ public:
         return docs;
     }
 
-private:
+  private:
     const char* s_;
     std::size_t n_;
     const JsonReadOptions& o_;
@@ -21871,26 +21989,87 @@ private:
             }
 
             switch (e) {
-                case '0': r += '\0'; break;
-                case 'a': r += '\a'; break;
-                case 'b': r += '\b'; break;
-                case 't': case '\t': r += '\t'; break;
-                case 'n': r += '\n'; break;
-                case 'v': r += '\v'; break;
-                case 'f': r += '\f'; break;
-                case 'r': r += '\r'; break;
-                case 'e': r += '\x1b'; break;
-                case ' ': r += ' '; break;
-                case '"': r += '"'; break;
-                case '/': r += '/'; break;
-                case '\\': r += '\\'; break;
-                case 'N': yaml_put_utf8(r, 0x85); break;
-                case '_': yaml_put_utf8(r, 0xA0); break;
-                case 'L': yaml_put_utf8(r, 0x2028); break;
-                case 'P': yaml_put_utf8(r, 0x2029); break;
-                case 'x': hex = 2; break;
-                case 'u': hex = 4; break;
-                case 'U': hex = 8; break;
+                case '0':
+                    r += '\0';
+                    break;
+
+                case 'a':
+                    r += '\a';
+                    break;
+
+                case 'b':
+                    r += '\b';
+                    break;
+
+                case 't':
+                case '\t':
+                    r += '\t';
+                    break;
+
+                case 'n':
+                    r += '\n';
+                    break;
+
+                case 'v':
+                    r += '\v';
+                    break;
+
+                case 'f':
+                    r += '\f';
+                    break;
+
+                case 'r':
+                    r += '\r';
+                    break;
+
+                case 'e':
+                    r += '\x1b';
+                    break;
+
+                case ' ':
+                    r += ' ';
+                    break;
+
+                case '"':
+                    r += '"';
+                    break;
+
+                case '/':
+                    r += '/';
+                    break;
+
+                case '\\':
+                    r += '\\';
+                    break;
+
+                case 'N':
+                    yaml_put_utf8(r, 0x85);
+                    break;
+
+                case '_':
+                    yaml_put_utf8(r, 0xA0);
+                    break;
+
+                case 'L':
+                    yaml_put_utf8(r, 0x2028);
+                    break;
+
+                case 'P':
+                    yaml_put_utf8(r, 0x2029);
+                    break;
+
+                case 'x':
+                    hex = 2;
+                    break;
+
+                case 'u':
+                    hex = 4;
+                    break;
+
+                case 'U':
+                    hex = 8;
+                    break;
+
                 default:
                     bad(line, std::string("an unknown escape: \\") + e);
             }
@@ -21905,7 +22084,7 @@ private:
                 for (int k = 0; k < hex; ++k) {
                     const char h = t[at++];
                     cp = cp * 16 + static_cast<std::uint32_t>(h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10
-                                                              : h >= 'A' && h <= 'F' ? h - 'A' + 10 : (bad(line, "a bad hex digit in an escape"), 0));
+                            : h >= 'A' && h <= 'F' ? h - 'A' + 10 : (bad(line, "a bad hex digit in an escape"), 0));
                 }
 
                 // a UTF-16 surrogate pair (😀)
@@ -22217,14 +22396,37 @@ void quote(std::string& out, const std::string& s) {
         const unsigned char c = static_cast<unsigned char>(s[k]);
 
         switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\t': out += "\\t"; break;
-            case '\r': out += "\\r"; break;
-            case '\b': out += "\\b"; break;
-            case '\f': out += "\\f"; break;
-            case '\0': out += "\\0"; break;
+            case '"':
+                out += "\\\"";
+                break;
+
+            case '\\':
+                out += "\\\\";
+                break;
+
+            case '\n':
+                out += "\\n";
+                break;
+
+            case '\t':
+                out += "\\t";
+                break;
+
+            case '\r':
+                out += "\\r";
+                break;
+
+            case '\b':
+                out += "\\b";
+                break;
+
+            case '\f':
+                out += "\\f";
+                break;
+
+            case '\0':
+                out += "\\0";
+                break;
 
             default:
                 if (c < 0x20 || c == 0x7F) {
@@ -22265,7 +22467,7 @@ std::string yaml_numbers(const std::string& json) {
 }
 
 class YamlWriter {
-public:
+  public:
     YamlWriter(const YamlWriteOptions& o, std::string& out) : out_(out) {
         j_.nonfinite = JsonWriteOptions::NonFiniteLiteral;
         j_.float_digits = o.float_digits;
@@ -22284,7 +22486,7 @@ public:
         }
     }
 
-private:
+  private:
     enum Kind { kInline, kMap, kSeq };
 
     std::string& out_;
@@ -24858,7 +25060,7 @@ struct BjWriter {
     }
 
     /** @brief Field kinds for columns of values (one column per key); false if they do not qualify */
-    bool soa_fields(const std::vector<std::vector<const Value*> >& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
+    bool soa_fields(const std::vector<std::vector<const Value*>>& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
         out.clear();
 
         for (std::size_t f = 0; f < names.size(); ++f) {
@@ -24919,7 +25121,7 @@ struct BjWriter {
                     return false;
                 }
 
-                std::vector<std::vector<const Value*> > subcols(subnames.size());
+                std::vector<std::vector<const Value*>> subcols(subnames.size());
 
                 for (std::size_t r = 0; r < col.size(); ++r) {
                     if (!same_keys(*col[r], subnames)) {
@@ -24981,7 +25183,7 @@ struct BjWriter {
                         return false;
                     }
                 } else if (x.is_number() ? x.dtype() != dt && !(dtype_is_integer(dt) && dtype_is_integer(x.dtype()))   // (int_column: they fit dt)
-                                         : !(x.is_ndarray() && x.nd().numel() == 1 && x.nd().dtype == dt && !x.nd().complex)) {
+                           : !(x.is_ndarray() && x.nd().numel() == 1 && x.nd().dtype == dt && !x.nd().complex)) {
                     return false;
                 }
             }
@@ -25106,7 +25308,7 @@ struct BjWriter {
     }
 
     /** @brief Per-field column bytes; offset tables go to deferred in field order */
-    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*> >& cs, bool row,
+    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row,
                  std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
         for (std::size_t f = 0; f < fs.size(); ++f) {
             const SoaField& fd = fs[f];
@@ -25199,7 +25401,7 @@ struct BjWriter {
                 }
 
                 case SoaField::Sub: {
-                    std::vector<std::vector<const Value*> > subcols(fd.sub.size());
+                    std::vector<std::vector<const Value*>> subcols(fd.sub.size());
 
                     for (std::size_t r = 0; r < col.size(); ++r) {
                         for (std::size_t s = 0; s < fd.sub.size(); ++s) {
@@ -25301,7 +25503,7 @@ struct BjWriter {
             return false;
         }
 
-        std::vector<std::vector<const Value*> > cols(names.size());
+        std::vector<std::vector<const Value*>> cols(names.size());
 
         for (std::size_t r = 0; r < recs.size(); ++r) {
             if (!same_keys(*recs[r], names)) {
@@ -26018,7 +26220,8 @@ struct MpReader {
     /** @brief A typed N-D array (0xc1 and its type read): D, the dimensions, the values */
     Value typed_array(std::size_t& p, std::uint8_t type) {
         static const DType types[] = {DType::Single, DType::Double, DType::UInt8, DType::UInt16, DType::UInt32,
-                                      DType::UInt64, DType::Int8, DType::Int16, DType::Int32, DType::Int64};
+                                      DType::UInt64, DType::Int8, DType::Int16, DType::Int32, DType::Int64
+                                     };
         const DType t = types[type - 0xCA];
         const std::size_t es = dtype_size(t);
         const std::size_t at = p;
@@ -26521,17 +26724,51 @@ struct MpWriter {
         unsigned mk;
 
         switch (t) {
-            case DType::Single: mk = 0xCA; break;
-            case DType::Double: mk = 0xCB; break;
-            case DType::UInt16: mk = 0xCD; break;
-            case DType::UInt32: mk = 0xCE; break;
-            case DType::UInt64: mk = 0xCF; break;
-            case DType::Int8: mk = 0xD0; break;
-            case DType::Int16: mk = 0xD1; break;
-            case DType::Int32: mk = 0xD2; break;
-            case DType::Int64: mk = 0xD3; break;
-            case DType::Half: mk = 0xCA; t = DType::Single; break;
-            default: mk = 0xCC; t = DType::UInt8; break;
+            case DType::Single:
+                mk = 0xCA;
+                break;
+
+            case DType::Double:
+                mk = 0xCB;
+                break;
+
+            case DType::UInt16:
+                mk = 0xCD;
+                break;
+
+            case DType::UInt32:
+                mk = 0xCE;
+                break;
+
+            case DType::UInt64:
+                mk = 0xCF;
+                break;
+
+            case DType::Int8:
+                mk = 0xD0;
+                break;
+
+            case DType::Int16:
+                mk = 0xD1;
+                break;
+
+            case DType::Int32:
+                mk = 0xD2;
+                break;
+
+            case DType::Int64:
+                mk = 0xD3;
+                break;
+
+            case DType::Half:
+                mk = 0xCA;
+                t = DType::Single;
+                break;
+
+            default:
+                mk = 0xCC;
+                t = DType::UInt8;
+                break;
         }
 
         if (a.dims.size() > 255) {
@@ -27180,7 +27417,7 @@ std::string utf8_of_units(const std::vector<double>& u, std::size_t from, std::s
 struct Decoder {
     const DecodeOptions& o;
     // arrays decoded ahead, in parallel, in the order any() meets them (nullptr: decode inline)
-    mutable const std::vector<std::pair<bool, Value> >* pre = nullptr;
+    mutable const std::vector<std::pair<bool, Value>>* pre = nullptr;
     mutable std::size_t next_pre = 0;
 
     explicit Decoder(const DecodeOptions& opt) : o(opt) {}
@@ -27857,7 +28094,7 @@ struct Decoder {
                 }
 
                 // not an array after all (a shape kept annotated): its members, decoded here
-                const std::vector<std::pair<bool, Value> >* saved = pre;
+                const std::vector<std::pair<bool, Value>>* saved = pre;
                 pre = nullptr;
                 Value d = any_members(v, changed);
                 pre = saved;
@@ -28113,8 +28350,8 @@ struct Encoder {
             }
 
             codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
-                           : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
-                                           : codec::compress(m0.c_str(), p, n, o.level, co);
+                             : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
+                             : codec::compress(m0.c_str(), p, n, o.level, co);
 
             for (std::size_t k = ms.size() - 1; k-- > 0;) {
                 z = codec::compress(ms[k].c_str(), z.data(), z.size(), o.level, co);
@@ -28562,7 +28799,7 @@ Value jdata_decode(const Value& v, const DecodeOptions& o) {
     }
 
     // several arrays: decoded side by side, each with its share of the threads
-    std::vector<std::pair<bool, Value> > done(jobs.size());
+    std::vector<std::pair<bool, Value>> done(jobs.size());
     parallel_jobs(jobs.size(), [&](std::size_t k) {
         Decoder dk(o);
         done[k].first = dk.array(*jobs[k], done[k].second) || dk.bytestream(*jobs[k], done[k].second);
@@ -28732,11 +28969,11 @@ Value nd_item(const NDArray& a, std::uint64_t k) {
 
     switch (a.dtype) {
 #define JDAI_ITEM(D, C, MAKE) \
-    case DType::D: { \
-        C x; \
-        std::memcpy(&x, p, sizeof(C)); \
-        return MAKE; \
-    }
+case DType::D: { \
+    C x; \
+    std::memcpy(&x, p, sizeof(C)); \
+    return MAKE; \
+}
         JDAI_ITEM(Int8, std::int8_t, Value::integer(x, DType::Int8))
         JDAI_ITEM(Int16, std::int16_t, Value::integer(x, DType::Int16))
         JDAI_ITEM(Int32, std::int32_t, Value::integer(x, DType::Int32))
@@ -28750,8 +28987,10 @@ Value nd_item(const NDArray& a, std::uint64_t k) {
         JDAI_ITEM(Single, float, Value::number(DType::Single, x))
         JDAI_ITEM(Double, double, Value::number(DType::Double, x))
 #undef JDAI_ITEM
+
         case DType::Bool:
             return Value(*p != 0);
+
         case DType::Char:
             break;
     }
@@ -29088,40 +29327,51 @@ void put_number(std::uint8_t* p, DType t, const Value& v) {
         case DType::Bool:
             *p = (v.is_bool() ? v.as_bool() : v.as_double() != 0) ? 1 : 0;
             break;
+
         case DType::Int8:
             put_as<std::int8_t>(p, v);
             break;
+
         case DType::UInt8:
         case DType::Byte:
         case DType::Char:
             put_as<std::uint8_t>(p, v);
             break;
+
         case DType::Int16:
             put_as<std::int16_t>(p, v);
             break;
+
         case DType::UInt16:
             put_as<std::uint16_t>(p, v);
             break;
+
         case DType::Int32:
             put_as<std::int32_t>(p, v);
             break;
+
         case DType::UInt32:
             put_as<std::uint32_t>(p, v);
             break;
+
         case DType::Int64:
             put_as<std::int64_t>(p, v);
             break;
+
         case DType::UInt64:
             put_as<std::uint64_t>(p, v);
             break;
+
         case DType::Half: {
             const std::uint16_t h = float_to_half(static_cast<float>(v.as_double()));
             std::memcpy(p, &h, 2);
             break;
         }
+
         case DType::Single:
             put_as<float>(p, v);
             break;
+
         case DType::Double:
             put_as<double>(p, v);
             break;
@@ -30386,7 +30636,7 @@ std::string record_prefix(const std::string& path, bool json) {
         return "{\"_DataInfo_\":{\"_DataReplaces_\":\"" + q + "\"},\"_DataRecord_\":";
     }
 
-    const auto key = [](std::string& b, const std::string& k) {
+    const auto key = [](std::string & b, const std::string & k) {
         b.push_back('U');
         b.push_back(static_cast<char>(k.size()));
         b += k;
@@ -30451,7 +30701,7 @@ namespace internal {
 /** @brief The roots after the document: [start, end) of root k at span[k - 1] (outside the unnamed
  *         namespace, as ChunkedArray::Impl holds them) */
 struct Roots {
-    std::vector<std::pair<std::size_t, std::size_t> > span;
+    std::vector<std::pair<std::size_t, std::size_t>> span;
     bool scanned = false;
 
     void scan(Format f, const std::uint8_t* p, std::size_t n, std::size_t docend, const LoadOptions& o) {
@@ -30513,7 +30763,7 @@ template <class F>
 void walk_stubs(Value& v0, const std::string& base, F lookup) {
     struct Walk {
         F& lookup;
-        std::vector<std::pair<const std::string*, std::uint64_t> > steps;   // (name or null, index)
+        std::vector<std::pair<const std::string*, std::uint64_t>> steps;   // (name or null, index)
         std::string base;
 
         std::string here() const {
@@ -30571,7 +30821,7 @@ void walk_stubs(Value& v0, const std::string& base, F lookup) {
 /** @brief The stubs inside v (whose path is path) replaced by their records' values (read from the file) */
 void resolve_stubs(Format f, const std::uint8_t* p, std::size_t n, std::size_t docend, Roots& roots, const LoadOptions& o, Value& v,
                    const std::string& path) {
-    walk_stubs(v, path, [&](std::uint64_t k, const std::string& at, Value& out) {
+    walk_stubs(v, path, [&](std::uint64_t k, const std::string & at, Value & out) {
         roots.scan(f, p, n, docend, o);
         return replacement(f, p, n, roots, k, at, o, out);
     });
@@ -30622,7 +30872,7 @@ bool jdata_replace(Value& roots) {
     }
 
     // the document is the root after the table; "$k" is root 1 + k
-    walk_stubs(r[1], "$", [&](std::uint64_t k, const std::string& at, Value& out) {
+    walk_stubs(r[1], "$", [&](std::uint64_t k, const std::string & at, Value & out) {
         std::string of;
 
         if (k == 0 || 1 + k >= r.size() || !replacement_record(r[static_cast<std::size_t>(1 + k)], &of) || of != at) {
@@ -31097,11 +31347,28 @@ std::string text_of_value(const Value* v) {
 /** @brief Bytes of a BJData integer of marker m (0: not an integer marker) */
 std::size_t int_bytes(std::uint8_t m) {
     switch (m) {
-        case 'i': case 'U': case 'C': return 1;
-        case 'I': case 'u': case 'h': return 2;
-        case 'l': case 'm': case 'd': return 4;
-        case 'L': case 'M': case 'D': return 8;
-        default: return 0;
+        case 'i':
+        case 'U':
+        case 'C':
+            return 1;
+
+        case 'I':
+        case 'u':
+        case 'h':
+            return 2;
+
+        case 'l':
+        case 'm':
+        case 'd':
+            return 4;
+
+        case 'L':
+        case 'M':
+        case 'D':
+            return 8;
+
+        default:
+            return 0;
     }
 }
 
@@ -31317,7 +31584,7 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
         return false;
     }
 
-    const auto uints = [](const Value& w, std::vector<std::uint64_t>& out) {
+    const auto uints = [](const Value & w, std::vector<std::uint64_t>& out) {
         const Value dv = jdata_decode(w);
 
         if (dv.is_ndarray()) {
@@ -31387,7 +31654,7 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
         return false;
     }
 
-    const auto truthy_of = [](const Value* x) {
+    const auto truthy_of = [](const Value * x) {
         return x && ((x->is_bool() && x->as_bool()) || (x->is_number() && x->as_double() != 0));
     };
     d->cpx = truthy_of(jdata_field(d->annot, "_ArrayIsComplex_"));
@@ -31664,7 +31931,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
     // the new records, numbered after the roots there are; their stubs must fit the slots
     std::uint64_t next = d.roots.span.size();
     std::string tail;
-    std::vector<std::pair<std::size_t, std::string> > stubs;    // (slot index in jobs, bytes)
+    std::vector<std::pair<std::size_t, std::string>> stubs;    // (slot index in jobs, bytes)
 
     for (std::size_t t = 0; t < jobs.size(); ++t) {
         Job& j = jobs[t];
@@ -31711,7 +31978,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         throw Error("cannot open " + d.path + " for update");
     }
 
-    const auto put = [&](std::size_t at, const std::string& b) {
+    const auto put = [&](std::size_t at, const std::string & b) {
         if (std::fseek(f, static_cast<long>(at), SEEK_SET) != 0 || std::fwrite(b.data(), 1, b.size(), f) != b.size()) {
             std::fclose(f);
             throw Error("cannot write the update");
@@ -32217,7 +32484,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
                 const std::string av = save_bytes(held, sa);
                 const std::uint64_t ab = std::min(a->before, a->start - 1);
 
-                        if (av.size() <= ab + a->length + a->after) {
+                if (av.size() <= ab + a->length + a->after) {
                     e = a;                  // written in place of the value holding it
                     kp = a->path;
                     top = false;
@@ -32242,6 +32509,7 @@ void update(const std::string& path, const std::string& key, const Value& v, con
         nvsize = nv.size();
         pieces.push_back(Piece(reinterpret_cast<const std::uint8_t*>(nv.data()), nv.size()));
     }
+
     const char pad = json ? ' ' : 'N';
     const bool stale = fb && fb->is_number() && fb->as_double() != static_cast<double>(n);
     const bool located = e && e->fields >= 2 && e->start > 0;
@@ -32577,7 +32845,7 @@ NDArray exportable(const Value& v) {
 
 template <typename Managed>
 Exported<Managed>* make_export(const Value& v) {
-    std::unique_ptr<Exported<Managed> > e(new Exported<Managed>());
+    std::unique_ptr<Exported<Managed>> e(new Exported<Managed>());
     e->a = exportable(v);
     const NDArray& a = e->a;
     const std::size_t nd = a.dims.size();
@@ -32912,572 +33180,572 @@ void* copy_out(const void* p, std::size_t n, std::size_t* outn) {
 
 extern "C" {
 
-const char* jdai_version(void) {
-    return jdai::version();
-}
-
-const char* jdai_last_error(void) {
-    return g_error.c_str();
-}
-
-void jdai_save_options_init(jdai_save_options* o) {
-    if (!o) {
-        return;
+    const char* jdai_version(void) {
+        return jdai::version();
     }
 
-    std::memset(o, 0, sizeof(*o));
-    o->format = JDAI_AUTO;
-    o->encode = 1;
-    o->compress_min = 300;
-    o->keep_order = 1;
-    o->soa = 1;
-}
+    const char* jdai_last_error(void) {
+        return g_error.c_str();
+    }
 
-jdai_value* jdai_load_file(const char* path, jdai_format format, int flags) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (!path) {
-            throw jdai::Error("no file name");
+    void jdai_save_options_init(jdai_save_options* o) {
+        if (!o) {
+            return;
         }
 
-        return own(jdai::load(path, load_options(format, flags)));
-    });
-}
+        std::memset(o, 0, sizeof(*o));
+        o->format = JDAI_AUTO;
+        o->encode = 1;
+        o->compress_min = 300;
+        o->keep_order = 1;
+        o->soa = 1;
+    }
 
-jdai_value* jdai_load_buffer(const void* data, size_t n, jdai_format format, int flags) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (!data && n) {
-            throw jdai::Error("no data");
-        }
+    jdai_value* jdai_load_file(const char* path, jdai_format format, int flags) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (!path) {
+                throw jdai::Error("no file name");
+            }
 
-        return own(jdai::load_bytes(static_cast<const std::uint8_t*>(data), n, load_options(format, flags)));
-    });
-}
+            return own(jdai::load(path, load_options(format, flags)));
+        });
+    }
 
-int jdai_save_file(const char* path, const jdai_value* v, const jdai_save_options* o) {
-    return guard<int>(-1, [&]() {
-        if (!path || !v) {
-            throw jdai::Error("no file name or value");
-        }
+    jdai_value* jdai_load_buffer(const void* data, size_t n, jdai_format format, int flags) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (!data && n) {
+                throw jdai::Error("no data");
+            }
 
-        jdai::save(path, (*V(v)), save_options(o));
-        return 0;
-    });
-}
+            return own(jdai::load_bytes(static_cast<const std::uint8_t*>(data), n, load_options(format, flags)));
+        });
+    }
 
-void* jdai_save_buffer(const jdai_value* v, const jdai_save_options* o, size_t* n) {
-    return guard<void*>(nullptr, [&]() {
-        if (!v) {
-            throw jdai::Error("no value");
-        }
+    int jdai_save_file(const char* path, const jdai_value* v, const jdai_save_options* o) {
+        return guard<int>(-1, [&]() {
+            if (!path || !v) {
+                throw jdai::Error("no file name or value");
+            }
 
-        const std::string b = jdai::save_bytes((*V(v)), save_options(o));
-        return copy_out(b.data(), b.size(), n);
-    });
-}
-
-void jdai_free_buffer(void* p) {
-    std::free(p);
-}
-
-void jdai_free(jdai_value* v) {
-    delete reinterpret_cast<jdai::Value*>(v);
-}
-
-jdai_value* jdai_copy(const jdai_value* v) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(v ? jdai::Value((*V(v))) : jdai::Value());
-    });
-}
-
-jdai_kind jdai_kind_of(const jdai_value* v) {
-    return v ? static_cast<jdai_kind>((*V(v)).kind()) : JDAI_NULL;
-}
-
-size_t jdai_size(const jdai_value* v) {
-    return v ? (*V(v)).size() : 0;
-}
-
-int jdai_equal(const jdai_value* a, const jdai_value* b) {
-    return a && b && (*V(a)) == (*V(b)) ? 1 : 0;
-}
-
-int jdai_get_bool(const jdai_value* v) {
-    return guard<int>(0, [&]() {
-        return v && (*V(v)).as_bool() ? 1 : 0;
-    });
-}
-
-double jdai_get_double(const jdai_value* v) {
-    return guard<double>(0, [&]() {
-        return v ? (*V(v)).as_double() : 0.0;
-    });
-}
-
-int64_t jdai_get_int64(const jdai_value* v) {
-    return guard<int64_t>(0, [&]() {
-        return v ? (*V(v)).as_int64() : 0;
-    });
-}
-
-uint64_t jdai_get_uint64(const jdai_value* v) {
-    return guard<uint64_t>(0, [&]() {
-        return v ? (*V(v)).as_uint64() : 0;
-    });
-}
-
-jdai_dtype jdai_number_dtype(const jdai_value* v) {
-    return v ? static_cast<jdai_dtype>((*V(v)).dtype()) : JDAI_DOUBLE;
-}
-
-const char* jdai_get_string(const jdai_value* v, size_t* len) {
-    return guard<const char*>(nullptr, [&]() {
-        if (!v) {
-            throw jdai::Error("no value");
-        }
-
-        const std::string& s = (*V(v)).str();
-
-        if (len) {
-            *len = s.size();
-        }
-
-        return s.c_str();
-    });
-}
-
-const jdai_value* jdai_array_get(const jdai_value* v, size_t i) {
-    return guard<const jdai_value*>(nullptr, [&]() {
-        if (!v || i >= (*V(v)).array_items().size()) {
-            throw jdai::Error("array index out of range");
-        }
-
-        return H(&(*V(v)).array_items()[i]);
-    });
-}
-
-const char* jdai_object_key(const jdai_value* v, size_t i, size_t* len) {
-    return guard<const char*>(nullptr, [&]() {
-        if (!v || i >= (*V(v)).members().size()) {
-            throw jdai::Error("member index out of range");
-        }
-
-        const std::string& k = (*V(v)).members()[i].first;
-
-        if (len) {
-            *len = k.size();
-        }
-
-        return k.c_str();
-    });
-}
-
-const jdai_value* jdai_object_value(const jdai_value* v, size_t i) {
-    return guard<const jdai_value*>(nullptr, [&]() {
-        if (!v || i >= (*V(v)).members().size()) {
-            throw jdai::Error("member index out of range");
-        }
-
-        return H(&(*V(v)).members()[i].second);
-    });
-}
-
-const jdai_value* jdai_object_find(const jdai_value* v, const char* key) {
-    return guard<const jdai_value*>(nullptr, [&]() -> const jdai_value* {
-        const jdai::Value* x = v && key ? (*V(v)).find(key) : nullptr;
-
-        if (!x) {
-            fail("no such member");
-            return nullptr;
-        }
-
-        return H(x);
-    });
-}
-
-jdai_dtype jdai_nd_dtype(const jdai_value* v) {
-    return guard<jdai_dtype>(JDAI_DOUBLE, [&]() {
-        return static_cast<jdai_dtype>(V(v)->nd().dtype);
-    });
-}
-
-size_t jdai_nd_ndim(const jdai_value* v) {
-    return guard<size_t>(0, [&]() {
-        return V(v)->nd().dims.size();
-    });
-}
-
-void jdai_nd_dims(const jdai_value* v, uint64_t* dims) {
-    guard<int>(0, [&]() {
-        const std::vector<std::uint64_t>& d = V(v)->nd().dims;
-
-        for (std::size_t k = 0; k < d.size(); ++k) {
-            dims[k] = d[k];
-        }
-
-        return 0;
-    });
-}
-
-jdai_order jdai_nd_order(const jdai_value* v) {
-    return guard<jdai_order>(JDAI_ROWMAJOR, [&]() {
-        return V(v)->nd().order == jdai::Order::ColMajor ? JDAI_COLMAJOR : JDAI_ROWMAJOR;
-    });
-}
-
-int jdai_nd_is_complex(const jdai_value* v) {
-    return guard<int>(0, [&]() {
-        return V(v)->nd().complex ? 1 : 0;
-    });
-}
-
-const void* jdai_nd_data(const jdai_value* v, size_t* nbytes) {
-    return guard<const void*>(nullptr, [&]() {
-        const jdai::NDArray& a = V(v)->nd();
-
-        if (nbytes) {
-            *nbytes = a.nbytes();
-        }
-
-        return static_cast<const void*>(a.bytes());
-    });
-}
-
-void* jdai_nd_mutable_data(jdai_value* v) {
-    return guard<void*>(nullptr, [&]() {
-        if (!v) {
-            throw jdai::Error("no value");
-        }
-
-        return static_cast<void*>(M(v)->nd_mut().mutable_bytes());
-    });
-}
-
-uint64_t jdai_ext_type(const jdai_value* v) {
-    return guard<uint64_t>(0, [&]() {
-        return V(v)->ext().type;
-    });
-}
-
-const void* jdai_ext_data(const jdai_value* v, size_t* n) {
-    return guard<const void*>(nullptr, [&]() {
-        const jdai::Extension& e = V(v)->ext();
-
-        if (n) {
-            *n = e.bytes.size();
-        }
-
-        return static_cast<const void*>(e.bytes.data());
-    });
-}
-
-int jdai_sparse_info(const jdai_value* v, uint64_t* rows, uint64_t* cols, uint64_t* nnz, int* complex) {
-    return guard<int>(0, [&]() {
-        jdai::SparseView s;
-
-        if (!v || !jdai::sparse_view((*V(v)), s)) {
+            jdai::save(path, (*V(v)), save_options(o));
             return 0;
-        }
+        });
+    }
 
-        if (rows) {
-            *rows = s.rows;
-        }
-
-        if (cols) {
-            *cols = s.cols;
-        }
-
-        if (nnz) {
-            *nnz = s.i.size();
-        }
-
-        if (complex) {
-            *complex = s.complex ? 1 : 0;
-        }
-
-        return 1;
-    });
-}
-
-int jdai_sparse_get(const jdai_value* v, uint64_t* i, uint64_t* j, double* re, double* im) {
-    return guard<int>(-1, [&]() {
-        jdai::SparseView s;
-
-        if (!v || !jdai::sparse_view((*V(v)), s)) {
-            throw jdai::Error("not a sparse array");
-        }
-
-        for (std::size_t k = 0; k < s.i.size(); ++k) {
-            if (i) {
-                i[k] = s.i[k];
+    void* jdai_save_buffer(const jdai_value* v, const jdai_save_options* o, size_t* n) {
+        return guard<void*>(nullptr, [&]() {
+            if (!v) {
+                throw jdai::Error("no value");
             }
 
-            if (j) {
-                j[k] = s.j[k];
+            const std::string b = jdai::save_bytes((*V(v)), save_options(o));
+            return copy_out(b.data(), b.size(), n);
+        });
+    }
+
+    void jdai_free_buffer(void* p) {
+        std::free(p);
+    }
+
+    void jdai_free(jdai_value* v) {
+        delete reinterpret_cast<jdai::Value*>(v);
+    }
+
+    jdai_value* jdai_copy(const jdai_value* v) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(v ? jdai::Value((*V(v))) : jdai::Value());
+        });
+    }
+
+    jdai_kind jdai_kind_of(const jdai_value* v) {
+        return v ? static_cast<jdai_kind>((*V(v)).kind()) : JDAI_NULL;
+    }
+
+    size_t jdai_size(const jdai_value* v) {
+        return v ? (*V(v)).size() : 0;
+    }
+
+    int jdai_equal(const jdai_value* a, const jdai_value* b) {
+        return a && b && (*V(a)) == (*V(b)) ? 1 : 0;
+    }
+
+    int jdai_get_bool(const jdai_value* v) {
+        return guard<int>(0, [&]() {
+            return v && (*V(v)).as_bool() ? 1 : 0;
+        });
+    }
+
+    double jdai_get_double(const jdai_value* v) {
+        return guard<double>(0, [&]() {
+            return v ? (*V(v)).as_double() : 0.0;
+        });
+    }
+
+    int64_t jdai_get_int64(const jdai_value* v) {
+        return guard<int64_t>(0, [&]() {
+            return v ? (*V(v)).as_int64() : 0;
+        });
+    }
+
+    uint64_t jdai_get_uint64(const jdai_value* v) {
+        return guard<uint64_t>(0, [&]() {
+            return v ? (*V(v)).as_uint64() : 0;
+        });
+    }
+
+    jdai_dtype jdai_number_dtype(const jdai_value* v) {
+        return v ? static_cast<jdai_dtype>((*V(v)).dtype()) : JDAI_DOUBLE;
+    }
+
+    const char* jdai_get_string(const jdai_value* v, size_t* len) {
+        return guard<const char*>(nullptr, [&]() {
+            if (!v) {
+                throw jdai::Error("no value");
             }
 
-            if (re) {
-                re[k] = s.re[k];
+            const std::string& s = (*V(v)).str();
+
+            if (len) {
+                *len = s.size();
             }
 
-            if (im && s.complex) {
-                im[k] = s.im[k];
+            return s.c_str();
+        });
+    }
+
+    const jdai_value* jdai_array_get(const jdai_value* v, size_t i) {
+        return guard<const jdai_value*>(nullptr, [&]() {
+            if (!v || i >= (*V(v)).array_items().size()) {
+                throw jdai::Error("array index out of range");
             }
-        }
 
-        return 0;
-    });
-}
+            return H(&(*V(v)).array_items()[i]);
+        });
+    }
 
-jdai_value* jdai_new_null(void) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value());
-    });
-}
-
-jdai_value* jdai_new_bool(int b) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value(b != 0));
-    });
-}
-
-jdai_value* jdai_new_double(double d) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value(d));
-    });
-}
-
-jdai_value* jdai_new_int64(int64_t i) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value::integer(i, jdai::DType::Int64));
-    });
-}
-
-jdai_value* jdai_new_uint64(uint64_t u) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value::uinteger(u, jdai::DType::UInt64));
-    });
-}
-
-jdai_value* jdai_new_number(jdai_dtype t, double d) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (t < JDAI_INT8 || t > JDAI_BYTE || t == JDAI_LOGICAL || t == JDAI_CHAR) {
-            throw jdai::Error("not a number type");
-        }
-
-        return own(jdai::Value::number(static_cast<jdai::DType>(t), d));
-    });
-}
-
-jdai_value* jdai_new_string(const char* s, size_t len) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value(std::string(s ? s : "", s ? len : 0)));
-    });
-}
-
-jdai_value* jdai_new_array(void) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value::array());
-    });
-}
-
-jdai_value* jdai_new_object(void) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value::object());
-    });
-}
-
-jdai_value* jdai_new_ndarray(jdai_dtype t, size_t ndim, const uint64_t* dims, jdai_order order, int complex, const void* data) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (t < JDAI_INT8 || t > JDAI_BYTE || (ndim && !dims)) {
-            throw jdai::Error("bad array type or dimensions");
-        }
-
-        const std::vector<std::uint64_t> d(dims, dims + ndim);
-        jdai::NDArray a = jdai::NDArray::make(static_cast<jdai::DType>(t), d, order == JDAI_COLMAJOR ? jdai::Order::ColMajor : jdai::Order::RowMajor,
-                                            complex != 0);
-
-        if (a.nbytes()) {
-            if (data) {
-                std::memcpy(a.mutable_bytes(), data, a.nbytes());
-            } else {
-                std::memset(a.mutable_bytes(), 0, a.nbytes());
+    const char* jdai_object_key(const jdai_value* v, size_t i, size_t* len) {
+        return guard<const char*>(nullptr, [&]() {
+            if (!v || i >= (*V(v)).members().size()) {
+                throw jdai::Error("member index out of range");
             }
-        }
 
-        return own(jdai::Value(std::move(a)));
-    });
-}
+            const std::string& k = (*V(v)).members()[i].first;
 
-int jdai_array_append(jdai_value* arr, jdai_value* item) {
-    const int r = guard<int>(-1, [&]() {
-        if (!arr || !item || !(*M(arr)).is_array()) {
-            throw jdai::Error("not an array, or no item");
-        }
+            if (len) {
+                *len = k.size();
+            }
 
-        (*M(arr)).push_back(std::move((*M(item))));
-        return 0;
-    });
-    delete reinterpret_cast<jdai::Value*>(item);
-    return r;
-}
+            return k.c_str();
+        });
+    }
 
-int jdai_object_set(jdai_value* obj, const char* key, jdai_value* item) {
-    const int r = guard<int>(-1, [&]() {
-        if (!obj || !key || !item || !((*M(obj)).is_object() || (*M(obj)).is_null())) {
-            throw jdai::Error("not an object, or no key or item");
-        }
+    const jdai_value* jdai_object_value(const jdai_value* v, size_t i) {
+        return guard<const jdai_value*>(nullptr, [&]() {
+            if (!v || i >= (*V(v)).members().size()) {
+                throw jdai::Error("member index out of range");
+            }
 
-        (*M(obj))[key] = std::move((*M(item)));
-        return 0;
-    });
-    delete reinterpret_cast<jdai::Value*>(item);
-    return r;
-}
+            return H(&(*V(v)).members()[i].second);
+        });
+    }
 
-int jdai_compress(const char* method, const void* data, size_t n, int level, void** out, size_t* outn) {
-    return guard<int>(-1, [&]() {
-        if (!method || !out || (!data && n)) {
-            throw jdai::Error("bad arguments");
-        }
+    const jdai_value* jdai_object_find(const jdai_value* v, const char* key) {
+        return guard<const jdai_value*>(nullptr, [&]() -> const jdai_value* {
+            const jdai::Value* x = v && key ? (*V(v)).find(key) : nullptr;
 
-        const jdai::codec::Bytes z = jdai::codec::compress(method, static_cast<const std::uint8_t*>(data), n, level);
-        *out = copy_out(z.data(), z.size(), outn);
-        return 0;
-    });
-}
+            if (!x) {
+                fail("no such member");
+                return nullptr;
+            }
 
-int jdai_decompress(const char* method, const void* data, size_t n, void** out, size_t* outn) {
-    return guard<int>(-1, [&]() {
-        if (!method || !out || (!data && n)) {
-            throw jdai::Error("bad arguments");
-        }
+            return H(x);
+        });
+    }
 
-        const jdai::codec::Bytes z = jdai::codec::decompress(method, static_cast<const std::uint8_t*>(data), n);
-        *out = copy_out(z.data(), z.size(), outn);
-        return 0;
-    });
-}
+    jdai_dtype jdai_nd_dtype(const jdai_value* v) {
+        return guard<jdai_dtype>(JDAI_DOUBLE, [&]() {
+            return static_cast<jdai_dtype>(V(v)->nd().dtype);
+        });
+    }
 
-// ---- shorter forms (the members of JData) ----
+    size_t jdai_nd_ndim(const jdai_value* v) {
+        return guard<size_t>(0, [&]() {
+            return V(v)->nd().dims.size();
+        });
+    }
 
-jdai_value* jdai_load(const char* path) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (!path) {
-            throw jdai::Error("no file name");
-        }
+    void jdai_nd_dims(const jdai_value* v, uint64_t* dims) {
+        guard<int>(0, [&]() {
+            const std::vector<std::uint64_t>& d = V(v)->nd().dims;
 
-        return own(neurojson::jdata::load(path));
-    });
-}
+            for (std::size_t k = 0; k < d.size(); ++k) {
+                dims[k] = d[k];
+            }
 
-int jdai_save(const char* path, const jdai_value* v) {
-    return jdai_save_with(path, v, nullptr);
-}
+            return 0;
+        });
+    }
 
-int jdai_save_with(const char* path, const jdai_value* v, const jdai_save_options* o) {
-    return guard<int>(-1, [&]() {
-        if (!path) {
-            throw jdai::Error("no file name");
-        }
+    jdai_order jdai_nd_order(const jdai_value* v) {
+        return guard<jdai_order>(JDAI_ROWMAJOR, [&]() {
+            return V(v)->nd().order == jdai::Order::ColMajor ? JDAI_COLMAJOR : JDAI_ROWMAJOR;
+        });
+    }
 
-        V(v)->save(path, save_options(o));  // as jdata saves: lists stay lists
-        return 0;
-    });
-}
+    int jdai_nd_is_complex(const jdai_value* v) {
+        return guard<int>(0, [&]() {
+            return V(v)->nd().complex ? 1 : 0;
+        });
+    }
 
-jdai_save_options jdai_save_options_default(void) {
-    jdai_save_options o;
-    jdai_save_options_init(&o);
-    return o;
-}
+    const void* jdai_nd_data(const jdai_value* v, size_t* nbytes) {
+        return guard<const void*>(nullptr, [&]() {
+            const jdai::NDArray& a = V(v)->nd();
 
-jdai_value* jdai_parse(const char* json) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (!json) {
-            throw jdai::Error("no text");
-        }
+            if (nbytes) {
+                *nbytes = a.nbytes();
+            }
 
-        return own(neurojson::jdata::parse(json));
-    });
-}
+            return static_cast<const void*>(a.bytes());
+        });
+    }
 
-char* jdai_dumps(const jdai_value* v, int indent) {
-    return guard<char*>(nullptr, [&]() {
-        const std::string t = V(v)->dump(indent);
-        char* p = static_cast<char*>(std::malloc(t.size() + 1));
+    void* jdai_nd_mutable_data(jdai_value* v) {
+        return guard<void*>(nullptr, [&]() {
+            if (!v) {
+                throw jdai::Error("no value");
+            }
 
-        if (!p) {
-            throw std::bad_alloc();
-        }
+            return static_cast<void*>(M(v)->nd_mut().mutable_bytes());
+        });
+    }
 
-        std::memcpy(p, t.c_str(), t.size() + 1);
-        return p;
-    });
-}
+    uint64_t jdai_ext_type(const jdai_value* v) {
+        return guard<uint64_t>(0, [&]() {
+            return V(v)->ext().type;
+        });
+    }
 
-void* jdai_to_bjdata(const jdai_value* v, size_t* n) {
-    return guard<void*>(nullptr, [&]() {
-        const std::vector<std::uint8_t> b = neurojson::jdata::to_bjdata(*V(v));
-        void* p = std::malloc(b.size() ? b.size() : 1);
+    const void* jdai_ext_data(const jdai_value* v, size_t* n) {
+        return guard<const void*>(nullptr, [&]() {
+            const jdai::Extension& e = V(v)->ext();
 
-        if (!p) {
-            throw std::bad_alloc();
-        }
+            if (n) {
+                *n = e.bytes.size();
+            }
 
-        if (!b.empty()) {
-            std::memcpy(p, b.data(), b.size());
-        }
+            return static_cast<const void*>(e.bytes.data());
+        });
+    }
 
-        if (n) {
-            *n = b.size();
-        }
+    int jdai_sparse_info(const jdai_value* v, uint64_t* rows, uint64_t* cols, uint64_t* nnz, int* complex) {
+        return guard<int>(0, [&]() {
+            jdai::SparseView s;
 
-        return p;
-    });
-}
+            if (!v || !jdai::sparse_view((*V(v)), s)) {
+                return 0;
+            }
 
-jdai_value* jdai_from_bjdata(const void* data, size_t n) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        if (!data && n) {
-            throw jdai::Error("no data");
-        }
+            if (rows) {
+                *rows = s.rows;
+            }
 
-        const std::uint8_t* p = static_cast<const std::uint8_t*>(data);
-        return own(neurojson::jdata::from_bjdata(std::vector<std::uint8_t>(p, p + n)));
-    });
-}
+            if (cols) {
+                *cols = s.cols;
+            }
 
-const jdai_value* jdai_get(const jdai_value* v, const char* key_or_path) {
-    return guard<const jdai_value*>(nullptr, [&]() -> const jdai_value* {
-        if (!key_or_path) {
-            throw jdai::Error("no key");
-        }
+            if (nnz) {
+                *nnz = s.i.size();
+            }
 
-        const jdai::Value& x = *V(v);
+            if (complex) {
+                *complex = s.complex ? 1 : 0;
+            }
 
-        if (key_or_path[0] == '$' || key_or_path[0] == '/') {
-            return H(&x.at_path(key_or_path));
-        }
+            return 1;
+        });
+    }
 
-        return H(&x.at(key_or_path));
-    });
-}
+    int jdai_sparse_get(const jdai_value* v, uint64_t* i, uint64_t* j, double* re, double* im) {
+        return guard<int>(-1, [&]() {
+            jdai::SparseView s;
 
-jdai_value* jdai_new_text(const char* s) {
-    return guard<jdai_value*>(nullptr, [&]() {
-        return own(jdai::Value(s ? s : ""));
-    });
-}
+            if (!v || !jdai::sparse_view((*V(v)), s)) {
+                throw jdai::Error("not a sparse array");
+            }
 
-jdai_value* jdai_new_vector(jdai_dtype t, size_t n, const void* data) {
-    const uint64_t dims[1] = {n};
-    return jdai_new_ndarray(t, 1, dims, JDAI_ROWMAJOR, 0, data);
-}
+            for (std::size_t k = 0; k < s.i.size(); ++k) {
+                if (i) {
+                    i[k] = s.i[k];
+                }
 
-jdai_value* jdai_new_matrix(jdai_dtype t, size_t rows, size_t cols, const void* data) {
-    const uint64_t dims[2] = {rows, cols};
-    return jdai_new_ndarray(t, 2, dims, JDAI_ROWMAJOR, 0, data);
-}
+                if (j) {
+                    j[k] = s.j[k];
+                }
+
+                if (re) {
+                    re[k] = s.re[k];
+                }
+
+                if (im && s.complex) {
+                    im[k] = s.im[k];
+                }
+            }
+
+            return 0;
+        });
+    }
+
+    jdai_value* jdai_new_null(void) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value());
+        });
+    }
+
+    jdai_value* jdai_new_bool(int b) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value(b != 0));
+        });
+    }
+
+    jdai_value* jdai_new_double(double d) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value(d));
+        });
+    }
+
+    jdai_value* jdai_new_int64(int64_t i) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value::integer(i, jdai::DType::Int64));
+        });
+    }
+
+    jdai_value* jdai_new_uint64(uint64_t u) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value::uinteger(u, jdai::DType::UInt64));
+        });
+    }
+
+    jdai_value* jdai_new_number(jdai_dtype t, double d) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (t < JDAI_INT8 || t > JDAI_BYTE || t == JDAI_LOGICAL || t == JDAI_CHAR) {
+                throw jdai::Error("not a number type");
+            }
+
+            return own(jdai::Value::number(static_cast<jdai::DType>(t), d));
+        });
+    }
+
+    jdai_value* jdai_new_string(const char* s, size_t len) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value(std::string(s ? s : "", s ? len : 0)));
+        });
+    }
+
+    jdai_value* jdai_new_array(void) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value::array());
+        });
+    }
+
+    jdai_value* jdai_new_object(void) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value::object());
+        });
+    }
+
+    jdai_value* jdai_new_ndarray(jdai_dtype t, size_t ndim, const uint64_t* dims, jdai_order order, int complex, const void* data) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (t < JDAI_INT8 || t > JDAI_BYTE || (ndim && !dims)) {
+                throw jdai::Error("bad array type or dimensions");
+            }
+
+            const std::vector<std::uint64_t> d(dims, dims + ndim);
+            jdai::NDArray a = jdai::NDArray::make(static_cast<jdai::DType>(t), d, order == JDAI_COLMAJOR ? jdai::Order::ColMajor : jdai::Order::RowMajor,
+                                                  complex != 0);
+
+            if (a.nbytes()) {
+                if (data) {
+                    std::memcpy(a.mutable_bytes(), data, a.nbytes());
+                } else {
+                    std::memset(a.mutable_bytes(), 0, a.nbytes());
+                }
+            }
+
+            return own(jdai::Value(std::move(a)));
+        });
+    }
+
+    int jdai_array_append(jdai_value* arr, jdai_value* item) {
+        const int r = guard<int>(-1, [&]() {
+            if (!arr || !item || !(*M(arr)).is_array()) {
+                throw jdai::Error("not an array, or no item");
+            }
+
+            (*M(arr)).push_back(std::move((*M(item))));
+            return 0;
+        });
+        delete reinterpret_cast<jdai::Value*>(item);
+        return r;
+    }
+
+    int jdai_object_set(jdai_value* obj, const char* key, jdai_value* item) {
+        const int r = guard<int>(-1, [&]() {
+            if (!obj || !key || !item || !((*M(obj)).is_object() || (*M(obj)).is_null())) {
+                throw jdai::Error("not an object, or no key or item");
+            }
+
+            (*M(obj))[key] = std::move((*M(item)));
+            return 0;
+        });
+        delete reinterpret_cast<jdai::Value*>(item);
+        return r;
+    }
+
+    int jdai_compress(const char* method, const void* data, size_t n, int level, void** out, size_t* outn) {
+        return guard<int>(-1, [&]() {
+            if (!method || !out || (!data && n)) {
+                throw jdai::Error("bad arguments");
+            }
+
+            const jdai::codec::Bytes z = jdai::codec::compress(method, static_cast<const std::uint8_t*>(data), n, level);
+            *out = copy_out(z.data(), z.size(), outn);
+            return 0;
+        });
+    }
+
+    int jdai_decompress(const char* method, const void* data, size_t n, void** out, size_t* outn) {
+        return guard<int>(-1, [&]() {
+            if (!method || !out || (!data && n)) {
+                throw jdai::Error("bad arguments");
+            }
+
+            const jdai::codec::Bytes z = jdai::codec::decompress(method, static_cast<const std::uint8_t*>(data), n);
+            *out = copy_out(z.data(), z.size(), outn);
+            return 0;
+        });
+    }
+
+    // ---- shorter forms (the members of JData) ----
+
+    jdai_value* jdai_load(const char* path) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (!path) {
+                throw jdai::Error("no file name");
+            }
+
+            return own(neurojson::jdata::load(path));
+        });
+    }
+
+    int jdai_save(const char* path, const jdai_value* v) {
+        return jdai_save_with(path, v, nullptr);
+    }
+
+    int jdai_save_with(const char* path, const jdai_value* v, const jdai_save_options* o) {
+        return guard<int>(-1, [&]() {
+            if (!path) {
+                throw jdai::Error("no file name");
+            }
+
+            V(v)->save(path, save_options(o));  // as jdata saves: lists stay lists
+            return 0;
+        });
+    }
+
+    jdai_save_options jdai_save_options_default(void) {
+        jdai_save_options o;
+        jdai_save_options_init(&o);
+        return o;
+    }
+
+    jdai_value* jdai_parse(const char* json) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (!json) {
+                throw jdai::Error("no text");
+            }
+
+            return own(neurojson::jdata::parse(json));
+        });
+    }
+
+    char* jdai_dumps(const jdai_value* v, int indent) {
+        return guard<char*>(nullptr, [&]() {
+            const std::string t = V(v)->dump(indent);
+            char* p = static_cast<char*>(std::malloc(t.size() + 1));
+
+            if (!p) {
+                throw std::bad_alloc();
+            }
+
+            std::memcpy(p, t.c_str(), t.size() + 1);
+            return p;
+        });
+    }
+
+    void* jdai_to_bjdata(const jdai_value* v, size_t* n) {
+        return guard<void*>(nullptr, [&]() {
+            const std::vector<std::uint8_t> b = neurojson::jdata::to_bjdata(*V(v));
+            void* p = std::malloc(b.size() ? b.size() : 1);
+
+            if (!p) {
+                throw std::bad_alloc();
+            }
+
+            if (!b.empty()) {
+                std::memcpy(p, b.data(), b.size());
+            }
+
+            if (n) {
+                *n = b.size();
+            }
+
+            return p;
+        });
+    }
+
+    jdai_value* jdai_from_bjdata(const void* data, size_t n) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            if (!data && n) {
+                throw jdai::Error("no data");
+            }
+
+            const std::uint8_t* p = static_cast<const std::uint8_t*>(data);
+            return own(neurojson::jdata::from_bjdata(std::vector<std::uint8_t>(p, p + n)));
+        });
+    }
+
+    const jdai_value* jdai_get(const jdai_value* v, const char* key_or_path) {
+        return guard<const jdai_value*>(nullptr, [&]() -> const jdai_value* {
+            if (!key_or_path) {
+                throw jdai::Error("no key");
+            }
+
+            const jdai::Value& x = *V(v);
+
+            if (key_or_path[0] == '$' || key_or_path[0] == '/') {
+                return H(&x.at_path(key_or_path));
+            }
+
+            return H(&x.at(key_or_path));
+        });
+    }
+
+    jdai_value* jdai_new_text(const char* s) {
+        return guard<jdai_value*>(nullptr, [&]() {
+            return own(jdai::Value(s ? s : ""));
+        });
+    }
+
+    jdai_value* jdai_new_vector(jdai_dtype t, size_t n, const void* data) {
+        const uint64_t dims[1] = {n};
+        return jdai_new_ndarray(t, 1, dims, JDAI_ROWMAJOR, 0, data);
+    }
+
+    jdai_value* jdai_new_matrix(jdai_dtype t, size_t rows, size_t cols, const void* data) {
+        const uint64_t dims[2] = {rows, cols};
+        return jdai_new_ndarray(t, 2, dims, JDAI_ROWMAJOR, 0, data);
+    }
 
 } // extern "C"
 
@@ -33521,21 +33789,21 @@ jdai_value* jdai_from_dlpack_unversioned(DLManagedTensor* t) {
 
 
 #if defined(__unix__) || defined(__APPLE__)
-#define JDAI_HAVE_MMAP 1
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
+    #define JDAI_HAVE_MMAP 1
+    #include <fcntl.h>
+    #include <sys/mman.h>
+    #include <sys/stat.h>
+    #include <unistd.h>
 #endif
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
 #endif
 
 namespace jdai {

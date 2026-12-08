@@ -50,7 +50,10 @@ def save_load(path, title):
         out += ["### " + c, "", "| format | save ms | load ms | MB |", "|---|---:|---:|---:|"]
         for r in rows:
             if r["case"] == c:
-                out.append("| %s | %s | %s | %s |" % (r["format"], ms(r["save_s"]), ms(r["load_s"]), mb(r["bytes"])))
+                out.append(
+                    "| %s | %s | %s | %s |"
+                    % (r["format"], ms(r["save_s"]), ms(r["load_s"]), mb(r["bytes"]))
+                )
         out.append("")
     return out
 
@@ -69,17 +72,32 @@ def volume(path):
         if r["engine"] not in engines:
             engines.append(r["engine"])
     t = {(r["engine"], r["operation"]): r for r in rows}
-    out = ["## Chunked 3-D volume: jdai vs Blosc2 vs HDF5 (ms)", ""] + ["_%s_" % n for n in notes] + [""]
+    out = (
+        ["## Chunked 3-D volume: jdai vs Blosc2 vs HDF5 (ms)", ""]
+        + ["_%s_" % n for n in notes]
+        + [""]
+    )
     for title, cols in (("reads", reads), ("updates", updates)):
         if not cols:
             continue
-        out += ["### " + title, "", "| engine | MB | " + " | ".join(cols) + " |",
-                "|---|---:|" + "---:|" * len(cols)]
+        out += [
+            "### " + title,
+            "",
+            "| engine | MB | " + " | ".join(cols) + " |",
+            "|---|---:|" + "---:|" * len(cols),
+        ]
         for e in engines:
             if not any((e, o) in t for o in cols):
                 continue
             size = next((t[(e, o)]["bytes"] for o in cols if (e, o) in t), "")
-            out.append("| %s | %s | %s |" % (e, mb(size), " | ".join(ms(t[(e, o)]["seconds"]) if (e, o) in t else "" for o in cols)))
+            out.append(
+                "| %s | %s | %s |"
+                % (
+                    e,
+                    mb(size),
+                    " | ".join(ms(t[(e, o)]["seconds"]) if (e, o) in t else "" for o in cols),
+                )
+            )
         out.append("")
     return out
 
@@ -90,9 +108,16 @@ def main():
     m = os.path.join(d, "machine.txt")
     if os.path.exists(m):
         out += ["```", open(m).read().strip(), "```", ""]
-    for name, fn in (("cpp.csv", lambda p: save_load(p, "jdai in C++ (bench_jdai)")),
-                     ("python.csv", lambda p: save_load(p, "Python: jdai vs npz, HDF5, Arrow, Parquet, pyjdata, bjdata, json")),
-                     ("volume.csv", volume)):
+    for name, fn in (
+        ("cpp.csv", lambda p: save_load(p, "jdai in C++ (bench_jdai)")),
+        (
+            "python.csv",
+            lambda p: save_load(
+                p, "Python: jdai vs npz, HDF5, Arrow, Parquet, pyjdata, bjdata, json"
+            ),
+        ),
+        ("volume.csv", volume),
+    ):
         p = os.path.join(d, name)
         if os.path.exists(p):
             out += fn(p)

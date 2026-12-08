@@ -107,7 +107,9 @@ TEST(paths) {
 TEST(save_with_table) {
     const Value v = sample();
 
-    for (const char* name : {"mmap_test.pmat", "mmap_test.jmat"}) {
+    for (const char* name : {
+                "mmap_test.pmat", "mmap_test.jmat"
+            }) {
         const std::string path = out(name);
         save(path, v);                      // .pmat and .jmat: a table by default
         MmapTable t;
@@ -173,7 +175,9 @@ TEST(stale_table) {
 }
 
 TEST(update_in_place) {
-    for (const char* name : {"mmap_update.pmat", "mmap_update.jmat"}) {
+    for (const char* name : {
+                "mmap_update.pmat", "mmap_update.jmat"
+            }) {
         const std::string path = out(name);
         save(path, sample());
         const std::size_t size0 = read_file(path).size();
@@ -281,7 +285,7 @@ TEST(fast_table_same_as_parser) {
             CHECK(fast.entries.size() == slow.entries.size() && fast.meta.size() == slow.meta.size());
 
             for (std::size_t k = 0; k < slow.entries.size() && k < fast.entries.size(); ++k) {
-                const MmapEntry &a = fast.entries[k], &e = slow.entries[k];
+                const MmapEntry& a = fast.entries[k], &e = slow.entries[k];
                 CHECK(a.path == e.path && a.start == e.start && a.length == e.length && a.before == e.before && a.after == e.after);
             }
 

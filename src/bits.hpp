@@ -14,7 +14,7 @@
 #include <vector>
 
 #if defined(_MSC_VER) && !defined(__clang__)
-#include <intrin.h>
+    #include <intrin.h>
 #endif
 
 namespace jdai {
@@ -27,6 +27,7 @@ inline int ctz64(std::uint64_t x) {
     _BitScanForward64(&i, x);
     return static_cast<int>(i);
 #else
+
     if (_BitScanForward(&i, static_cast<unsigned long>(x))) {
         return static_cast<int>(i);
     }

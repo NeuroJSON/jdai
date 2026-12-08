@@ -520,7 +520,7 @@ std::string utf8_of_units(const std::vector<double>& u, std::size_t from, std::s
 struct Decoder {
     const DecodeOptions& o;
     // arrays decoded ahead, in parallel, in the order any() meets them (nullptr: decode inline)
-    mutable const std::vector<std::pair<bool, Value> >* pre = nullptr;
+    mutable const std::vector<std::pair<bool, Value>>* pre = nullptr;
     mutable std::size_t next_pre = 0;
 
     explicit Decoder(const DecodeOptions& opt) : o(opt) {}
@@ -1197,7 +1197,7 @@ struct Decoder {
                 }
 
                 // not an array after all (a shape kept annotated): its members, decoded here
-                const std::vector<std::pair<bool, Value> >* saved = pre;
+                const std::vector<std::pair<bool, Value>>* saved = pre;
                 pre = nullptr;
                 Value d = any_members(v, changed);
                 pre = saved;
@@ -1453,8 +1453,8 @@ struct Encoder {
             }
 
             codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
-                           : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
-                                           : codec::compress(m0.c_str(), p, n, o.level, co);
+                             : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
+                             : codec::compress(m0.c_str(), p, n, o.level, co);
 
             for (std::size_t k = ms.size() - 1; k-- > 0;) {
                 z = codec::compress(ms[k].c_str(), z.data(), z.size(), o.level, co);
@@ -1902,7 +1902,7 @@ Value jdata_decode(const Value& v, const DecodeOptions& o) {
     }
 
     // several arrays: decoded side by side, each with its share of the threads
-    std::vector<std::pair<bool, Value> > done(jobs.size());
+    std::vector<std::pair<bool, Value>> done(jobs.size());
     parallel_jobs(jobs.size(), [&](std::size_t k) {
         Decoder dk(o);
         done[k].first = dk.array(*jobs[k], done[k].second) || dk.bytestream(*jobs[k], done[k].second);

@@ -338,8 +338,8 @@ struct JsonReader {
             if (dropped == 0) {
                 if (!neg) {
                     return mant <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
-                               ? Value::integer(static_cast<std::int64_t>(mant), DType::Int64)
-                               : Value::uinteger(mant, DType::UInt64);
+                           ? Value::integer(static_cast<std::int64_t>(mant), DType::Int64)
+                           : Value::uinteger(mant, DType::UInt64);
                 }
 
                 if (mant <= (std::uint64_t(1) << 63)) {
@@ -614,6 +614,7 @@ struct JsonReader {
                 Value v = value(p);
                 m.push_back(std::make_pair(std::move(key), std::move(v)));
             }
+
             p = skip(p);
 
             if (p < n && s[p] == ',') {

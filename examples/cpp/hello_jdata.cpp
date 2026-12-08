@@ -49,11 +49,13 @@ int main() {
     } catch (const neurojson::out_of_range& e) {
         std::cout << "out_of_range: " << e.what() << "\n";
     }
+
     try {
         int n = cfg["run"]["label"];
         (void)n;
     } catch (const neurojson::type_error& e) {
         std::cout << "type_error: " << e.what() << "\n";
     }
+
     return back == j ? 0 : 1;
 }

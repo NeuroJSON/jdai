@@ -756,7 +756,7 @@ struct BjWriter {
     }
 
     /** @brief Field kinds for columns of values (one column per key); false if they do not qualify */
-    bool soa_fields(const std::vector<std::vector<const Value*> >& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
+    bool soa_fields(const std::vector<std::vector<const Value*>>& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
         out.clear();
 
         for (std::size_t f = 0; f < names.size(); ++f) {
@@ -817,7 +817,7 @@ struct BjWriter {
                     return false;
                 }
 
-                std::vector<std::vector<const Value*> > subcols(subnames.size());
+                std::vector<std::vector<const Value*>> subcols(subnames.size());
 
                 for (std::size_t r = 0; r < col.size(); ++r) {
                     if (!same_keys(*col[r], subnames)) {
@@ -879,7 +879,7 @@ struct BjWriter {
                         return false;
                     }
                 } else if (x.is_number() ? x.dtype() != dt && !(dtype_is_integer(dt) && dtype_is_integer(x.dtype()))   // (int_column: they fit dt)
-                                         : !(x.is_ndarray() && x.nd().numel() == 1 && x.nd().dtype == dt && !x.nd().complex)) {
+                           : !(x.is_ndarray() && x.nd().numel() == 1 && x.nd().dtype == dt && !x.nd().complex)) {
                     return false;
                 }
             }
@@ -1004,7 +1004,7 @@ struct BjWriter {
     }
 
     /** @brief Per-field column bytes; offset tables go to deferred in field order */
-    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*> >& cs, bool row,
+    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row,
                  std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
         for (std::size_t f = 0; f < fs.size(); ++f) {
             const SoaField& fd = fs[f];
@@ -1097,7 +1097,7 @@ struct BjWriter {
                 }
 
                 case SoaField::Sub: {
-                    std::vector<std::vector<const Value*> > subcols(fd.sub.size());
+                    std::vector<std::vector<const Value*>> subcols(fd.sub.size());
 
                     for (std::size_t r = 0; r < col.size(); ++r) {
                         for (std::size_t s = 0; s < fd.sub.size(); ++s) {
@@ -1199,7 +1199,7 @@ struct BjWriter {
             return false;
         }
 
-        std::vector<std::vector<const Value*> > cols(names.size());
+        std::vector<std::vector<const Value*>> cols(names.size());
 
         for (std::size_t r = 0; r < recs.size(); ++r) {
             if (!same_keys(*recs[r], names)) {

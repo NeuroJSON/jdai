@@ -354,13 +354,17 @@ TEST(zstd_encoder_paths) {
     // level 1 (no hash chains) over data with long and short matches
     const Bytes m = mixed(300000, 3);
 
-    for (int lv : {1, 2, 9}) {
+    for (int lv : {
+                1, 2, 9
+            }) {
         const Bytes z = codec::zstd_compress(m.data(), m.size(), lv);
         CHECK(codec::zstd_decompress(z.data(), z.size()) == m);
     }
 
     // random bytes: literals that Huffman codes do not shrink; and 16 equally likely symbols
-    for (int alpha : {256, 16, 4}) {
+    for (int alpha : {
+                256, 16, 4
+            }) {
         Bytes r = noise(5000, 9, alpha);
         again(r, 0, 2000);                                   // one match, so the block is compressed
         const Bytes z = codec::zstd_compress(r.data(), r.size(), 3);
@@ -369,7 +373,9 @@ TEST(zstd_encoder_paths) {
 
     // literals of one byte value (RLE literals, 1000 and 6000 of them): a random block, then
     // pieces of it joined by 'a'
-    for (std::size_t piece : {100u, 20u}) {
+    for (std::size_t piece : {
+                100u, 20u
+            }) {
         Bytes d = noise(std::size_t(128) << 10, 17);
 
         for (std::size_t k = 0; k < 120000 / piece; ++k) {
@@ -476,7 +482,9 @@ Bits dyn(int nlit, int ndist, const std::vector<int>& cl) {
 TEST(inflate_bad_streams) {
     // fixed blocks: invalid length and distance symbols, a distance before the data; each short
     // (the careful loop) and with input to spare (the fast loop)
-    for (int spare : {0, 32}) {
+    for (int spare : {
+                0, 32
+            }) {
         Bits a;
         a.put(1, 1);
         a.put(1, 2);
@@ -780,7 +788,8 @@ TEST(labelac_labels) {
     // in its memory order
     {
         const int m6[36] = {35, 3, 31, 8, 30, 4, 1, 32, 9, 28, 5, 36, 6, 7, 2, 33, 34, 29, 26, 21, 22, 17, 12, 13,
-                            19, 23, 27, 10, 14, 18, 24, 25, 20, 15, 16, 11};
+                            19, 23, 27, 10, 14, 18, 24, 25, 20, 15, 16, 11
+                           };
         std::vector<std::uint8_t> mk(36);
 
         for (int k = 0; k < 36; ++k) {
@@ -802,7 +811,9 @@ TEST(labelac_labels) {
     std::mt19937 rng(7);
     const std::uint32_t big[] = {7u, 70000u, 4000000000u, 12u};
 
-    for (std::size_t es : {2u, 4u, 8u}) {
+    for (std::size_t es : {
+                2u, 4u, 8u
+            }) {
         std::vector<std::uint8_t> w(v.size() * es, 0);
 
         for (std::size_t k = 0; k < v.size(); ++k) {
@@ -820,7 +831,9 @@ TEST(labelac_labels) {
         noise[k] = static_cast<std::uint8_t>(rng() % 5);
     }
 
-    for (const std::vector<std::uint8_t>* t : {&one, &noise}) {
+    for (const std::vector<std::uint8_t>* t : {
+                &one, &noise
+            }) {
         const codec::Bytes zt = codec::labelac_compress(t->data(), t->size(), 1, 0, 0);
         CHECK(codec::labelac_decompress(zt.data(), zt.size()) == codec::Bytes(t->begin(), t->end()));
     }
@@ -927,7 +940,9 @@ TEST(slabelac_labels) {
         CHECK(z.size() < lz + lz / 10);                                          // (about as small)
 
         // other element sizes
-        for (std::size_t es : {2u, 4u, 8u}) {
+        for (std::size_t es : {
+                    2u, 4u, 8u
+                }) {
             std::vector<std::uint8_t> w(v.size() * es, 0);
 
             for (std::size_t k = 0; k < v.size(); ++k) {
@@ -967,7 +982,9 @@ TEST(slabelac_labels) {
         plane[k] = static_cast<std::uint8_t>((k % 30) / 7 + (k / 30) / 9);
     }
 
-    for (const std::vector<std::uint8_t>* t : {&one, &noise}) {
+    for (const std::vector<std::uint8_t>* t : {
+                &one, &noise
+            }) {
         const codec::Bytes zt = codec::slabelac_compress(t->data(), t->size(), 1, 0, 0);
         CHECK(codec::slabelac_decompress(zt.data(), zt.size()) == codec::Bytes(t->begin(), t->end()));
     }

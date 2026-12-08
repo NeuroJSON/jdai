@@ -22,11 +22,11 @@ Value nd_item(const NDArray& a, std::uint64_t k) {
 
     switch (a.dtype) {
 #define JDAI_ITEM(D, C, MAKE) \
-    case DType::D: { \
-        C x; \
-        std::memcpy(&x, p, sizeof(C)); \
-        return MAKE; \
-    }
+case DType::D: { \
+    C x; \
+    std::memcpy(&x, p, sizeof(C)); \
+    return MAKE; \
+}
         JDAI_ITEM(Int8, std::int8_t, Value::integer(x, DType::Int8))
         JDAI_ITEM(Int16, std::int16_t, Value::integer(x, DType::Int16))
         JDAI_ITEM(Int32, std::int32_t, Value::integer(x, DType::Int32))
@@ -40,8 +40,10 @@ Value nd_item(const NDArray& a, std::uint64_t k) {
         JDAI_ITEM(Single, float, Value::number(DType::Single, x))
         JDAI_ITEM(Double, double, Value::number(DType::Double, x))
 #undef JDAI_ITEM
+
         case DType::Bool:
             return Value(*p != 0);
+
         case DType::Char:
             break;
     }
@@ -378,40 +380,51 @@ void put_number(std::uint8_t* p, DType t, const Value& v) {
         case DType::Bool:
             *p = (v.is_bool() ? v.as_bool() : v.as_double() != 0) ? 1 : 0;
             break;
+
         case DType::Int8:
             put_as<std::int8_t>(p, v);
             break;
+
         case DType::UInt8:
         case DType::Byte:
         case DType::Char:
             put_as<std::uint8_t>(p, v);
             break;
+
         case DType::Int16:
             put_as<std::int16_t>(p, v);
             break;
+
         case DType::UInt16:
             put_as<std::uint16_t>(p, v);
             break;
+
         case DType::Int32:
             put_as<std::int32_t>(p, v);
             break;
+
         case DType::UInt32:
             put_as<std::uint32_t>(p, v);
             break;
+
         case DType::Int64:
             put_as<std::int64_t>(p, v);
             break;
+
         case DType::UInt64:
             put_as<std::uint64_t>(p, v);
             break;
+
         case DType::Half: {
             const std::uint16_t h = float_to_half(static_cast<float>(v.as_double()));
             std::memcpy(p, &h, 2);
             break;
         }
+
         case DType::Single:
             put_as<float>(p, v);
             break;
+
         case DType::Double:
             put_as<double>(p, v);
             break;

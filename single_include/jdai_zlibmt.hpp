@@ -298,7 +298,7 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
 
 #if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
-#include <emscripten/threading.h>
+    #include <emscripten/threading.h>
 #endif
 
 namespace jdai {
@@ -385,7 +385,7 @@ namespace {
 
 /** @brief Threads kept for every fork_join; a thread waiting for its own tasks runs queued ones */
 class Pool {
-public:
+  public:
     void run(std::size_t n, const std::function<void(std::size_t)>& f) {
         struct Group {
             std::atomic<std::size_t> left;
@@ -409,14 +409,18 @@ public:
             std::lock_guard<std::mutex> lock(m_);
 
             for (std::size_t k = 1; k < n; ++k) {
-                q_.push_back([task, k]() { task(k); });
+                q_.push_back([task, k]() {
+                    task(k);
+                });
             }
 
             // threads start on the main thread only: one a pthread starts is proxied to the main
             // thread, which may be busy waiting here; the tasks get done either way, since a
             // waiting thread runs queued tasks itself
             while (emscripten_is_main_runtime_thread() && workers_.size() + 1 < std::min<std::size_t>(std::max<std::size_t>(n, static_cast<std::size_t>(threads())), kMax)) {
-                workers_.push_back(std::thread([this]() { loop(); }));
+                workers_.push_back(std::thread([this]() {
+                    loop();
+                }));
                 workers_.back().detach();
             }
         }
@@ -449,11 +453,11 @@ public:
         }
     }
 
-private:
+  private:
     static const std::size_t kMax = 64;
     std::mutex m_;
     std::condition_variable cv_;
-    std::deque<std::function<void()> > q_;
+    std::deque<std::function<void()>> q_;
     std::vector<std::thread> workers_;
 
     void loop() {
@@ -462,7 +466,9 @@ private:
 
             {
                 std::unique_lock<std::mutex> lock(m_);
-                cv_.wait(lock, [this]() { return !q_.empty(); });
+                cv_.wait(lock, [this]() {
+                    return !q_.empty();
+                });
                 t = std::move(q_.front());
                 q_.pop_front();
             }
@@ -574,7 +580,7 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f) {
 #include <vector>
 
 #if defined(_MSC_VER) && !defined(__clang__)
-#include <intrin.h>
+    #include <intrin.h>
 #endif
 
 namespace jdai {
@@ -587,6 +593,7 @@ inline int ctz64(std::uint64_t x) {
     _BitScanForward64(&i, x);
     return static_cast<int>(i);
 #else
+
     if (_BitScanForward(&i, static_cast<unsigned long>(x))) {
         return static_cast<int>(i);
     }
@@ -657,10 +664,10 @@ inline bool dims_product(const std::vector<std::uint64_t>& d, std::uint64_t& n) 
 // intrinsics need -mavx2 for the whole file). Included here, at file scope: the intrinsic types
 // declared inside a namespace are hidden from a later <intrin.h> (MinGW) by the include guard
 #if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
-#define JDAI_AVX2_ADLER 1
-#include <immintrin.h>
+    #define JDAI_AVX2_ADLER 1
+    #include <immintrin.h>
 #else
-#define JDAI_AVX2_ADLER 0
+    #define JDAI_AVX2_ADLER 0
 #endif
 
 namespace jdai {
@@ -2296,7 +2303,7 @@ Pieces inflate_pieces(const std::uint8_t* p, std::size_t n, std::size_t limit, s
     // or past the next segment that decoded, and go on chaining from there
     std::size_t at = 0;
 
-    auto add = [&](Buf&& b, std::uint32_t sum) {
+    auto add = [&](Buf && b, std::uint32_t sum) {
         r.total += b.size();
 
         if (limit && r.total > limit) {
@@ -2851,24 +2858,32 @@ int pick(int level, int def, int maxlevel) {
 /** @brief Whether a known method's code is in this build (JDAI_NO_LZMA, JDAI_NO_LZ4, JDAI_NO_LABELAC, JDAI_NO_ZSTD) */
 bool built_in(const char* m) {
 #ifdef JDAI_NO_LZMA
+
     if (!std::strcmp(m, "lzma") || !std::strcmp(m, "lzip") || !std::strcmp(m, "xz")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_LZ4
+
     if (!std::strcmp(m, "lz4") || !std::strcmp(m, "lz4hc")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_LABELAC
+
     if (!std::strcmp(m, "labelac") || !std::strcmp(m, "slabelac")) {
         return false;
     }
+
 #endif
 #ifdef JDAI_NO_ZSTD
+
     if (!std::strcmp(m, "zstd")) {
         return false;
     }
+
 #endif
     (void)m;
     return true;
@@ -3159,13 +3174,13 @@ struct NoInit : std::allocator<T> {
         ::new (static_cast<void*>(p)) U;
     }
     template <class U, class... A>
-    void construct(U* p, A&&... a) {
+    void construct(U* p, A&& ... a) {
         ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
     }
 };
 
 /** @brief A frame's output while it is decoded (no zero-fill on growth) */
-typedef std::vector<std::uint8_t, NoInit<std::uint8_t> > FrameBytes;
+typedef std::vector<std::uint8_t, NoInit<std::uint8_t>> FrameBytes;
 
 // Frame buffers kept for reuse (at most kPoolBytes in all): a large payload is decoded frame by
 // frame into buffers of a few MiB, and memory freed back to the system and allocated again must be
@@ -5808,7 +5823,7 @@ namespace jdai {
 
 /** @brief Errors from jdai: malformed input (with its byte offset when known), bad arguments */
 class Error : public std::runtime_error {
-public:
+  public:
     explicit Error(const std::string& what, std::size_t pos = static_cast<std::size_t>(-1))
         : std::runtime_error(pos == static_cast<std::size_t>(-1) ? what : what + " at byte " + std::to_string(pos + 1)), pos_(pos) {}
 
@@ -5817,19 +5832,19 @@ public:
         return pos_;
     }
 
-private:
+  private:
     std::size_t pos_;
 };
 
 /** @brief A value of the wrong kind or type for an operation (get<int>() of a string, ...) */
 class type_error : public Error {
-public:
+  public:
     explicit type_error(const std::string& what) : Error(what) {}
 };
 
 /** @brief A member or item that is not there (at()), or a number out of the range of a type */
 class out_of_range : public Error {
-public:
+  public:
     explicit out_of_range(const std::string& what) : Error(what) {}
 };
 
@@ -5884,7 +5899,7 @@ Buffer allocate_bytes(std::size_t n);
 
 /** @brief Where NDArray buffers come from: a binding can return memory of its own arrays */
 class Allocator {
-public:
+  public:
     virtual ~Allocator() {}
     /** @brief nbytes of memory for an array of this type, logical dims, order and complexity */
     virtual Buffer allocate(DType type, const std::vector<std::uint64_t>& dims, Order order, bool complex, std::size_t nbytes) = 0;
@@ -5962,7 +5977,7 @@ namespace detail {
 template <typename T, typename Enable = void>
 struct dtype_of;
 template <typename T>
-struct dtype_of<T, typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value>::type> {
+struct dtype_of < T, typename std::enable_if < std::is_integral<T>::value&& !std::is_same<T, bool>::value >::type > {
     static const DType value = sizeof(T) == 1 ? (std::is_signed<T>::value ? DType::Int8 : DType::UInt8)
                                : sizeof(T) == 2 ? (std::is_signed<T>::value ? DType::Int16 : DType::UInt16)
                                : sizeof(T) == 4 ? (std::is_signed<T>::value ? DType::Int32 : DType::UInt32)
@@ -5975,7 +5990,7 @@ struct dtype_of<T, typename std::enable_if<std::is_floating_point<T>::value>::ty
 
 /** @brief An arithmetic type other than bool: a number */
 template <typename T>
-struct is_number : std::integral_constant<bool, std::is_arithmetic<T>::value && !std::is_same<T, bool>::value> {};
+struct is_number : std::integral_constant < bool, std::is_arithmetic<T>::value&& !std::is_same<T, bool>::value > {};
 
 } // namespace detail
 
@@ -5997,9 +6012,9 @@ struct lazy_and<true, T, F> : std::integral_constant<bool, T::value> {};
 
 /** @brief Types the Value constructors take themselves (not through to_jdata) */
 template <typename T>
-struct is_native : std::integral_constant<bool, std::is_same<T, Value>::value || std::is_arithmetic<T>::value ||
-                                                    std::is_same<T, std::string>::value || std::is_same<T, std::nullptr_t>::value ||
-                                                    std::is_pointer<T>::value || std::is_array<T>::value> {};
+struct is_native : std::integral_constant < bool, std::is_same<T, Value>::value || std::is_arithmetic<T>::value ||
+    std::is_same<T, std::string>::value || std::is_same<T, std::nullptr_t>::value ||
+    std::is_pointer<T>::value || std::is_array<T>::value > {};
 
 /** @brief A to_jdata(Value&, const T&) that argument-dependent lookup finds */
 template <typename T>
@@ -6023,20 +6038,20 @@ struct has_from_jdata {
 
 /** @brief T is built with to_jdata (a container, a user type) */
 template <typename T>
-struct is_convertible_in : lazy_and<!is_native<T>::value && !std::is_same<T, NDArray>::value, has_to_jdata<T>, void> {};
+struct is_convertible_in : lazy_and < !is_native<T>::value&& !std::is_same<T, NDArray>::value, has_to_jdata<T>, void > {};
 
 /** @brief T may be the target of an implicit conversion (nlohmann/json's rules: not a pointer, not
  *  the value itself, not an initializer list) */
 template <typename T>
 struct is_implicit_target
-    : lazy_and<!std::is_pointer<T>::value && !std::is_same<T, Value>::value && !std::is_same<T, std::nullptr_t>::value &&
-                   !std::is_same<T, std::initializer_list<char> >::value && !std::is_reference<T>::value,
-               has_from_jdata<T>, void> {};
+    : lazy_and < !std::is_pointer<T>::value&& !std::is_same<T, Value>::value&& !std::is_same<T, std::nullptr_t>::value&&
+      !std::is_same<T, std::initializer_list<char>>::value&& !std::is_reference<T>::value,
+      has_from_jdata<T>, void > {};
 
 } // namespace detail
 
 /** @brief An object's members in insertion order */
-typedef std::vector<std::pair<std::string, Value> > Members;
+typedef std::vector<std::pair<std::string, Value>> Members;
 
 /** @brief A BJData extension value ('E'): its type id and payload */
 struct Extension {
@@ -6045,7 +6060,7 @@ struct Extension {
 };
 
 class Value {
-public:
+  public:
     enum Kind : std::uint8_t { Null, Bool, Number, String, Array, Object, ND, Ext, BigNum };
 
     Value() : kind_(Null), dtype_(DType::Double) {
@@ -6075,7 +6090,7 @@ public:
     /** @brief A container or a user type, through to_jdata (convert.hpp) */
     template <typename T, typename D = typename std::decay<T>::type,
               typename std::enable_if<detail::is_convertible_in<D>::value, int>::type = 0>
-    Value(T&& v) : Value() {
+    Value(T && v) : Value() {
         serializer<D>::to(*this, std::forward<T>(v));
     }
     Value(const char* s);
@@ -6096,9 +6111,11 @@ public:
     template <typename C>
     static Value list(const C& c) {
         Value a = array();
+
         for (typename C::const_iterator it = c.begin(); it != c.end(); ++it) {
             a.push_back(Value(*it));
         }
+
         return a;
     }
 
@@ -6321,7 +6338,7 @@ public:
         return !(*this == o);
     }
 
-private:
+  private:
     Kind kind_;
     DType dtype_;
     union {
@@ -6343,27 +6360,36 @@ namespace detail {
 template <typename T>
 typename std::enable_if<std::is_integral<T>::value>::type number_to(const Value& j, T& x) {
     typedef std::numeric_limits<T> L;
+
     if (j.is_integer()) {
         if (j.is_unsigned()) {
             const std::uint64_t u = j.as_uint64();
+
             if (u > static_cast<std::uint64_t>(L::max())) {
                 throw out_of_range("the number " + std::to_string(static_cast<unsigned long long>(u)) + " does not fit");
             }
+
             x = static_cast<T>(u);
         } else {
             const std::int64_t i = j.as_int64();
+
             if ((i < 0 && !L::is_signed) || (L::is_signed && i < static_cast<std::int64_t>(L::min())) ||
                     (i > 0 && static_cast<std::uint64_t>(i) > static_cast<std::uint64_t>(L::max()))) {
                 throw out_of_range("the number " + std::to_string(static_cast<long long>(i)) + " does not fit");
             }
+
             x = static_cast<T>(i);
         }
+
         return;
     }
+
     const double d = j.as_double();
+
     if (!(d > static_cast<double>(L::min()) - 1.0 && d < static_cast<double>(L::max()) + 1.0)) {
         throw out_of_range("the number does not fit");
     }
+
     x = static_cast<T>(d);                  // truncated, as nlohmann/json does
 }
 template <typename T>
@@ -6391,7 +6417,7 @@ class value_iterator {
     typedef typename std::conditional<Const, std::vector<Value>::const_iterator, std::vector<Value>::iterator>::type AI;
     typedef typename std::conditional<Const, Members::const_iterator, Members::iterator>::type MI;
 
-public:
+  public:
     typedef std::bidirectional_iterator_tag iterator_category;
     typedef Value value_type;
     typedef std::ptrdiff_t difference_type;
@@ -6409,7 +6435,7 @@ public:
         return obj_ ? m_->second : *a_;
     }
     pointer operator->() const {
-        return &**this;
+        return &** this;
     }
     value_iterator& operator++() {
         if (obj_) {
@@ -6417,6 +6443,7 @@ public:
         } else {
             ++a_;
         }
+
         return *this;
     }
     value_iterator operator++(int) {
@@ -6430,6 +6457,7 @@ public:
         } else {
             --a_;
         }
+
         return *this;
     }
     value_iterator operator--(int) {
@@ -6451,8 +6479,8 @@ public:
         return **this;
     }
 
-private:
-    friend class value_iterator<!Const>;
+  private:
+    friend class value_iterator < !Const >;
     bool obj_;
     AI a_;
     MI m_;
@@ -6462,9 +6490,9 @@ private:
 /** @brief The range items() gives: its iterator is its own element, with key() and value() */
 template <bool Const>
 class value_items {
-public:
+  public:
     class iterator : public value_iterator<Const> {
-    public:
+      public:
         explicit iterator(const value_iterator<Const>& i) : value_iterator<Const>(i) {}
         iterator& operator*() {
             return *this;
@@ -6482,7 +6510,7 @@ public:
         return iterator(e_);
     }
 
-private:
+  private:
     value_iterator<Const> b_, e_;
 };
 
@@ -6495,7 +6523,7 @@ template <typename T, typename std::enable_if<detail::is_number<T>::value, int>:
 bool operator==(const Value& v, T x) {
     return std::is_floating_point<T>::value ? value_equals_double(v, static_cast<double>(x))
            : std::is_signed<T>::value       ? value_equals_int(v, static_cast<std::int64_t>(x))
-                                            : value_equals_uint(v, static_cast<std::uint64_t>(x));
+           : value_equals_uint(v, static_cast<std::uint64_t>(x));
 }
 template <typename T, typename std::enable_if<detail::is_number<T>::value, int>::type = 0>
 bool operator==(T x, const Value& v) {
@@ -7671,10 +7699,21 @@ Bytes values_of(const std::uint32_t* sym, const Header& h) {
     }
 
     switch (es) {
-        case 1: write_values<std::uint8_t>(sym, count, h.values, out.data()); break;
-        case 2: write_values<std::uint16_t>(sym, count, h.values, out.data()); break;
-        case 4: write_values<std::uint32_t>(sym, count, h.values, out.data()); break;
-        default: write_values<std::uint64_t>(sym, count, h.values, out.data()); break;
+        case 1:
+            write_values<std::uint8_t>(sym, count, h.values, out.data());
+            break;
+
+        case 2:
+            write_values<std::uint16_t>(sym, count, h.values, out.data());
+            break;
+
+        case 4:
+            write_values<std::uint32_t>(sym, count, h.values, out.data());
+            break;
+
+        default:
+            write_values<std::uint64_t>(sym, count, h.values, out.data());
+            break;
     }
 
     return out;

@@ -452,7 +452,8 @@ TEST(malformed) {
     // an SoA whose records take no bytes is refused whatever its count (spec, schema rule 8)
     const std::string zrec[] = {std::string("[${U\x01" "aZ}#L\x00\x00\x00\x00\x00\x01\x00\x00", 18),
                                 std::string("{${U\x01" "aZ}#U\x05", 11), std::string("[${U\x01" "a{U\x01" "bZ}}#U\x02", 15),
-                                std::string("[${U\x01" "aSU\x00}#U\x03", 12)};
+                                std::string("[${U\x01" "aSU\x00}#U\x03", 12)
+                               };
 
     for (const std::string& z : zrec) {
         CHECK_THROWS(parse(z));
@@ -533,7 +534,7 @@ TEST(msgpack_reference) {
 
 TEST(msgpack_typed_arrays) {
     // 0xc1 forms (msgpack PR 267, issue 268): typed N-D arrays, containers of unknown length
-    const auto mp = [](const std::string& hex) {
+    const auto mp = [](const std::string & hex) {
         std::string b;
 
         for (std::size_t k = 0; k + 1 < hex.size(); k += 2) {
@@ -590,7 +591,10 @@ TEST(soa_text_with_nulls) {
     // a text field of a structure-of-arrays has no form for null: such records stay objects
     Value somenull = Value::array({Value::object({{"s", "a"}}), Value::object({{"s", Value()}})});
     Value allnull = Value::array({Value::object({{"z", Value()}}), Value::object({{"z", Value()}})});
-    for (const Value& v : {somenull, allnull}) {
+
+    for (const Value& v : {
+                somenull, allnull
+            }) {
         CHECK(!bjdata_soa_eligible(v));
         const std::string b = dump_bjdata(v);
         Value back = parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
@@ -604,11 +608,14 @@ TEST(soa_integer_columns) {
     std::vector<Value> recs;
     const DType types[] = {DType::UInt8, DType::Int16, DType::UInt16, DType::Int32};
     const std::int64_t vals[] = {7, -300, 60000, -2000000000};
+
     for (int k = 0; k < 4; ++k) {
         recs.push_back(Value::object({{"n", Value::integer(vals[k], types[k])}, {"x", 0.5 * k}}));
     }
+
     const Value list = Value::array(std::move(recs));
     CHECK(bjdata_soa_eligible(list));
+
     for (int row = 0; row < 2; ++row) {
         WriteOptions o;
         o.soa = row ? WriteOptions::SoARow : WriteOptions::SoAColumn;
@@ -616,13 +623,15 @@ TEST(soa_integer_columns) {
         CHECK(b.size() > 2 && (b.compare(0, 2, "[$") == 0 || b.compare(0, 2, "{$") == 0));
         const Value back = parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
         CHECK(back.size() == 4);
+
         for (int k = 0; k < 4; ++k) {
             CHECK(back[k]["n"].as_int64() == vals[k] && back[k]["n"].dtype() == DType::Int32);
         }
     }
+
     // a negative value beside one above INT64_MAX: no common type, a list of objects
     const Value wide = Value::array({Value::object({{"n", Value::integer(-1, DType::Int8)}}),
-                                     Value::object({{"n", Value::uinteger(9223372036854775808ULL, DType::UInt64)}})});
+        Value::object({{"n", Value::uinteger(9223372036854775808ULL, DType::UInt64)}})});
     CHECK(!bjdata_soa_eligible(wide));
 }
 

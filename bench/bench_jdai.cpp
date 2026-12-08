@@ -37,8 +37,8 @@ NDArray doubles(std::uint64_t r, std::uint64_t c) {
     return NDArray::make(DType::Double, {r, c});
 }
 
-std::vector<std::pair<std::string, Value> > cases() {
-    std::vector<std::pair<std::string, Value> > out;
+std::vector<std::pair<std::string, Value>> cases() {
+    std::vector<std::pair<std::string, Value>> out;
     std::mt19937_64 rng(1);
     std::normal_distribution<double> normal;
     const std::uint64_t n = 2048;
@@ -135,7 +135,8 @@ std::size_t file_size(const std::string& p) {
 
 void run(const std::string& name, const Value& v, const std::string& dir, int repeats, bool tree) {
     static const Fmt big[] = {{"bjd", "bjd", ""}, {"bjd_zlib", "bjd", "zlib"}, {"bjd_zstd", "bjd", "zstd"},
-                              {"bjd_lz4", "bjd", "lz4"}, {"json_zstd", "json", "zstd"}, {"msgpack", "msgpack", ""}};
+        {"bjd_lz4", "bjd", "lz4"}, {"json_zstd", "json", "zstd"}, {"msgpack", "msgpack", ""}
+    };
     static const Fmt docs[] = {{"json", "json", ""}, {"bjd", "bjd", ""}, {"ubjson", "ubj", ""}, {"msgpack", "msgpack", ""}};
     const Fmt* fmts = tree ? docs : big;
     const std::size_t nf = tree ? sizeof(docs) / sizeof(docs[0]) : sizeof(big) / sizeof(big[0]);
@@ -177,7 +178,7 @@ int main(int argc, char** argv) {
     std::printf("# jdai %s, %d threads, best of %d, files in %s\n", version(), threads(), repeats, dir.c_str());
     std::printf("case,format,save_s,load_s,bytes\n");
 
-    std::vector<std::pair<std::string, Value> > all = cases();
+    std::vector<std::pair<std::string, Value>> all = cases();
 
     for (std::size_t k = 0; k < all.size(); ++k) {
         run(all[k].first, all[k].second, dir, repeats, false);
@@ -201,7 +202,9 @@ int main(int argc, char** argv) {
 
         big.append("note", Value("the small member"));
 
-        for (const char* ext : {"pmat", "jmat"}) {
+        for (const char* ext : {
+                    "pmat", "jmat"
+                }) {
             const std::string path = dir + "/bench_member." + ext;
             const bool json = std::string(ext) == "jmat";
             Value v = json ? Value::object() : big;

@@ -30,7 +30,7 @@ inline void to_jdata(jdata& j, const Session& s) {
 }
 inline void from_jdata(const jdata& j, Session& s) {
     s.date = j.at("date").get<std::string>();
-    s.electrodes = j.at("electrodes").get<std::vector<Electrode> >();
+    s.electrodes = j.at("electrodes").get<std::vector<Electrode>>();
 }
 
 } // namespace lab
@@ -38,6 +38,7 @@ inline void from_jdata(const jdata& j, Session& s) {
 int main() {
     lab::Session s;
     s.date = "2026-11-27";
+
     for (int k = 0; k < 64; ++k) {
         lab::Electrode e;
         e.name = "E" + std::to_string(k + 1);
@@ -61,9 +62,9 @@ int main() {
               << back.electrodes[63].z << ")\n";
 
     // standard containers convert both ways
-    std::map<std::string, std::vector<int> > groups = {{"frontal", {1, 2, 3}}, {"occipital", {60, 61}}};
+    std::map<std::string, std::vector<int>> groups = {{"frontal", {1, 2, 3}}, {"occipital", {60, 61}}};
     jdata g = groups;
-    std::map<std::string, std::vector<int> > again = g;
+    std::map<std::string, std::vector<int>> again = g;
     std::cout << g.dump() << " -> " << again.size() << " groups\n";
     return back.electrodes.size() == 64 && again == groups ? 0 : 1;
 }

@@ -147,7 +147,9 @@ TEST(align_buffer) {
     const Value v = sample();
     const std::string plain = dump_bjdata(v);
 
-    for (std::size_t al : {std::size_t(8), std::size_t(64), std::size_t(4096)}) {
+    for (std::size_t al : {
+                std::size_t(8), std::size_t(64), std::size_t(4096)
+            }) {
         WriteOptions w;
         w.align = al;
         const std::string b = dump_bjdata(v, w);
@@ -217,7 +219,9 @@ TEST(align_root_and_options) {
 TEST(align_files_zero_copy) {
     const Value v = sample();
 
-    for (const char* ext : {".bjd", ".pmat"}) {
+    for (const char* ext : {
+                ".bjd", ".pmat"
+            }) {
         const std::string f = out(std::string("aligned") + ext);
         SaveOptions so;
         so.binary.align = 64;
@@ -287,7 +291,7 @@ TEST(dlpack_export) {
     CHECK(u->dl_tensor.dtype.code == kDLFloat && u->dl_tensor.dtype.bits == 32);
     u->deleter(u);
 
-    const Value cx = ndarray({4}, std::vector<std::complex<float> >(4, std::complex<float>(1, -1)));
+    const Value cx = ndarray({4}, std::vector<std::complex<float>>(4, std::complex<float>(1, -1)));
     t = to_dlpack(cx);
     CHECK(t->dl_tensor.dtype.code == kDLComplex && t->dl_tensor.dtype.bits == 64);
     t->deleter(t);
@@ -441,7 +445,7 @@ TEST(dlpack_types_and_refusals) {
     CHECK_THROWS(to_dlpack(Value(std::move(ci))));
 
     // import of complex double, through the test's own tensor
-    std::vector<std::complex<double> > z(4);
+    std::vector<std::complex<double>> z(4);
     z[3] = std::complex<double>(1.5, -2.5);
     std::vector<std::int64_t> shape = {4};
     g_deleted = 0;

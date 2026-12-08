@@ -270,6 +270,7 @@ Buffer allocate_bytes(std::size_t n) {
             return b;
         }
     }
+
 #endif
     // one allocation, 64-byte aligned inside; the owner frees the original pointer
     std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
@@ -292,7 +293,7 @@ Buffer allocate_bytes(std::size_t n) {
 namespace {
 
 class DefaultAllocator : public Allocator {
-public:
+  public:
     Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
         return allocate_bytes(nbytes);
     }
@@ -731,20 +732,28 @@ const char* Value::type_name() const {
     switch (kind_) {
         case Null:
             return "null";
+
         case Bool:
             return "boolean";
+
         case Number:
             return "number";
+
         case String:
             return "string";
+
         case Array:
             return "array";
+
         case Object:
             return "object";
+
         case ND:
             return "ndarray";
+
         case Ext:
             return "extension";
+
         case BigNum:
             return "bignum";
     }
@@ -868,10 +877,12 @@ bool Value::empty() const {
     switch (kind_) {
         case Null:
             return true;
+
         case Array:
         case Object:
         case ND:
             return size() == 0;
+
         default:
             return false;
     }
@@ -882,25 +893,32 @@ void Value::clear() {
         case Bool:
             u_.u = 0;
             break;
+
         case Number:
             u_.u = 0;                       // 0 in every type (integers and +0.0)
             break;
+
         case String:
         case BigNum:
             str_mut().clear();
             break;
+
         case Array:
             *this = array();
             break;
+
         case Object:
             *this = object();
             break;
+
         case ND:
             *this = Value(NDArray::make(nd().dtype, std::vector<std::uint64_t>(1, 0), nd().order, nd().complex));
             break;
+
         case Ext:
             *this = extension(ext().type, std::vector<std::uint8_t>());
             break;
+
         default:
             break;
     }

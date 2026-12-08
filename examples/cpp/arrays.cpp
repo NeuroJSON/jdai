@@ -15,15 +15,16 @@ using neurojson::matrix;
 int main() {
     // matrices from nested braces: the shape from the nesting, the type from the numbers
     jdata affine = matrix({{1.0, 0.0, 0.0, -90.0},
-                           {0.0, 1.0, 0.0, -126.0},
-                           {0.0, 0.0, 1.0, -72.0},
-                           {0.0, 0.0, 0.0, 1.0}});        // double, 4x4
+        {0.0, 1.0, 0.0, -126.0},
+        {0.0, 0.0, 1.0, -72.0},
+        {0.0, 0.0, 0.0, 1.0}});        // double, 4x4
     jdata labels = matrix<std::uint8_t>({0, 1, 2, 3});    // the type given
     jdata mixed = matrix({{1, 2}, {3.5, 4}});              // ints and a double: double, 2x2
 
     // a volume: zeros of a shape, filled through a typed view
     jdata vol = neurojson::zeros<float>({64, 64, 64});
     auto v = vol.nd<float>();                              // v(i, j, k), v.shape(), v.data()
+
     for (std::size_t i = 0; i < v.shape()[0]; ++i) {
         for (std::size_t j = 0; j < v.shape()[1]; ++j) {
             for (std::size_t k = 0; k < v.shape()[2]; ++k) {

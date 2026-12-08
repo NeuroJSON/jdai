@@ -91,13 +91,14 @@ struct nd_traits<std::complex<F>, typename std::enable_if<std::is_floating_point
 template <typename T>
 T nd_element(const NDArray& a, std::uint64_t k) {
     const std::uint8_t* p = a.bytes() + k * a.elem_size();
+
     switch (a.dtype) {
 #define JDAI_ND_CASE(D, C) \
-    case DType::D: { \
-        C x; \
-        std::memcpy(&x, p, sizeof(C)); \
-        return static_cast<T>(x); \
-    }
+case DType::D: { \
+    C x; \
+    std::memcpy(&x, p, sizeof(C)); \
+    return static_cast<T>(x); \
+}
         JDAI_ND_CASE(Int8, std::int8_t)
         JDAI_ND_CASE(UInt8, std::uint8_t)
         JDAI_ND_CASE(Int16, std::int16_t)
@@ -111,14 +112,17 @@ T nd_element(const NDArray& a, std::uint64_t k) {
         JDAI_ND_CASE(Char, std::uint8_t)
         JDAI_ND_CASE(Byte, std::uint8_t)
 #undef JDAI_ND_CASE
+
         case DType::Bool:
             return static_cast<T>(*p != 0);
+
         case DType::Half: {
             std::uint16_t h;
             std::memcpy(&h, p, 2);
             return static_cast<T>(half_to_float(h));
         }
     }
+
     return T();
 }
 
@@ -127,13 +131,16 @@ std::complex<F> nd_complex_element(const NDArray& a, std::uint64_t k) {
     if (!a.complex) {
         return std::complex<F>(nd_element<F>(a, k), 0);
     }
+
     const std::uint8_t* p = a.bytes() + k * a.elem_size();
+
     if (a.dtype == DType::Single) {
         float re, im;
         std::memcpy(&re, p, 4);
         std::memcpy(&im, p + 4, 4);
         return std::complex<F>(static_cast<F>(re), static_cast<F>(im));
     }
+
     double re, im;
     std::memcpy(&re, p, 8);
     std::memcpy(&im, p + 8, 8);
@@ -143,11 +150,11 @@ std::complex<F> nd_complex_element(const NDArray& a, std::uint64_t k) {
 template <typename T>
 struct is_complex : std::false_type {};
 template <typename F>
-struct is_complex<std::complex<F> > : std::true_type {};
+struct is_complex<std::complex<F>> : std::true_type {};
 
 /** @brief Element k as T: a number, a bool or a complex number */
 template <typename T>
-typename std::enable_if<!is_complex<T>::value, T>::type nd_element_as(const NDArray& a, std::uint64_t k) {
+typename std::enable_if < !is_complex<T>::value, T >::type nd_element_as(const NDArray& a, std::uint64_t k) {
     return nd_element<T>(a, k);
 }
 template <typename T>
@@ -158,9 +165,11 @@ typename std::enable_if<is_complex<T>::value, T>::type nd_element_as(const NDArr
 /** @brief The extents of an array other than its longest one are all 1 (a vector in any order) */
 inline bool nd_is_vector(const NDArray& a) {
     std::size_t big = 0;
+
     for (std::size_t k = 0; k < a.dims.size(); ++k) {
         big += a.dims[k] > 1;
     }
+
     return big <= 1;
 }
 
@@ -191,71 +200,79 @@ NDArray nd_from_range(It b, std::size_t n) {
     NDArray a = NDArray::make(nd_traits<T>::dtype(), std::vector<std::uint64_t>(1, n), Order::RowMajor, nd_traits<T>::complex);
     std::uint8_t* p = a.mutable_bytes();
     const std::size_t es = dtype_size(a.dtype);
+
     for (std::size_t k = 0; k < n; ++k, ++b) {
         nd_store(p, es, k, *b);
     }
+
     return a;
 }
 
 /** @brief The rows of an N-D array (its sub-arrays along the first index), as values */
 inline std::vector<Value> nd_rows(const NDArray& a) {
     std::vector<Value> rows;
+
     if (a.dims.size() < 2) {
         return rows;
     }
+
     NDArray rm = a.to_order(Order::RowMajor);
     std::vector<std::uint64_t> sub(a.dims.begin() + 1, a.dims.end());
     const std::size_t n = static_cast<std::size_t>(a.dims[0]);
     const std::size_t bytes = n ? rm.nbytes() / n : 0;
+
     for (std::size_t r = 0; r < n; ++r) {
         NDArray s = NDArray::make(a.dtype, sub, Order::RowMajor, a.complex);
+
         if (bytes) {
             std::memcpy(s.mutable_bytes(), rm.bytes() + r * bytes, bytes);
         }
+
         rows.push_back(Value(std::move(s)));
     }
+
     return rows;
 }
 
 template <typename C>
 struct is_sequence : std::false_type {};
 template <typename T, typename A>
-struct is_sequence<std::vector<T, A> > : std::true_type {};
+struct is_sequence<std::vector<T, A>> : std::true_type {};
 template <typename T, typename A>
-struct is_sequence<std::list<T, A> > : std::true_type {};
+struct is_sequence<std::list<T, A>> : std::true_type {};
 template <typename T, typename A>
-struct is_sequence<std::deque<T, A> > : std::true_type {};
+struct is_sequence<std::deque<T, A>> : std::true_type {};
 template <typename T, std::size_t N>
-struct is_sequence<std::array<T, N> > : std::true_type {};
+struct is_sequence<std::array<T, N>> : std::true_type {};
 template <typename T, typename C, typename A>
-struct is_sequence<std::set<T, C, A> > : std::true_type {};
+struct is_sequence<std::set<T, C, A>> : std::true_type {};
 template <typename T, typename C, typename A>
-struct is_sequence<std::multiset<T, C, A> > : std::true_type {};
+struct is_sequence<std::multiset<T, C, A>> : std::true_type {};
 template <typename T, typename H, typename E, typename A>
-struct is_sequence<std::unordered_set<T, H, E, A> > : std::true_type {};
+struct is_sequence<std::unordered_set<T, H, E, A>> : std::true_type {};
 template <typename T, typename H, typename E, typename A>
-struct is_sequence<std::unordered_multiset<T, H, E, A> > : std::true_type {};
+struct is_sequence<std::unordered_multiset<T, H, E, A>> : std::true_type {};
 
 template <typename C>
 struct is_string_map : std::false_type {};
 template <typename T, typename C, typename A>
-struct is_string_map<std::map<std::string, T, C, A> > : std::true_type {};
+struct is_string_map<std::map<std::string, T, C, A>> : std::true_type {};
 template <typename T, typename H, typename E, typename A>
-struct is_string_map<std::unordered_map<std::string, T, H, E, A> > : std::true_type {};
+struct is_string_map<std::unordered_map<std::string, T, H, E, A>> : std::true_type {};
 
 template <typename C>
 struct is_other_map : std::false_type {};
 template <typename K, typename T, typename C, typename A>
-struct is_other_map<std::map<K, T, C, A> > : std::integral_constant<bool, !std::is_same<K, std::string>::value> {};
+struct is_other_map<std::map<K, T, C, A>> : std::integral_constant < bool, !std::is_same<K, std::string>::value > {};
 template <typename K, typename T, typename C, typename A>
-struct is_other_map<std::multimap<K, T, C, A> > : std::true_type {};
+struct is_other_map<std::multimap<K, T, C, A>> : std::true_type {};
 template <typename K, typename T, typename H, typename E, typename A>
-struct is_other_map<std::unordered_map<K, T, H, E, A> > : std::integral_constant<bool, !std::is_same<K, std::string>::value> {};
+struct is_other_map<std::unordered_map<K, T, H, E, A>> : std::integral_constant < bool, !std::is_same<K, std::string>::value > {};
 
 template <typename C>
 struct is_std_array : std::false_type {};
 template <typename T, std::size_t N>
-struct is_std_array<std::array<T, N> > : std::true_type {};
+struct is_std_array<std::array<T, N>> : std::true_type {};
 
 template <typename C>
 void reserve_if(C&, std::size_t) {}
@@ -265,7 +282,7 @@ void reserve_if(std::vector<T, A>& c, std::size_t n) {
 }
 
 template <typename C, typename T>
-typename std::enable_if<!is_std_array<C>::value>::type put_item(C& c, std::size_t, const T& x) {
+typename std::enable_if < !is_std_array<C>::value >::type put_item(C& c, std::size_t, const T& x) {
     c.insert(c.end(), x);
 }
 template <typename C, typename T>
@@ -274,7 +291,7 @@ typename std::enable_if<is_std_array<C>::value>::type put_item(C& c, std::size_t
 }
 
 template <typename C>
-typename std::enable_if<!is_std_array<C>::value>::type check_count(const C&, std::size_t) {}
+typename std::enable_if < !is_std_array<C>::value >::type check_count(const C&, std::size_t) {}
 template <typename C>
 typename std::enable_if<is_std_array<C>::value>::type check_count(const C&, std::size_t n) {
     if (n != std::tuple_size<C>::value) {
@@ -286,7 +303,7 @@ typename std::enable_if<is_std_array<C>::value>::type check_count(const C&, std:
 template <std::size_t... I>
 struct index_seq {};
 template <std::size_t N, std::size_t... I>
-struct make_index_seq : make_index_seq<N - 1, N - 1, I...> {};
+struct make_index_seq : make_index_seq < N - 1, N - 1, I... > {};
 template <std::size_t... I>
 struct make_index_seq<0, I...> {
     typedef index_seq<I...> type;
@@ -326,21 +343,23 @@ void from_jdata(const Value& j, std::complex<F>& c) {
 // ---- sequences: vector, array, list, deque, set, ... -----------------------------------------
 
 /** @brief A container of numbers, booleans or complex numbers: a typed 1-D array */
-template <typename C, typename std::enable_if<detail::is_sequence<C>::value && detail::nd_traits<typename C::value_type>::ok, int>::type = 0>
+template < typename C, typename std::enable_if < detail::is_sequence<C>::value&& detail::nd_traits<typename C::value_type>::ok, int >::type = 0 >
 void to_jdata(Value& j, const C& c) {
     j = Value(detail::nd_from_range<typename C::value_type>(c.begin(), c.size()));
 }
 
 /** @brief A container of other things: a list (of records when its items are all objects) */
-template <typename C, typename std::enable_if<detail::is_sequence<C>::value && !detail::nd_traits<typename C::value_type>::ok, int>::type = 0>
+template < typename C, typename std::enable_if < detail::is_sequence<C>::value&& !detail::nd_traits<typename C::value_type>::ok, int >::type = 0 >
 void to_jdata(Value& j, const C& c) {
     std::vector<Value> items;
     items.reserve(c.size());
     bool records = !c.empty();
+
     for (typename C::const_iterator it = c.begin(); it != c.end(); ++it) {
         items.push_back(Value(*it));
         records = records && items.back().is_object();
     }
+
     j = Value::array(std::move(items));
     j.set_records(records);
 }
@@ -352,22 +371,27 @@ namespace detail {
 template <typename T>
 bool view_fits(const NDArray& a) {
     typedef typename std::remove_const<T>::type U;
+
     if (std::is_same<U, std::uint16_t>::value && !a.complex && a.dtype == DType::Half) {
         return true;                        // half-precision bits
     }
+
     if (!nd_traits<U>::ok || a.complex != nd_traits<U>::complex) {
         return false;
     }
+
     const DType d = nd_traits<U>::dtype();
+
     if (d == a.dtype) {
         return true;
     }
+
     return sizeof(U) == 1 && std::is_integral<U>::value && !std::is_same<U, bool>::value && (a.dtype == DType::Char || a.dtype == DType::Byte ||
-                                                                                               a.dtype == DType::Int8 || a.dtype == DType::UInt8);
+            a.dtype == DType::Int8 || a.dtype == DType::UInt8);
 }
 
 template <typename C, typename T>
-typename std::enable_if<!is_std_array<C>::value>::type fill_from(C& c, const T* p, std::size_t n) {
+typename std::enable_if < !is_std_array<C>::value >::type fill_from(C& c, const T* p, std::size_t n) {
     for (std::size_t k = 0; k < n; ++k) {
         c.insert(c.end(), p[k]);            // sequences and sets alike
     }
@@ -388,14 +412,18 @@ void nd_into(const NDArray& a, C& c, std::true_type) {
         throw type_error("cannot convert an N-D array of more than one dimension to a container of numbers "
                          "(use a container of containers for its rows)");
     }
+
     typedef typename C::value_type T;
     const std::size_t n = static_cast<std::size_t>(a.numel());
     check_count(c, n);
+
     if (view_fits<T>(a) && sizeof(T) * n == a.nbytes()) {
         fill_from(c, reinterpret_cast<const T*>(a.bytes()), n);   // the same element type: copied as it is
         return;
     }
+
     reserve_if(c, n);
+
     for (std::size_t k = 0; k < n; ++k) {
         put_item(c, k, nd_element_as<T>(a, k));
     }
@@ -407,9 +435,11 @@ void nd_into(const NDArray& a, C& c, std::false_type) {
     if (a.dims.size() < 2) {
         throw type_error("cannot convert a 1-D array to a container of containers");
     }
+
     std::vector<Value> rows = nd_rows(a);
     check_count(c, rows.size());
     reserve_if(c, rows.size());
+
     for (std::size_t k = 0; k < rows.size(); ++k) {
         put_item(c, k, rows[k].get<typename C::value_type>());
     }
@@ -421,16 +451,20 @@ template <typename C, typename std::enable_if<detail::is_sequence<C>::value, int
 void from_jdata(const Value& j, C& c) {
     typedef typename C::value_type T;
     c = C();
+
     if (j.is_ndarray()) {
         detail::nd_into(j.nd(), c, std::integral_constant<bool, detail::nd_traits<T>::ok>());
         return;
     }
+
     if (!j.is_array()) {
         detail::kind_error("a container", j);
     }
+
     const std::vector<Value>& items = j.array_items();
     detail::check_count(c, items.size());
     detail::reserve_if(c, items.size());
+
     for (std::size_t k = 0; k < items.size(); ++k) {
         detail::put_item(c, k, items[k].get<T>());
     }
@@ -442,6 +476,7 @@ void from_jdata(const Value& j, C& c) {
 template <typename M, typename std::enable_if<detail::is_string_map<M>::value, int>::type = 0>
 void to_jdata(Value& j, const M& m) {
     j = Value::object();
+
     for (typename M::const_iterator it = m.begin(); it != m.end(); ++it) {
         j.append(it->first, Value(it->second));
     }
@@ -452,8 +487,10 @@ void from_jdata(const Value& j, M& m) {
     if (!j.is_object()) {
         detail::kind_error("a map", j);
     }
+
     m.clear();
     const Members& ms = j.members();
+
     for (std::size_t k = 0; k < ms.size(); ++k) {
         m[ms[k].first] = ms[k].second.template get<typename M::mapped_type>();
     }
@@ -463,6 +500,7 @@ void from_jdata(const Value& j, M& m) {
 template <typename M, typename std::enable_if<detail::is_other_map<M>::value, int>::type = 0>
 void to_jdata(Value& j, const M& m) {
     j = Value::array();
+
     for (typename M::const_iterator it = m.begin(); it != m.end(); ++it) {
         j.push_back(Value::array({Value(it->first), Value(it->second)}));
     }
@@ -473,11 +511,14 @@ void from_jdata(const Value& j, M& m) {
     if (!j.is_array()) {
         detail::kind_error("a map", j);
     }
+
     m.clear();
+
     for (const Value& p : j.array_items()) {
         if (!p.is_array() || p.size() != 2) {
             throw type_error("a map's items must be [key, value] pairs");
         }
+
         m.insert(std::make_pair(p.at(0).template get<typename M::key_type>(), p.at(1).template get<typename M::mapped_type>()));
     }
 }
@@ -493,6 +534,7 @@ void from_jdata(const Value& j, std::pair<A, B>& p) {
     if (!j.is_array() || j.size() != 2) {
         detail::kind_error("a pair", j);
     }
+
     j.at(0).get_to(p.first);
     j.at(1).get_to(p.second);
 }
@@ -506,6 +548,7 @@ void from_jdata(const Value& j, std::tuple<T...>& t) {
     if (!j.is_array() || j.size() != sizeof...(T)) {
         detail::kind_error("a tuple", j);
     }
+
     detail::tuple_from(j, t, typename detail::make_index_seq<sizeof...(T)>::type());
 }
 
@@ -538,7 +581,7 @@ T Value::value(const std::string& key, const T& def) const {
  */
 template <typename T>
 class ndview {
-public:
+  public:
     typedef T value_type;
     typedef T* iterator;
 
@@ -561,9 +604,11 @@ public:
         static_assert(sizeof...(I) > 0, "give at least one index");
         const std::uint64_t idx[] = {static_cast<std::uint64_t>(i)...};
         std::uint64_t off = 0;
+
         for (std::size_t k = 0; k < sizeof...(I) && k < dims_.size(); ++k) {
             off += idx[k] * strides_[k];
         }
+
         return p_[off];
     }
 
@@ -571,17 +616,22 @@ public:
     T& at(I... i) const {
         static_assert(sizeof...(I) > 0, "give at least one index");
         const std::uint64_t idx[] = {static_cast<std::uint64_t>(i)...};
+
         if (sizeof...(I) != dims_.size()) {
             throw out_of_range("an array of " + std::to_string(static_cast<unsigned long long>(dims_.size())) + " dimensions takes as many indices");
         }
+
         std::uint64_t off = 0;
+
         for (std::size_t k = 0; k < dims_.size(); ++k) {
             if (idx[k] >= dims_[k]) {
                 throw out_of_range("index " + std::to_string(static_cast<unsigned long long>(idx[k])) + " of dimension " +
                                    std::to_string(static_cast<unsigned long long>(k)) + " is past its extent");
             }
+
             off += idx[k] * strides_[k];
         }
+
         return p_[off];
     }
 
@@ -610,7 +660,7 @@ public:
         return p_ + n_;
     }
 
-private:
+  private:
     T* p_;
     std::vector<std::uint64_t> dims_, strides_;
     Order order_;
@@ -631,18 +681,22 @@ template <typename T>
 ndview<T> Value::nd() {
     static_assert(sizeof(bool) == 1, "jdai stores logical arrays as one byte per element");
     NDArray& a = nd_mut();
+
     if (!detail::view_fits<T>(a)) {
         detail::view_error<T>(a);
     }
+
     return ndview<T>(reinterpret_cast<T*>(a.mutable_bytes()), a.dims, a.order);
 }
 
 template <typename T>
 ndview<const T> Value::nd() const {
     const NDArray& a = nd();
+
     if (!detail::view_fits<T>(a)) {
         detail::view_error<T>(a);
     }
+
     return ndview<const T>(reinterpret_cast<const T*>(a.bytes()), a.dims, a.order);
 }
 
@@ -651,7 +705,7 @@ namespace detail {
 /** @brief An element of ndarray()'s nested braces: a number of any arithmetic type (kept with its
  *  type) or a list of elements; the inner braces of {{1, 2}, {3, 4}} are lists */
 class nd_elem {
-public:
+  public:
     template <typename T, typename std::enable_if<std::is_arithmetic<T>::value, int>::type = 0>
     nd_elem(T x) : list_(false), num_(x) {}
     nd_elem(std::initializer_list<nd_elem> items) : list_(true), sub_(items) {}
@@ -666,7 +720,7 @@ public:
         return sub_;
     }
 
-private:
+  private:
     bool list_;
     Value num_;
     std::vector<nd_elem> sub_;
@@ -713,9 +767,11 @@ template <typename T>
 Value zeros(const std::vector<std::uint64_t>& dims, Order order = Order::RowMajor) {
     static_assert(detail::nd_traits<T>::ok, "an N-D array holds numbers, booleans or complex numbers");
     NDArray a = NDArray::make(detail::nd_traits<T>::dtype(), dims, order, detail::nd_traits<T>::complex);
+
     if (a.nbytes()) {
         std::memset(a.mutable_bytes(), 0, a.nbytes());
     }
+
     return Value(std::move(a));
 }
 
@@ -725,14 +781,18 @@ template <typename T>
 Value ndarray(const std::vector<std::uint64_t>& dims, const std::vector<T>& data, Order order = Order::RowMajor) {
     Value v = zeros<T>(dims, order);
     NDArray& a = v.nd_mut();
+
     if (a.numel() != data.size()) {
         throw out_of_range("ndarray(): " + std::to_string(static_cast<unsigned long long>(data.size())) + " elements for " +
                            std::to_string(static_cast<unsigned long long>(a.numel())));
     }
+
     const std::size_t es = dtype_size(a.dtype);
+
     for (std::size_t k = 0; k < data.size(); ++k) {
         detail::nd_store(a.mutable_bytes(), es, k, data[k]);
     }
+
     return v;
 }
 

@@ -58,13 +58,13 @@ struct NoInit : std::allocator<T> {
         ::new (static_cast<void*>(p)) U;
     }
     template <class U, class... A>
-    void construct(U* p, A&&... a) {
+    void construct(U* p, A&& ... a) {
         ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
     }
 };
 
 /** @brief A frame's output while it is decoded (no zero-fill on growth) */
-typedef std::vector<std::uint8_t, NoInit<std::uint8_t> > FrameBytes;
+typedef std::vector<std::uint8_t, NoInit<std::uint8_t>> FrameBytes;
 
 // Frame buffers kept for reuse (at most kPoolBytes in all): a large payload is decoded frame by
 // frame into buffers of a few MiB, and memory freed back to the system and allocated again must be

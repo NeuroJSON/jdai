@@ -104,7 +104,8 @@ struct MpReader {
     /** @brief A typed N-D array (0xc1 and its type read): D, the dimensions, the values */
     Value typed_array(std::size_t& p, std::uint8_t type) {
         static const DType types[] = {DType::Single, DType::Double, DType::UInt8, DType::UInt16, DType::UInt32,
-                                      DType::UInt64, DType::Int8, DType::Int16, DType::Int32, DType::Int64};
+                                      DType::UInt64, DType::Int8, DType::Int16, DType::Int32, DType::Int64
+                                     };
         const DType t = types[type - 0xCA];
         const std::size_t es = dtype_size(t);
         const std::size_t at = p;
@@ -607,17 +608,51 @@ struct MpWriter {
         unsigned mk;
 
         switch (t) {
-            case DType::Single: mk = 0xCA; break;
-            case DType::Double: mk = 0xCB; break;
-            case DType::UInt16: mk = 0xCD; break;
-            case DType::UInt32: mk = 0xCE; break;
-            case DType::UInt64: mk = 0xCF; break;
-            case DType::Int8: mk = 0xD0; break;
-            case DType::Int16: mk = 0xD1; break;
-            case DType::Int32: mk = 0xD2; break;
-            case DType::Int64: mk = 0xD3; break;
-            case DType::Half: mk = 0xCA; t = DType::Single; break;
-            default: mk = 0xCC; t = DType::UInt8; break;
+            case DType::Single:
+                mk = 0xCA;
+                break;
+
+            case DType::Double:
+                mk = 0xCB;
+                break;
+
+            case DType::UInt16:
+                mk = 0xCD;
+                break;
+
+            case DType::UInt32:
+                mk = 0xCE;
+                break;
+
+            case DType::UInt64:
+                mk = 0xCF;
+                break;
+
+            case DType::Int8:
+                mk = 0xD0;
+                break;
+
+            case DType::Int16:
+                mk = 0xD1;
+                break;
+
+            case DType::Int32:
+                mk = 0xD2;
+                break;
+
+            case DType::Int64:
+                mk = 0xD3;
+                break;
+
+            case DType::Half:
+                mk = 0xCA;
+                t = DType::Single;
+                break;
+
+            default:
+                mk = 0xCC;
+                t = DType::UInt8;
+                break;
         }
 
         if (a.dims.size() > 255) {

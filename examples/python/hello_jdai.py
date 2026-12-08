@@ -26,21 +26,25 @@ doc["tags"].append("brain")
 # JSON text (numpy arrays as JData annotations) and BJData bytes, and back
 text = jdai.dumps(doc, format="json", indent=2)
 print(text)
-data = jdai.dumps(doc)                                  # BJData
+data = jdai.dumps(doc)  # BJData
 back = jdai.loads(data)
 print("BJData: %d bytes, JSON: %d bytes" % (len(data), len(text)))
 print("affine back as", type(back["affine"]).__name__, back["affine"].dtype, back["affine"].shape)
-same = back["tags"] == doc["tags"] and np.array_equal(back["affine"], doc["affine"]) and back["subject"] == doc["subject"]
+same = (
+    back["tags"] == doc["tags"]
+    and np.array_equal(back["affine"], doc["affine"])
+    and back["subject"] == doc["subject"]
+)
 print("same:", same)
 
 with tempfile.TemporaryDirectory() as tmp:
     # the format comes from the file name: .json/.jdt JSON, .bjd/.jdb/.pmat BJData, .msgpack ...
-    path = os.path.join(tmp, "scan.pmat")              # .pmat: BJData with a JSON-Mmap table
+    path = os.path.join(tmp, "scan.pmat")  # .pmat: BJData with a JSON-Mmap table
     jdai.save(doc, path)
     print("subject:", jdai.load(path, keys="subject"))  # only that member is parsed
     print("id:", jdai.load(path, keys="$.subject.id"))  # a JSON-Mmap path
     print("two members:", sorted(jdai.load(path, keys=["name", "tags"])))
-    jdai.update(path, "name", "scan-2")                 # in place, without rewriting the file
+    jdai.update(path, "name", "scan-2")  # in place, without rewriting the file
     print("updated name:", jdai.load(path, keys="name"))
 
     # errors: a malformed document is a jdai.JdaiError (a ValueError), an absent member a KeyError

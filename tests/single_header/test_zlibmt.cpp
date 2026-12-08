@@ -21,10 +21,14 @@ static int failures = 0;
 int main() {
     namespace codec = jdai::codec;
     std::vector<std::uint8_t> raw(10u << 20);
+
     for (std::size_t i = 0; i < raw.size(); ++i) {
         raw[i] = static_cast<std::uint8_t>((i * 40503u) >> 9);
     }
-    for (int t : {1, 4}) {
+
+    for (int t : {
+                1, 4
+            }) {
         jdai::set_threads(t);
         codec::Bytes z = codec::zlib_compress(raw.data(), raw.size());
         CHECK(codec::zlib_decompress(z.data(), z.size()) == raw);

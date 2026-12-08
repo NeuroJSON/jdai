@@ -38,15 +38,15 @@
 /* the visibility of the C functions; define JDAI_API (empty) beforehand to keep them inside a
    library that embeds jdai (with -fvisibility=hidden) */
 #ifndef JDAI_API
-#if defined(_WIN32) && defined(JDAI_SHARED_BUILD)
-#define JDAI_API __declspec(dllexport)
-#elif defined(_WIN32) && defined(JDAI_SHARED)
-#define JDAI_API __declspec(dllimport)
-#elif defined(__GNUC__)
-#define JDAI_API __attribute__((visibility("default")))
-#else
-#define JDAI_API
-#endif
+    #if defined(_WIN32) && defined(JDAI_SHARED_BUILD)
+        #define JDAI_API __declspec(dllexport)
+    #elif defined(_WIN32) && defined(JDAI_SHARED)
+        #define JDAI_API __declspec(dllimport)
+    #elif defined(__GNUC__)
+        #define JDAI_API __attribute__((visibility("default")))
+    #else
+        #define JDAI_API
+    #endif
 #endif
 
 #ifdef __cplusplus
@@ -338,23 +338,23 @@ static inline jdai_value* jdai_val_bool_(_Bool x) {
     return jdai_new_bool(x);
 }
 #define JDAI_VAL(x) _Generic((x), \
-    _Bool: jdai_val_bool_, \
-    char: jdai_val_i8_, \
-    signed char: jdai_val_i8_, \
-    short: jdai_val_i16_, \
-    int: jdai_val_i32_, \
-    long: jdai_val_long_, \
-    long long: jdai_new_int64, \
-    unsigned char: jdai_val_u8_, \
-    unsigned short: jdai_val_u16_, \
-    unsigned: jdai_val_u32_, \
-    unsigned long: jdai_val_ulong_, \
-    unsigned long long: jdai_new_uint64, \
-    float: jdai_val_f32_, \
-    double: jdai_new_double, \
-    long double: jdai_new_double, \
-    char*: jdai_new_text, \
-    const char*: jdai_new_text)(x)
+                             _Bool: jdai_val_bool_, \
+                             char: jdai_val_i8_, \
+                             signed char: jdai_val_i8_, \
+                             short: jdai_val_i16_, \
+                             int: jdai_val_i32_, \
+                             long: jdai_val_long_, \
+                             long long: jdai_new_int64, \
+                             unsigned char: jdai_val_u8_, \
+                             unsigned short: jdai_val_u16_, \
+                             unsigned: jdai_val_u32_, \
+                             unsigned long: jdai_val_ulong_, \
+                             unsigned long long: jdai_new_uint64, \
+                             float: jdai_val_f32_, \
+                             double: jdai_new_double, \
+                             long double: jdai_new_double, \
+                             char*: jdai_new_text, \
+                             const char*: jdai_new_text)(x)
 #endif
 #endif
 

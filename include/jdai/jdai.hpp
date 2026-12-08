@@ -99,7 +99,7 @@ Value load(const std::string& path, const LoadOptions& o = LoadOptions());
  *        mapped file
  */
 class ChunkedArray {
-public:
+  public:
     /** @brief false when key is not such an array, or the file has no table that locates it */
     bool open(const std::string& path, const std::string& key, const LoadOptions& o = LoadOptions());
 
@@ -135,7 +135,7 @@ public:
 
     struct Impl;
 
-private:
+  private:
     friend struct ChunkedArrayAccess;
     bool attach(const std::shared_ptr<Impl>& d, const std::string& path, const std::string& key, const LoadOptions& o, std::size_t at);
     std::shared_ptr<Impl> d_;

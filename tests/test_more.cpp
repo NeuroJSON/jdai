@@ -62,12 +62,15 @@ TEST(format_names_and_sniffing) {
     Format f = Format::Auto;
     const char* json[] = {"json", "JData", "jdt"};
     const char* bjd[] = {"bjdata", "BJD", "binary", "jdb"};
+
     for (const char* n : json) {
         CHECK(format_from_name(n, f) && f == Format::JSON);
     }
+
     for (const char* n : bjd) {
         CHECK(format_from_name(n, f) && f == Format::BJData);
     }
+
     CHECK(format_from_name("ubj", f) && f == Format::UBJSON);
     CHECK(format_from_name("MessagePack", f) && f == Format::MessagePack);
     CHECK(format_from_name("mpk", f) && f == Format::MessagePack);
@@ -132,7 +135,7 @@ TEST(replacement_roots) {
     Value wrong = Value::array({table, doc, Value::object({{"_DataInfo_", Value::object({{"_DataReplaces_", "$.z"}})}, {"_DataRecord_", 1}}), rec2});
     CHECK_THROWS(jdata_replace(wrong));
     Value chain = Value::array({table, doc, Value::object({{"_DataInfo_", Value::object({{"_DataReplaces_", "$.a"}})},
-                                                          {"_DataRecord_", Value::object({{"_DataReplace_", "$2"}})}}), rec2});
+            {"_DataRecord_", Value::object({{"_DataReplace_", "$2"}})}}), rec2});
     CHECK_THROWS(jdata_replace(chain));
     Value bad = doc;
     bad["a"] = Value::object({{"_DataReplace_", "1"}});
@@ -146,7 +149,9 @@ TEST(replacement_roots) {
 
 TEST(moved_values) {
     // members that outgrow their place move after the document; reads and repack put them back
-    for (const char* ext : {"pmat", "jmat"}) {
+    for (const char* ext : {
+                "pmat", "jmat"
+            }) {
         const std::string path = out(std::string("moved.") + ext);
         // the old values leave room for a stub ({"_DataReplace_": "$k"}): the new ones move
         Value doc = Value::object();
@@ -189,9 +194,11 @@ TEST(chunked_arrays) {
     const std::string path = out("tiles.pmat");
     NDArray a = NDArray::make(DType::Single, {32, 32, 16});
     float* p = a.mutable_data<float>();
+
     for (std::size_t k = 0; k < a.numel(); ++k) {   // smooth in the first half, zeros in the second
         p[k] = k < a.numel() / 2 ? static_cast<float>(std::sin(0.01 * static_cast<double>(k))) : 0.0f;
     }
+
     Value doc = Value::object();
     doc["vol"] = Value(a);
     doc["note"] = "tiles";
@@ -226,9 +233,11 @@ TEST(chunked_arrays) {
     // a tile of one value (a constant chunk), and a smooth one: both fit their slots
     NDArray nb = box.nd().to_order(Order::RowMajor);
     nb.buf = allocate_bytes(nb.nbytes());
+
     for (std::size_t k = 0; k < nb.numel(); ++k) {
         nb.mutable_data<float>()[k] = 2.5f;
     }
+
     EncodeOptions ec = eo;
     ec.chunk_constants = true;
     std::size_t written = 0;
@@ -249,10 +258,12 @@ TEST(chunked_arrays) {
     NDArray noise = nb;
     noise.buf = allocate_bytes(nb.nbytes());
     std::uint32_t s = 12345;
+
     for (std::size_t k = 0; k < noise.numel(); ++k) {
         s = s * 1664525u + 1013904223u;
         noise.mutable_data<float>()[k] = static_cast<float>(s) * 1e-9f;
     }
+
     std::vector<std::uint64_t> b2lo = {16, 0, 0};
     CHECK(third.write_tiles(b2lo, noise, eo, &written) && written == 1 && moved_fraction(path) > 0);
     CHECK(load(path)["vol"].nd().data<float>()[(16 * 32 + 0) * 16 + 0] == noise.data<float>()[0]);
@@ -306,8 +317,10 @@ Value typed(DType t, std::vector<std::uint64_t> dims, bool complex = false) {
     NDArray a = NDArray::make(t, dims, Order::RowMajor, complex);
     std::memset(a.mutable_bytes(), 0, a.nbytes());
     const std::size_t n = static_cast<std::size_t>(a.numel()) * (complex ? 2 : 1);
+
     for (std::size_t k = 0; k < n; ++k) {
         std::uint8_t* q = a.mutable_bytes() + k * dtype_size(t);
+
         switch (t) {
             case DType::Int8:
             case DType::UInt8:
@@ -316,34 +329,40 @@ Value typed(DType t, std::vector<std::uint64_t> dims, bool complex = false) {
             case DType::Bool:
                 *q = static_cast<std::uint8_t>(t == DType::Bool ? k % 2 : k);
                 break;
+
             case DType::Int16:
             case DType::UInt16: {
                 std::uint16_t x = static_cast<std::uint16_t>(k);
                 std::memcpy(q, &x, 2);
                 break;
             }
+
             case DType::Half: {
                 std::uint16_t x = float_to_half(static_cast<float>(k));
                 std::memcpy(q, &x, 2);
                 break;
             }
+
             case DType::Int32:
             case DType::UInt32: {
                 std::uint32_t x = static_cast<std::uint32_t>(k);
                 std::memcpy(q, &x, 4);
                 break;
             }
+
             case DType::Single: {
                 float x = static_cast<float>(k);
                 std::memcpy(q, &x, 4);
                 break;
             }
+
             case DType::Int64:
             case DType::UInt64: {
                 std::uint64_t x = k;
                 std::memcpy(q, &x, 8);
                 break;
             }
+
             case DType::Double: {
                 double x = static_cast<double>(k);
                 std::memcpy(q, &x, 8);
@@ -351,11 +370,12 @@ Value typed(DType t, std::vector<std::uint64_t> dims, bool complex = false) {
             }
         }
     }
+
     return Value(std::move(a));
 }
 
 class CountingAllocator : public Allocator {
-public:
+  public:
     int calls = 0;
     Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) override {
         ++calls;
@@ -364,7 +384,8 @@ public:
 };
 
 const DType all_types[] = {DType::Int8, DType::UInt8, DType::Int16, DType::UInt16, DType::Int32, DType::UInt32, DType::Int64,
-                           DType::UInt64, DType::Half, DType::Single, DType::Double, DType::Bool, DType::Char, DType::Byte};
+                           DType::UInt64, DType::Half, DType::Single, DType::Double, DType::Bool, DType::Char, DType::Byte
+                          };
 
 } // namespace
 
@@ -378,6 +399,7 @@ TEST(value_corners) {
         Value v = typed(d, {3});
         CHECK(v.nd().get(1) == 1.0);
     }
+
     CountingAllocator ca;
     NDArray v1 = typed(DType::Int16, {1, 4}).nd();
     NDArray c1 = v1.to_order(Order::ColMajor, &ca);   // order-free: copied into the allocator's memory
@@ -433,15 +455,19 @@ TEST(value_corners) {
     // iterators of every kind
     Value a3 = Value::array({1, 2, 3});
     int sum = 0;
+
     for (Value::iterator it = a3.begin(); it != a3.end(); ++it) {
         sum += it->get<int>();
     }
+
     CHECK(sum == 6);
     const Value co = Value::object({{"x", 1}, {"y", 2}});
     std::string keys;
+
     for (Value::const_iterator it = co.cbegin(); it != co.cend(); ++it) {
         keys += it.key();
     }
+
     CHECK(keys == "xy");
     Value::const_iterator last = co.end();
     --last;
@@ -454,9 +480,11 @@ TEST(value_corners) {
     const Value cnull;
     CHECK(cnull.begin() == cnull.end());
     int n2 = 0;
+
     for (auto& el : co.items()) {
         n2 += el.value().get<int>();
     }
+
     CHECK(n2 == 3);
 
     // conversions to values and arrays, comparisons with numbers and strings
@@ -480,6 +508,7 @@ TEST(dump_corners) {
         std::string s = j.dump();
         CHECK(s.find("_ArrayType_") == std::string::npos && s.find("[[") == 0);   // text: lists of characters
     }
+
     neurojson::jdata cm = typed(DType::Int32, {2, 3});
     cm.nd_mut() = cm.nd().to_order(Order::ColMajor);
     CHECK(cm.dump() == "[[0,1,2],[3,4,5]]");
@@ -488,9 +517,11 @@ TEST(dump_corners) {
 
     // a list of records holding arrays: still records
     neurojson::jdata recs = neurojson::jdata::array();
+
     for (int k = 0; k < 3; ++k) {
         recs.push_back(neurojson::jdata::object({{"id", k}, {"v", typed(DType::Int8, {2})}}));
     }
+
     recs.set_records(true);
     CHECK(recs.dump() == R"([{"id":0,"v":[0,1]},{"id":1,"v":[0,1]},{"id":2,"v":[0,1]}])");
 
@@ -522,46 +553,47 @@ TEST(dump_corners) {
 TEST(convert_corners) {
     // containers from arrays of every element type
     for (DType d : all_types) {
-        std::vector<double> v = typed(d, {4}).get<std::vector<double> >();
+        std::vector<double> v = typed(d, {4}).get<std::vector<double>>();
         CHECK(v.size() == 4 && v[2] == (d == DType::Bool ? 0.0 : 2.0));
     }
-    std::vector<std::complex<double> > re = typed(DType::Int16, {3}).get<std::vector<std::complex<double> > >();
+
+    std::vector<std::complex<double>> re = typed(DType::Int16, {3}).get<std::vector<std::complex<double>>>();
     CHECK(re[2] == std::complex<double>(2, 0));
-    std::vector<std::complex<float> > cs = typed(DType::Single, {2}, true).get<std::vector<std::complex<float> > >();
+    std::vector<std::complex<float>> cs = typed(DType::Single, {2}, true).get<std::vector<std::complex<float>>>();
     CHECK(cs[1] == std::complex<float>(2, 3));
-    std::vector<std::complex<double> > cd = typed(DType::Double, {2}, true).get<std::vector<std::complex<double> > >();
+    std::vector<std::complex<double>> cd = typed(DType::Double, {2}, true).get<std::vector<std::complex<double>>>();
     CHECK(cd[1] == std::complex<double>(2, 3));
 
     // complex numbers from numbers and [re, im] pairs
-    CHECK(Value(2.5).get<std::complex<double> >() == std::complex<double>(2.5, 0));
-    CHECK(Value::array({1, 2}).get<std::complex<float> >() == std::complex<float>(1, 2));
-    CHECK_THROWS(Value("x").get<std::complex<double> >());
-    std::vector<std::complex<double> > fromlist = Value::array({Value::array({1, 2}), 3}).get<std::vector<std::complex<double> > >();
+    CHECK(Value(2.5).get<std::complex<double>>() == std::complex<double>(2.5, 0));
+    CHECK(Value::array({1, 2}).get<std::complex<float>>() == std::complex<float>(1, 2));
+    CHECK_THROWS(Value("x").get<std::complex<double>>());
+    std::vector<std::complex<double>> fromlist = Value::array({Value::array({1, 2}), 3}).get<std::vector<std::complex<double>>>();
     CHECK(fromlist[0] == std::complex<double>(1, 2) && fromlist[1] == std::complex<double>(3, 0));
 
     // views of another element type, and conversions that do not apply
     const Value ints = typed(DType::Int32, {4});
     CHECK_THROWS(ints.nd<float>());
     CHECK_THROWS(typed(DType::Single, {2}, true).nd<float>());   // complex: view as std::complex<float>
-    CHECK(typed(DType::Single, {2}, true).nd<std::complex<float> >()[1] == std::complex<float>(2, 3));
+    CHECK(typed(DType::Single, {2}, true).nd<std::complex<float>>()[1] == std::complex<float>(2, 3));
     CHECK(typed(DType::Half, {3}).nd<std::uint16_t>()[1] == float_to_half(1.0f));
     CHECK(typed(DType::Char, {3}).nd<char>()[2] == 2 && typed(DType::Byte, {3}).nd<std::uint8_t>()[2] == 2);
-    CHECK_THROWS((typed(DType::Int8, {4}).get<std::vector<std::vector<int> > >()));
-    CHECK_THROWS(Value("text").get<std::vector<int> >());
-    CHECK_THROWS((Value::array({1}).get<std::map<std::string, int> >()));
-    CHECK_THROWS((Value::object().get<std::map<int, int> >()));
-    CHECK_THROWS((Value::array({1, 2}).get<std::map<int, int> >()));
-    CHECK_THROWS((Value::array({1}).get<std::pair<int, int> >()));
-    CHECK_THROWS((Value::array({1, 2}).get<std::tuple<int, int, int> >()));
-    CHECK_THROWS(neurojson::ndarray<int>({2, 2}, std::vector<int>{1, 2, 3}));
+    CHECK_THROWS((typed(DType::Int8, {4}).get<std::vector<std::vector<int>>>()));
+    CHECK_THROWS(Value("text").get<std::vector<int>>());
+    CHECK_THROWS((Value::array({1}).get<std::map<std::string, int>>()));
+    CHECK_THROWS((Value::object().get<std::map<int, int>>()));
+    CHECK_THROWS((Value::array({1, 2}).get<std::map<int, int>>()));
+    CHECK_THROWS((Value::array({1}).get<std::pair<int, int>>()));
+    CHECK_THROWS((Value::array({1, 2}).get<std::tuple<int, int, int>>()));
+    CHECK_THROWS(neurojson::ndarray<int>({2, 2}, std::vector<int> {1, 2, 3}));
     std::multimap<int, std::string> mm = {{1, "a"}, {1, "b"}};
-    CHECK((Value(mm).get<std::multimap<int, std::string> >().size() == 2));
+    CHECK((Value(mm).get<std::multimap<int, std::string>>().size() == 2));
     std::unordered_set<int> us = {1, 2};
-    CHECK(Value(us).get<std::unordered_set<int> >() == us);
+    CHECK(Value(us).get<std::unordered_set<int>>() == us);
     std::deque<std::string> dq = {"a"};
-    CHECK(Value(dq).get<std::deque<std::string> >() == dq);
+    CHECK(Value(dq).get<std::deque<std::string>>() == dq);
     std::array<std::vector<int>, 2> av = {{std::vector<int>{1}, std::vector<int>{2, 3}}};
-    CHECK((Value(av).get<std::array<std::vector<int>, 2> >() == av));
+    CHECK((Value(av).get<std::array<std::vector<int>, 2>>() == av));
 }
 
 TEST(c_interface_errors) {
@@ -605,7 +637,7 @@ TEST(c_interface_errors) {
     double sre[1], sim[1];
     CHECK(jdai_sparse_get(doc, si, sj, sre, sim) < 0);
     jdai_value* sp = jdai_parse("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[2,2],\"_ArrayIsSparse_\":true,\"_ArrayIsComplex_\":true,"
-                              "\"_ArrayData_\":[[2],[1],[3.5],[-1]]}");
+                                "\"_ArrayData_\":[[2],[1],[3.5],[-1]]}");
     std::uint64_t rows = 0, cols = 0, nnz = 0;
     int cplx = 0;
     CHECK(sp && jdai_sparse_info(sp, &rows, &cols, &nnz, &cplx) == 1 && rows == 2 && nnz == 1 && cplx == 1);
@@ -618,9 +650,11 @@ namespace {
 
 std::string bytes(std::initializer_list<int> b) {
     std::string s;
+
     for (int c : b) {
         s.push_back(static_cast<char>(c));
     }
+
     return s;
 }
 
@@ -656,9 +690,11 @@ TEST(bjdata_reader_errors) {
         bytes({'S', 'U', 9, 'a'}),
         bytes({'H', 'U', 3, '1'}),
     };
+
     for (const std::string& b : bad) {
         CHECK_THROWS(bj(b));
     }
+
     std::size_t at = 0;
     CHECK_THROWS(parse_bjdata(reinterpret_cast<const std::uint8_t*>(""), 0, at));
     const std::string ok = bytes({'[', 'U', 1, '{', 'U', 1, 'a', 'S', 'U', 1, 'x', '}', ']', 'U', 7});
@@ -703,9 +739,11 @@ TEST(bjdata_reader_forms) {
 
     // a typed array larger than 64 MiB: copied out on threads
     NDArray big = NDArray::make(DType::Double, {9000000});
+
     for (std::size_t k = 0; k < big.numel(); ++k) {
         big.mutable_data<double>()[k] = static_cast<double>(k);
     }
+
     const std::string bb = save_bytes(Value(big));
     Value back = bj(bb);
     CHECK(back.is_ndarray() && back.nd().numel() == 9000000 && back.nd().data<double>()[8999999] == 8999999.0);
@@ -724,9 +762,11 @@ namespace {
 Value zipped(const void* p, std::size_t n, const char* method = "zlib") {
     codec::Bytes z = codec::compress(method, static_cast<const std::uint8_t*>(p), n);
     NDArray a = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, z.size()));
+
     if (!z.empty()) {
         std::memcpy(a.mutable_bytes(), z.data(), z.size());
     }
+
     return Value(std::move(a));
 }
 
@@ -738,11 +778,13 @@ Value dec(const std::string& json) {
     return jdata_decode(load_bytes(reinterpret_cast<const std::uint8_t*>(json.data()), json.size(), o));
 }
 
-Value ann(std::initializer_list<std::pair<const char*, Value> > fields) {
+Value ann(std::initializer_list<std::pair<const char*, Value>> fields) {
     Value v = Value::object();
+
     for (const auto& f : fields) {
         v[f.first] = f.second;
     }
+
     return v;
 }
 
@@ -753,7 +795,7 @@ TEST(jdata_decode_corners) {
     Value cx = dec(R"({"_ArrayType_":"double","_ArraySize_":[2],"_ArrayIsComplex_":[true],"_ArrayData_":[[1,2],[3,4]]})");
     CHECK(cx.is_ndarray() && cx.nd().complex);
     Value flag = ann({{"_ArrayType_", "double"}, {"_ArraySize_", typed(DType::UInt8, {1})}, {"_ArrayIsComplex_", typed(DType::UInt8, {1})},
-                      {"_ArrayData_", Value::array({Value::array({1}), Value::array({2})})}});
+        {"_ArrayData_", Value::array({Value::array({1}), Value::array({2})})}});
     flag["_ArraySize_"] = Value(NDArray(typed(DType::UInt8, {1}).nd()));
     flag["_ArraySize_"].nd_mut().mutable_bytes()[0] = 1;
     flag["_ArrayIsComplex_"].nd_mut().mutable_bytes()[0] = 1;
@@ -767,29 +809,35 @@ TEST(jdata_decode_corners) {
     // big-endian payloads: numbers, text and sparse arrays
     double be[2] = {1.5, -2};
     unsigned char* b8 = reinterpret_cast<unsigned char*>(be);
+
     for (int k = 0; k < 2; ++k) {
         std::reverse(b8 + 8 * k, b8 + 8 * k + 8);
     }
+
     Value big = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({2})}, {"_ArrayZipType_", "zlib"}, {"_ArrayZipEndian_", "big"},
-                     {"_ArrayZipSize_", Value::array({1, 2})}, {"_ArrayZipData_", zipped(be, 16)}});
+        {"_ArrayZipSize_", Value::array({1, 2})}, {"_ArrayZipData_", zipped(be, 16)}});
     CHECK(jdata_decode(big).nd().data<double>()[0] == 1.5 && jdata_decode(big).nd().data<double>()[1] == -2);
     std::uint16_t text[3] = {0x0048, 0xD83D, 0xDE00};   // "H" and U+1F600 as a surrogate pair
+
     for (std::uint16_t& c : text) {
         c = static_cast<std::uint16_t>((c >> 8) | (c << 8));
     }
+
     Value chars = ann({{"_ArrayType_", "char"}, {"_ArraySize_", Value::array({1, 3})}, {"_ArrayZipType_", "zlib"}, {"_ArrayZipEndian_", "big"},
-                       {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped(text, 6)}});
+        {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped(text, 6)}});
     Value cs = jdata_decode(chars);
     CHECK(cs.is_string() && cs.str() == "H\xF0\x9F\x98\x80");
     Value logical = ann({{"_ArrayType_", "logical"}, {"_ArraySize_", Value::array({3})}, {"_ArrayZipType_", "zlib"},
-                         {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped("\x00\x02\x01", 3)}});
+        {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped("\x00\x02\x01", 3)}});
     CHECK(jdata_decode(logical).nd().dtype == DType::Bool && jdata_decode(logical).nd().data<std::uint8_t>()[1] == 1);
     double spz[3] = {2, 1, 3.5};                        // a 2x2 sparse array: (row 2, col 1) = 3.5, as [i, j, v]
+
     for (int k = 0; k < 3; ++k) {
         std::reverse(reinterpret_cast<unsigned char*>(spz + k), reinterpret_cast<unsigned char*>(spz + k) + 8);
     }
+
     Value sbig = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({2, 2})}, {"_ArrayIsSparse_", true}, {"_ArrayZipType_", "zlib"},
-                      {"_ArrayZipEndian_", "big"}, {"_ArrayZipSize_", Value::array({3, 1})}, {"_ArrayZipData_", zipped(spz, 24)}});
+        {"_ArrayZipEndian_", "big"}, {"_ArrayZipSize_", Value::array({3, 1})}, {"_ArrayZipData_", zipped(spz, 24)}});
     SparseView sv;
     CHECK(sparse_view(jdata_decode(sbig), sv) && sv.rows == 2 && sv.re.size() == 1 && sv.re[0] == 3.5);
 
@@ -802,7 +850,7 @@ TEST(jdata_decode_corners) {
     spsz["_ArrayZipSize_"] = Value::array({3});
     CHECK_THROWS(jdata_decode(spsz));
     Value bad = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({2, 2})}, {"_ArrayIsSparse_", true},
-                     {"_ArrayData_", Value::array({Value::array({9}), Value::array({1}), Value::array({1.0})})}});
+        {"_ArrayData_", Value::array({Value::array({9}), Value::array({1}), Value::array({1.0})})}});
     Value bd = jdata_decode(bad);
     CHECK_THROWS(sparse_view(bd, sv));      // row 9 of 2
 
@@ -832,12 +880,14 @@ TEST(jdata_decode_corners) {
         R"({"_ArrayType_":"char","_ArraySize_":[2,2,2],"_ArrayData_":[65,66,67,68,69,70,71,72]})",
         R"({"_ArrayType_":"char","_ArraySize_":[1,3],"_ArrayData_":[65,66]})",
     };
+
     for (const char* j : broken) {
         CHECK_THROWS(dec(j));
     }
+
     double two[2] = {1, 2};
     Value shortz = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({3})}, {"_ArrayZipType_", "zlib"},
-                        {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped(two, 16)}});
+        {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped(two, 16)}});
     CHECK_THROWS(jdata_decode(shortz));      // inflates to 2 elements of the 3 stated
     Value bits = big;
     bits["_ArrayZipEndian_"] = "little";
@@ -847,8 +897,8 @@ TEST(jdata_decode_corners) {
     // chunks: fill values for null chunks, uncompressed chunks, and chunks that do not match
     double tile[4] = {1, 2, 3, 4};
     Value ch = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({2, 4})}, {"_ArrayZipType_", "zlib"},
-                    {"_ArrayChunks_", Value::array({2, 2})}, {"_ArrayFillValue_", 9},
-                    {"_ArrayZipData_", Value::array({zipped(tile, 32), Value()})}});
+        {"_ArrayChunks_", Value::array({2, 2})}, {"_ArrayFillValue_", 9},
+        {"_ArrayZipData_", Value::array({zipped(tile, 32), Value()})}});
     Value cd = jdata_decode(ch);
     CHECK(cd.is_ndarray() && cd.nd().data<double>()[2] == 9 && cd.nd().data<double>()[5] == 4);
     Value chb = ch;
@@ -870,7 +920,7 @@ TEST(jdata_decode_corners) {
     zero["_ArrayChunks_"] = Value::array({0, 2});
     CHECK_THROWS(jdata_decode(zero));
     Value oned = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({4})}, {"_ArrayZipType_", "zlib"}, {"_ArrayChunks_", 2},
-                      {"_ArrayZipSize_", Value::array({1, 4})}, {"_ArrayZipData_", Value::array({zipped(tile, 16), zipped(tile + 2, 16)})}});
+        {"_ArrayZipSize_", Value::array({1, 4})}, {"_ArrayZipData_", Value::array({zipped(tile, 16), zipped(tile + 2, 16)})}});
     CHECK(jdata_decode(oned).nd().data<double>()[3] == 4);
     Value onedz = oned;
     onedz["_ArrayChunks_"] = 0;
@@ -886,10 +936,10 @@ TEST(jdata_decode_corners) {
     Value chfew = few;
     CHECK_THROWS(jdata_decode_region(chfew, {0, 0}, {1, 1}, out_));
     Value lreg = ann({{"_ArrayType_", "logical"}, {"_ArraySize_", Value::array({2, 2})}, {"_ArrayZipType_", "zlib"},
-                      {"_ArrayChunks_", Value::array({1, 2})}, {"_ArrayZipData_", Value::array({zipped("\x00\x03", 2), zipped("\x01\x00", 2)})}});
+        {"_ArrayChunks_", Value::array({1, 2})}, {"_ArrayZipData_", Value::array({zipped("\x00\x03", 2), zipped("\x01\x00", 2)})}});
     CHECK(jdata_decode_region(lreg, {0, 0}, {2, 2}, out_) && out_.nd().dtype == DType::Bool && out_.nd().data<std::uint8_t>()[1] == 1);
     Value bigreg = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({1, 2})}, {"_ArrayZipType_", "zlib"}, {"_ArrayZipEndian_", "big"},
-                        {"_ArrayChunks_", Value::array({1, 2})}, {"_ArrayZipData_", Value::array({zipped(be, 16)})}});
+        {"_ArrayChunks_", Value::array({1, 2})}, {"_ArrayZipData_", Value::array({zipped(be, 16)})}});
     CHECK(jdata_decode_region(bigreg, {0, 0}, {1, 2}, out_) && out_.nd().data<double>()[0] == 1.5);
     CHECK(!jdata_decode_region(Value(1), {0}, {1}, out_));
 
@@ -942,6 +992,7 @@ TEST(bjdata_writer_forms) {
 
     // records: numbers, booleans, half and single, nested objects and boolean arrays, both layouts
     Value recs = Value::array();
+
     for (int k = 0; k < 3; ++k) {
         Value r = Value::object();
         r["id"] = k;
@@ -954,8 +1005,12 @@ TEST(bjdata_writer_forms) {
         r["tag"] = k == 1 ? "b" : "a";
         recs.push_back(r);
     }
+
     recs.set_records(true);
-    for (WriteOptions::SoA layout : {WriteOptions::SoAColumn, WriteOptions::SoARow}) {
+
+    for (WriteOptions::SoA layout : {
+                WriteOptions::SoAColumn, WriteOptions::SoARow
+            }) {
         WriteOptions w;
         w.soa = layout;
         w.soa_records_only = true;
@@ -984,27 +1039,37 @@ TEST(bjdata_writer_forms) {
     Value mixed = Value::array({Value::object({{"a", 1}}), Value::object({{"a", "x"}})});
     Value lists = Value::array({Value::object({{"a", Value::array({1, "x"})}}), Value::object({{"a", Value::array({1, "y"})}})});
     Value somenull = Value::array({Value::object({{"s", "a"}}), Value::object({{"s", Value()}})});
-    for (const Value& v : {diff, empty, mixed, lists, somenull}) {
+
+    for (const Value& v : {
+                diff, empty, mixed, lists, somenull
+            }) {
         CHECK(!bjdata_soa_eligible(v));
         CHECK(neurojson::jdata(rt(v, WriteOptions())).dump() == neurojson::jdata(v).dump());   // nulls stay null
     }
+
     // text fields by threshold: a dictionary, fixed-length text, an offset table
-    for (double th : {1.0, 0.0001, 0.0}) {
+    for (double th : {
+                1.0, 0.0001, 0.0
+            }) {
         WriteOptions w;
         w.soa_threshold = th;
         Value txt = Value::array();
+
         for (int k = 0; k < 4; ++k) {
             txt.push_back(Value::object({{"s", std::string(static_cast<std::size_t>(k + 1), 'a')}}));
         }
+
         Value tb = rt(txt, w);
         CHECK(tb.size() == 4 && tb[3]["s"].str() == "aaaa");
     }
 
     // a file with a chunk index, written in pieces (the arrays referenced, not copied)
     NDArray vol = NDArray::make(DType::Single, {64, 64, 64});
+
     for (std::size_t k = 0; k < vol.numel(); ++k) {
         vol.mutable_data<float>()[k] = static_cast<float>(k % 1000);
     }
+
     SaveOptions so;
     so.jdata.compression = codec::has_method("lz4") ? "lz4" : "zlib";
     so.jdata.chunks = {32, 32, 32};
@@ -1104,11 +1169,13 @@ TEST(json_and_msgpack_corners) {
     CHECK(parse_json("1844674407370955161e1").as_double() == 18446744073709551610.0);
     CHECK(parse_json("1." + std::string(1200, '0') + "1").as_double() == 1.0);
     const char* bad[] = {"[1,]", "]", "{1:2}", "{\"a\" 1}", "{\"a\":1 \"b\":2}", "[1 2]", ""};
+
     for (const char* j : bad) {
         CHECK_THROWS(parse_json(j));
         ValueBuilder vb;
         CHECK_THROWS(parse_json(j, std::strlen(j), vb));
     }
+
     CHECK_THROWS(parse_json(std::string(2000, '[')));
     ValueBuilder vb;
     const std::string many = "[18446744073709551615, NaN, Infinity, -Infinity, {\"k\": [true, null]}]";

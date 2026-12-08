@@ -160,7 +160,7 @@ mxClassID class_of(DType t) {
 
 /** @brief A char row whose codes are the bytes (loadbj reads its input as 'uint8=>char') */
 mxArray* byte_chars(const char* p, std::size_t n, bool empty_0x0) {
-    const mwSize dims[2] = {static_cast<mwSize>(empty_0x0 && n == 0 ? 0 : 1), static_cast<mwSize>(n)};
+    const mwSize dims[2] = {static_cast<mwSize>(empty_0x0&& n == 0 ? 0 : 1), static_cast<mwSize>(n)};
     mxArray* a = mxCreateCharArray(2, dims);
     mxChar* c = mxGetChars(a);
 
@@ -310,7 +310,7 @@ mxArray* to_double(const mxArray* a) {
 }
 
 class Converter {
-public:
+  public:
     explicit Converter(const Opts& o, bool json = false) : opt_(o), json_(json) {
         simplifycell_ = o.num("SimplifyCell", 1) != 0;
         simplifycellarray_ = o.num("SimplifyCellArray", json ? (simplifycell_ ? 1 : 0) : 0) != 0;
@@ -417,7 +417,7 @@ public:
         return mxCreateDoubleMatrix(0, 0, mxREAL);
     }
 
-private:
+  private:
     const Opts& opt_;
     bool json_ = false, yaml_ = false, msgpack_ = false, utf8_ = false, simplifycellarray_ = false;
     int fastarray_ = 1, depth_ = 0;
@@ -1124,7 +1124,7 @@ private:
         return n;
     }
 
-public:
+  public:
     /** @brief The entries of a full table (in document order, from in[k]) that loadjson gives */
     void mmap_keep(const Value& v, int depth, const std::vector<MmapEntry>& in, std::size_t& k, std::vector<MmapEntry>& out) const {
         if (v.is_object()) {
@@ -1145,7 +1145,7 @@ public:
         }
     }
 
-private:
+  private:
 
     /** @brief Whether a JSON value holds an integer above 2^53 (read as uint64/int64) */
     static bool has_big(const Value& v) {
@@ -1245,7 +1245,7 @@ private:
             hasu = false;
         }
 
-        const bool scalars = std::all_of(mx.begin(), mx.end(), [](const mxArray* a) {
+        const bool scalars = std::all_of(mx.begin(), mx.end(), [](const mxArray * a) {
             return mxGetNumberOfElements(a) == 1;
         });
         const char* cls = hasu ? "uint64" : "int64";
@@ -1804,10 +1804,10 @@ private:
         return r;
     }
 
-public:
+  public:
     std::size_t encodevarname_calls = 0;
 
-private:
+  private:
     std::map<std::string, std::string> names_;
 
     static bool jdata_keyword(const std::string& k) {
@@ -1946,6 +1946,7 @@ private:
 
             while (c < s.cols && k < nnz && s.j[order[k]] == c) {
                 const std::size_t e = order[k++];
+
                 // repeated (row, column) pairs add up, as MATLAB's sparse() does
                 if (out > jc[c] && ir[out - 1] == static_cast<mwIndex>(s.i[e])) {
                     if (logical) {
@@ -2953,7 +2954,7 @@ std::string utf8_of(const mxChar* c, std::size_t n, std::size_t step = 1) {
 }
 
 class Saver {
-public:
+  public:
     explicit Saver(const Opts& o) : opt_(o) {
         if (o.get("Compression") && !mxIsChar(o.get("Compression"))) {
             unsupported("several codecs (a Compression list)");   // (left to the .m code)
@@ -3066,7 +3067,7 @@ public:
         return r;
     }
 
-private:
+  private:
     const Opts& opt_;
     std::string zip_;
     double zipsize_ = 300, strzip_ = 0, fv_ = 4, soathreshold_ = 0.5;
@@ -3844,7 +3845,7 @@ struct Name {
 };
 
 class JsonSaver {
-public:
+  public:
     explicit JsonSaver(const Opts& o) : opt_(o) {
         if (o.get("Compression") && !mxIsChar(o.get("Compression"))) {
             unsupported("several codecs (a Compression list)");   // (left to the .m code)
@@ -3933,7 +3934,7 @@ public:
         return out;
     }
 
-private:
+  private:
     const Opts& opt_;
     std::string zip_, tab_, nl_, sep_, inf_, nan_;
     double zipsize_ = 300, fv_ = 3;
@@ -4162,7 +4163,7 @@ private:
         const std::uint8_t* const b8 = static_cast<const std::uint8_t*>(p);
         const codec::Bytes z = zip_ == "labelac"    ? codec::labelac_compress(b8, nbytes, es, nx ? nx : nbytes / es, ny)
                                : zip_ == "slabelac" ? codec::slabelac_compress(b8, nbytes, es, nx ? nx : nbytes / es, ny)
-                                                    : codec::compress(zip_.c_str(), b8, nbytes);
+                               : codec::compress(zip_.c_str(), b8, nbytes);
 
         if (zip_ == "base64") {
             return std::string(z.begin(), z.end());   // (the codec's output is text: as it is)
@@ -4363,14 +4364,36 @@ private:
             const char c = s[k];
 
             switch (c) {
-                case '\\': e += "\\\\"; break;
-                case '"': e += "\\\""; break;
-                case '\b': e += "\\b"; break;
-                case '\f': e += "\\f"; break;
-                case '\n': e += "\\n"; break;
-                case '\r': e += "\\r"; break;
-                case '\t': e += "\\t"; break;
-                default: e.push_back(c);
+                case '\\':
+                    e += "\\\\";
+                    break;
+
+                case '"':
+                    e += "\\\"";
+                    break;
+
+                case '\b':
+                    e += "\\b";
+                    break;
+
+                case '\f':
+                    e += "\\f";
+                    break;
+
+                case '\n':
+                    e += "\\n";
+                    break;
+
+                case '\r':
+                    e += "\\r";
+                    break;
+
+                case '\t':
+                    e += "\\t";
+                    break;
+
+                default:
+                    e.push_back(c);
             }
         }
 
@@ -5000,12 +5023,13 @@ void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const
 // ----------------------------------------------------------------------
 
 class MsgpackSaver {
-public:
+  public:
     explicit MsgpackSaver(const Opts& o) : o_(o) {
         packed_ = o.num("PackedArray", 0) == 1;
         keeptype_ = o.num("KeepType", 0) == 1;
         unpackhex_ = o.num("UnpackHex", 1) != 0;
         preencode_ = o.num("PreEncode", 1) == 1;
+
         if (o.get("Compression") && !mxIsChar(o.get("Compression"))) {
             unsupported("several codecs (a Compression list)");   // (left to the .m code)
         }
@@ -5077,7 +5101,7 @@ public:
         out += s;
     }
 
-private:
+  private:
     const Opts& o_;
     bool packed_ = false, keeptype_ = false, unpackhex_ = true, preencode_ = true;
     std::string zip_;
@@ -5153,18 +5177,41 @@ private:
         const void* d = mxGetData(x);
 
         switch (mxGetClassID(x)) {
-            case mxDOUBLE_CLASS: return static_cast<const double*>(d)[k];
-            case mxSINGLE_CLASS: return static_cast<const float*>(d)[k];
-            case mxINT8_CLASS: return static_cast<const std::int8_t*>(d)[k];
-            case mxUINT8_CLASS: return static_cast<const std::uint8_t*>(d)[k];
-            case mxINT16_CLASS: return static_cast<const std::int16_t*>(d)[k];
-            case mxUINT16_CLASS: return static_cast<const std::uint16_t*>(d)[k];
-            case mxINT32_CLASS: return static_cast<const std::int32_t*>(d)[k];
-            case mxUINT32_CLASS: return static_cast<const std::uint32_t*>(d)[k];
-            case mxINT64_CLASS: return static_cast<double>(static_cast<const std::int64_t*>(d)[k]);
-            case mxUINT64_CLASS: return static_cast<double>(static_cast<const std::uint64_t*>(d)[k]);
-            case mxLOGICAL_CLASS: return static_cast<const mxLogical*>(d)[k] ? 1 : 0;
-            default: unsupported("values of this class");
+            case mxDOUBLE_CLASS:
+                return static_cast<const double*>(d)[k];
+
+            case mxSINGLE_CLASS:
+                return static_cast<const float*>(d)[k];
+
+            case mxINT8_CLASS:
+                return static_cast<const std::int8_t*>(d)[k];
+
+            case mxUINT8_CLASS:
+                return static_cast<const std::uint8_t*>(d)[k];
+
+            case mxINT16_CLASS:
+                return static_cast<const std::int16_t*>(d)[k];
+
+            case mxUINT16_CLASS:
+                return static_cast<const std::uint16_t*>(d)[k];
+
+            case mxINT32_CLASS:
+                return static_cast<const std::int32_t*>(d)[k];
+
+            case mxUINT32_CLASS:
+                return static_cast<const std::uint32_t*>(d)[k];
+
+            case mxINT64_CLASS:
+                return static_cast<double>(static_cast<const std::int64_t*>(d)[k]);
+
+            case mxUINT64_CLASS:
+                return static_cast<double>(static_cast<const std::uint64_t*>(d)[k]);
+
+            case mxLOGICAL_CLASS:
+                return static_cast<const mxLogical*>(d)[k] ? 1 : 0;
+
+            default:
+                unsupported("values of this class");
         }
     }
 
@@ -5195,7 +5242,10 @@ private:
                 return u;
             }
 
-            case DType::Int8: case DType::Int16: case DType::Int32: case DType::Int64: {
+            case DType::Int8:
+            case DType::Int16:
+            case DType::Int32:
+            case DType::Int64: {
                 const int nb = static_cast<int>(dtype_size(t)) * 8;
                 const double lo = -std::ldexp(1.0, nb - 1), hi = std::ldexp(1.0, nb - 1) - 1;
                 const double r = std::isnan(d) ? 0 : std::max(lo, std::min(hi, std::round(d)));
@@ -5214,31 +5264,70 @@ private:
 
     static unsigned marker(DType t) {
         switch (t) {
-            case DType::Single: return 0xCA;
-            case DType::Double: return 0xCB;
-            case DType::UInt8: return 0xCC;
-            case DType::UInt16: return 0xCD;
-            case DType::UInt32: return 0xCE;
-            case DType::UInt64: return 0xCF;
-            case DType::Int8: return 0xD0;
-            case DType::Int16: return 0xD1;
-            case DType::Int32: return 0xD2;
-            default: return 0xD3;
+            case DType::Single:
+                return 0xCA;
+
+            case DType::Double:
+                return 0xCB;
+
+            case DType::UInt8:
+                return 0xCC;
+
+            case DType::UInt16:
+                return 0xCD;
+
+            case DType::UInt32:
+                return 0xCE;
+
+            case DType::UInt64:
+                return 0xCF;
+
+            case DType::Int8:
+                return 0xD0;
+
+            case DType::Int16:
+                return 0xD1;
+
+            case DType::Int32:
+                return 0xD2;
+
+            default:
+                return 0xD3;
         }
     }
 
     static DType class_type(const mxArray* x) {
         switch (mxGetClassID(x)) {
-            case mxSINGLE_CLASS: return DType::Single;
-            case mxINT8_CLASS: return DType::Int8;
-            case mxUINT8_CLASS: case mxLOGICAL_CLASS: return DType::UInt8;
-            case mxINT16_CLASS: return DType::Int16;
-            case mxUINT16_CLASS: return DType::UInt16;
-            case mxINT32_CLASS: return DType::Int32;
-            case mxUINT32_CLASS: return DType::UInt32;
-            case mxINT64_CLASS: return DType::Int64;
-            case mxUINT64_CLASS: return DType::UInt64;
-            default: return DType::Double;
+            case mxSINGLE_CLASS:
+                return DType::Single;
+
+            case mxINT8_CLASS:
+                return DType::Int8;
+
+            case mxUINT8_CLASS:
+            case mxLOGICAL_CLASS:
+                return DType::UInt8;
+
+            case mxINT16_CLASS:
+                return DType::Int16;
+
+            case mxUINT16_CLASS:
+                return DType::UInt16;
+
+            case mxINT32_CLASS:
+                return DType::Int32;
+
+            case mxUINT32_CLASS:
+                return DType::UInt32;
+
+            case mxINT64_CLASS:
+                return DType::Int64;
+
+            case mxUINT64_CLASS:
+                return DType::UInt64;
+
+            default:
+                return DType::Double;
         }
     }
 
@@ -5272,15 +5361,37 @@ private:
         }
 
         if (mn >= 0) {
-            if (mx <= 255) return DType::UInt8;
-            if (mx <= 65535) return DType::UInt16;
-            if (mx <= 4294967295.0) return DType::UInt32;
-            if (mx <= 18446744073709551615.0) return DType::UInt64;
+            if (mx <= 255) {
+                return DType::UInt8;
+            }
+
+            if (mx <= 65535) {
+                return DType::UInt16;
+            }
+
+            if (mx <= 4294967295.0) {
+                return DType::UInt32;
+            }
+
+            if (mx <= 18446744073709551615.0) {
+                return DType::UInt64;
+            }
         } else {
-            if (mn >= -128 && mx <= 127) return DType::Int8;
-            if (mn >= -32768 && mx <= 32767) return DType::Int16;
-            if (mn >= -2147483648.0 && mx <= 2147483647.0) return DType::Int32;
-            if (mn >= -9223372036854775808.0 && mx <= 9223372036854775807.0) return DType::Int64;
+            if (mn >= -128 && mx <= 127) {
+                return DType::Int8;
+            }
+
+            if (mn >= -32768 && mx <= 32767) {
+                return DType::Int16;
+            }
+
+            if (mn >= -2147483648.0 && mx <= 2147483647.0) {
+                return DType::Int32;
+            }
+
+            if (mn >= -9223372036854775808.0 && mx <= 9223372036854775807.0) {
+                return DType::Int64;
+            }
         }
 
         return c == mxSINGLE_CLASS ? DType::Single : DType::Double;   // beyond 64 bits: a float
@@ -5543,7 +5654,7 @@ private:
         str("_ArraySize_");
         row_of(std::vector<double>(mxGetDimensions(x), mxGetDimensions(x) + mxGetNumberOfDimensions(x)));
         str("_ArrayZipSize_");
-        row_of(std::vector<double>{1, static_cast<double>(n)});
+        row_of(std::vector<double> {1, static_cast<double>(n)});
         str("_ArrayZipType_");
         str(method);
         str("_ArrayZipData_");
@@ -5728,11 +5839,12 @@ private:
 
     /** @brief mp_annotated: a plain N-D array annotation as a typed N-D array */
     bool annotated(const mxArray* x, std::size_t e, const std::vector<std::string>& raw) {
-        const mxArray *tp = nullptr, *sz = nullptr, *data = nullptr;
+        const mxArray* tp = nullptr, *sz = nullptr, *data = nullptr;
 
         for (std::size_t k = 0; k < raw.size(); ++k) {
             const std::string d = name(raw[k].c_str());
             const mxArray* v = mxGetFieldByNumber(x, static_cast<mwIndex>(e), static_cast<int>(k));
+
             if (d == "_ArrayType_") {
                 tp = v;
             } else if (d == "_ArraySize_") {
@@ -5750,7 +5862,9 @@ private:
         const std::string cls = text(tp);
         static const char* const ok[] = {"double", "single", "uint8", "int8", "uint16", "int16", "uint32", "int32", "uint64", "int64", "logical"};
 
-        if (std::find_if(std::begin(ok), std::end(ok), [&](const char* c) { return cls == c; }) == std::end(ok)) {
+        if (std::find_if(std::begin(ok), std::end(ok), [&](const char* c) {
+        return cls == c;
+    }) == std::end(ok)) {
             return false;
         }
 
@@ -5767,8 +5881,11 @@ private:
         }
 
         static const DType types[] = {DType::Double, DType::Single, DType::UInt8, DType::Int8, DType::UInt16, DType::Int16,
-                                      DType::UInt32, DType::Int32, DType::UInt64, DType::Int64, DType::UInt8};
-        const DType t = types[std::find_if(std::begin(ok), std::end(ok), [&](const char* c) { return cls == c; }) - std::begin(ok)];
+                                      DType::UInt32, DType::Int32, DType::UInt64, DType::Int64, DType::UInt8
+                                     };
+        const DType t = types[std::find_if(std::begin(ok), std::end(ok), [&](const char* c) {
+                                         return cls == c;
+                                     }) - std::begin(ok)];
         // _ArrayData_ is row-major already: its elements in their stored order
         std::vector<std::size_t> idx(mxGetNumberOfElements(data));
 
@@ -6016,7 +6133,7 @@ void load_yaml(int nlhs, mxArray* plhs[], const mxArray* input, const Opts& o) {
  * layout and quoting); what it does not port (objects, maps, N-D arrays) is left to saveyaml.m
  */
 class YamlSaver {
-public:
+  public:
     explicit YamlSaver(const Opts& o) : o_(o) {
         indent_ = static_cast<int>(o.num("Indent", 2));
         floatfmt_ = o.str("FloatFormat", "%.10g");
@@ -6050,7 +6167,7 @@ public:
         unsupported("values of this class");
     }
 
-private:
+  private:
     const Opts& o_;
     int indent_ = 2;
     std::string floatfmt_, intfmt_;
@@ -6145,8 +6262,14 @@ private:
 
     static bool is_integer_class(const mxArray* a) {
         switch (mxGetClassID(a)) {
-            case mxINT8_CLASS: case mxUINT8_CLASS: case mxINT16_CLASS: case mxUINT16_CLASS:
-            case mxINT32_CLASS: case mxUINT32_CLASS: case mxINT64_CLASS: case mxUINT64_CLASS:
+            case mxINT8_CLASS:
+            case mxUINT8_CLASS:
+            case mxINT16_CLASS:
+            case mxUINT16_CLASS:
+            case mxINT32_CLASS:
+            case mxUINT32_CLASS:
+            case mxINT64_CLASS:
+            case mxUINT64_CLASS:
                 return true;
 
             default:
@@ -6158,18 +6281,41 @@ private:
         const void* d = mxGetData(a);
 
         switch (mxGetClassID(a)) {
-            case mxDOUBLE_CLASS: return static_cast<const double*>(d)[k];
-            case mxSINGLE_CLASS: return static_cast<const float*>(d)[k];
-            case mxLOGICAL_CLASS: return static_cast<const mxLogical*>(d)[k] ? 1 : 0;
-            case mxINT8_CLASS: return static_cast<const std::int8_t*>(d)[k];
-            case mxUINT8_CLASS: return static_cast<const std::uint8_t*>(d)[k];
-            case mxINT16_CLASS: return static_cast<const std::int16_t*>(d)[k];
-            case mxUINT16_CLASS: return static_cast<const std::uint16_t*>(d)[k];
-            case mxINT32_CLASS: return static_cast<const std::int32_t*>(d)[k];
-            case mxUINT32_CLASS: return static_cast<const std::uint32_t*>(d)[k];
-            case mxINT64_CLASS: return static_cast<double>(static_cast<const std::int64_t*>(d)[k]);
-            case mxUINT64_CLASS: return static_cast<double>(static_cast<const std::uint64_t*>(d)[k]);
-            default: unsupported("values of this class");
+            case mxDOUBLE_CLASS:
+                return static_cast<const double*>(d)[k];
+
+            case mxSINGLE_CLASS:
+                return static_cast<const float*>(d)[k];
+
+            case mxLOGICAL_CLASS:
+                return static_cast<const mxLogical*>(d)[k] ? 1 : 0;
+
+            case mxINT8_CLASS:
+                return static_cast<const std::int8_t*>(d)[k];
+
+            case mxUINT8_CLASS:
+                return static_cast<const std::uint8_t*>(d)[k];
+
+            case mxINT16_CLASS:
+                return static_cast<const std::int16_t*>(d)[k];
+
+            case mxUINT16_CLASS:
+                return static_cast<const std::uint16_t*>(d)[k];
+
+            case mxINT32_CLASS:
+                return static_cast<const std::int32_t*>(d)[k];
+
+            case mxUINT32_CLASS:
+                return static_cast<const std::uint32_t*>(d)[k];
+
+            case mxINT64_CLASS:
+                return static_cast<double>(static_cast<const std::int64_t*>(d)[k]);
+
+            case mxUINT64_CLASS:
+                return static_cast<double>(static_cast<const std::uint64_t*>(d)[k]);
+
+            default:
+                unsupported("values of this class");
         }
     }
 
@@ -6365,12 +6511,28 @@ private:
 
         for (std::size_t k = 0; k < s.size(); ++k) {
             switch (s[k]) {
-                case '\\': r += "\\\\"; break;
-                case '"': r += "\\\""; break;
-                case '\n': r += "\\n"; break;
-                case '\r': r += "\\r"; break;
-                case '\t': r += "\\t"; break;
-                default: r += s[k];
+                case '\\':
+                    r += "\\\\";
+                    break;
+
+                case '"':
+                    r += "\\\"";
+                    break;
+
+                case '\n':
+                    r += "\\n";
+                    break;
+
+                case '\r':
+                    r += "\\r";
+                    break;
+
+                case '\t':
+                    r += "\\t";
+                    break;
+
+                default:
+                    r += s[k];
             }
         }
 
@@ -6858,7 +7020,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             const std::size_t n = mxGetNumberOfElements(in) * mxGetElementSize(in);
             const int level = nrhs > 3 ? static_cast<int>(mxGetScalar(prhs[3])) : 0;
             const codec::Bytes z = op == "zip" ? codec::compress(method.c_str(), p, n, level)
-                                               : codec::decompress(method.c_str(), p, n);
+                                   : codec::decompress(method.c_str(), p, n);
             plhs[0] = mxCreateNumericMatrix(1, z.size(), mxUINT8_CLASS, mxREAL);
 
             if (!z.empty()) {

@@ -28,7 +28,7 @@ namespace jdai {
 struct SaveOptions;
 
 class BjdataStream {
-public:
+  public:
     /** @brief o: as for save() (BJData); table: write a JSON-Mmap table */
     BjdataStream(const SaveOptions& o, bool table);
     ~BjdataStream();
@@ -65,7 +65,7 @@ public:
 
     struct Impl;
 
-private:
+  private:
     std::unique_ptr<Impl> d_;
 };
 

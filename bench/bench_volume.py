@@ -60,14 +60,14 @@ def synthetic(shape=(181, 217, 181)):
     """a smooth field plus a little noise, about as compressible as the atlas (float32, 28 MB)"""
     rng = np.random.default_rng(27)
     v = rng.standard_normal(shape).astype(np.float32)
-    for ax in range(3):                         # a box blur of width 9 along each axis
+    for ax in range(3):  # a box blur of width 9 along each axis
         c = np.cumsum(v, axis=ax, dtype=np.float64)
         n = shape[ax]
         hi = np.take(c, np.minimum(np.arange(n) + 4, n - 1), axis=ax)
         lo = np.take(c, np.arange(n) - 5, axis=ax)
         lo[(slice(None),) * ax + (slice(0, 5),)] = 0
         v = ((hi - lo) / 9).astype(np.float32)
-    v = np.round(v * 1000) / 10                 # quantised like scanner intensities
+    v = np.round(v * 1000) / 10  # quantised like scanner intensities
     return np.ascontiguousarray(np.clip(v, 0, None), dtype=np.float32)
 
 
@@ -103,12 +103,26 @@ class Jdai:
     def __init__(self, codec, tiles, extra=None):
         self.codec, self.tiles = codec, tiles
         self.chunks = None if tiles is None else dict({"shape": list(tiles)}, **(extra or {}))
-        self.name = "jdai %s %s%s" % (codec, "x".join(map(str, tiles)) if tiles else "one stream",
-                                     " +index+slack+const" if extra else "")
-        self.path = os.path.join(DIR, "v_%s_%s%s.pmat" % (codec, "x".join(map(str, tiles)) if tiles else "flat", "_x" if extra else ""))
+        self.name = "jdai %s %s%s" % (
+            codec,
+            "x".join(map(str, tiles)) if tiles else "one stream",
+            " +index+slack+const" if extra else "",
+        )
+        self.path = os.path.join(
+            DIR,
+            "v_%s_%s%s.pmat"
+            % (codec, "x".join(map(str, tiles)) if tiles else "flat", "_x" if extra else ""),
+        )
 
     def save(self, v):
-        jdai.save({"img": v}, self.path, compression=self.codec, shuffle=-1, compress_min=0, chunks=self.chunks)
+        jdai.save(
+            {"img": v},
+            self.path,
+            compression=self.codec,
+            shuffle=-1,
+            compress_min=0,
+            chunks=self.chunks,
+        )
 
     def read(self, r):
         if r == (slice(None),):
@@ -117,9 +131,19 @@ class Jdai:
 
     def write(self, r, val):
         if r == (slice(None),):
-            jdai.update(self.path, "img", val, compression=self.codec, shuffle=-1, compress_min=0, chunks=self.chunks)
+            jdai.update(
+                self.path,
+                "img",
+                val,
+                compression=self.codec,
+                shuffle=-1,
+                compress_min=0,
+                chunks=self.chunks,
+            )
             return None
-        return jdai.update_region(self.path, "img", r, val, constants=bool(self.chunks and self.chunks.get("constants")))
+        return jdai.update_region(
+            self.path, "img", r, val, constants=bool(self.chunks and self.chunks.get("constants"))
+        )
 
 
 class Blosc2:
@@ -133,8 +157,12 @@ class Blosc2:
     def save(self, v):
         if os.path.exists(self.path):
             os.replace(self.path, self.path + ".old")
-        cp = {"codec": getattr(blosc2.Codec, self.codec.upper()), "clevel": self.clevel,
-              "filters": [blosc2.Filter.SHUFFLE], "nthreads": THREADS}
+        cp = {
+            "codec": getattr(blosc2.Codec, self.codec.upper()),
+            "clevel": self.clevel,
+            "filters": [blosc2.Filter.SHUFFLE],
+            "nthreads": THREADS,
+        }
         blosc2.asarray(v, chunks=self.tiles, urlpath=self.path, mode="w", cparams=cp)
 
     def read(self, r):
@@ -142,7 +170,9 @@ class Blosc2:
         return a[r]
 
     def write(self, r, val):
-        a = blosc2.open(self.path, mode="a")   # (cparams here make set_slice fail; threads set globally)
+        a = blosc2.open(
+            self.path, mode="a"
+        )  # (cparams here make set_slice fail; threads set globally)
         a[r] = val
         return None
 
@@ -152,16 +182,28 @@ class H5:
 
     def __init__(self, codec, tiles):
         self.codec, self.tiles = codec, tiles
-        self.name = "hdf5 %s %s" % ({"zlib": "gzip", "blosc2_zstd": "blosc2 zstd"}.get(codec, codec), "x".join(map(str, tiles)))
+        self.name = "hdf5 %s %s" % (
+            {"zlib": "gzip", "blosc2_zstd": "blosc2 zstd"}.get(codec, codec),
+            "x".join(map(str, tiles)),
+        )
         self.path = os.path.join(DIR, "v_%s_%s.h5" % (codec, "x".join(map(str, tiles))))
 
     def save(self, v):
         # zlib: HDF5's built-in gzip filter (deflate, the same stream as zlib's), level 4 as h5py's default;
         # blosc2_zstd: the Blosc2 filter (zstd, level 5, its own byte shuffle, threads) in each chunk
         if self.codec == "blosc2_zstd":
-            f, shuffle = dict(hdf5plugin.Blosc2(cname="zstd", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE)), False
+            f, shuffle = (
+                dict(hdf5plugin.Blosc2(cname="zstd", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE)),
+                False,
+            )
         else:
-            f = {"compression": "gzip"} if self.codec == "zlib" else hdf5plugin.Zstd() if self.codec == "zstd" else hdf5plugin.LZ4()
+            f = (
+                {"compression": "gzip"}
+                if self.codec == "zlib"
+                else hdf5plugin.Zstd()
+                if self.codec == "zstd"
+                else hdf5plugin.LZ4()
+            )
             shuffle = True
         with h5py.File(self.path, "w") as h:
             h.create_dataset("img", data=v, chunks=self.tiles, shuffle=shuffle, **f)
@@ -189,7 +231,11 @@ def main():
         v = np.ascontiguousarray(jdai.load(src)["NIFTIData"])
     engines = [Jdai("zstd", None)]
     for tiles in ((32, 32, 32), (64, 64, 64)):
-        for codec in ("zstd", "lz4", "zlib"):   # zlib: jdai's block-parallel zlibmt, the most portable codec
+        for codec in (
+            "zstd",
+            "lz4",
+            "zlib",
+        ):  # zlib: jdai's block-parallel zlibmt, the most portable codec
             engines.append(Jdai(codec, tiles))
             engines.append(Jdai(codec, tiles, {"index": True, "slack": 16, "constants": True}))
             if blosc2:
@@ -202,8 +248,16 @@ def main():
             engines.append(H5("blosc2_zstd", tiles))
     rows = []
     meta = "# volume %s %s %s (%.1f MB); jdai %s, blosc2 %s, h5py %s; %d threads; best of %d" % (
-        os.path.basename(src), "x".join(map(str, v.shape)), v.dtype, v.nbytes / 1e6, jdai.__version__ if hasattr(jdai, "__version__") else "?",
-        blosc2.__version__ if blosc2 else "-", h5py.__version__ if h5py else "-", THREADS, REPEAT)
+        os.path.basename(src),
+        "x".join(map(str, v.shape)),
+        v.dtype,
+        v.nbytes / 1e6,
+        jdai.__version__ if hasattr(jdai, "__version__") else "?",
+        blosc2.__version__ if blosc2 else "-",
+        h5py.__version__ if h5py else "-",
+        THREADS,
+        REPEAT,
+    )
     print(meta)
     for e in engines:
         ts, _ = best(lambda: e.save(v), 3)
@@ -244,9 +298,17 @@ def main():
             if not np.array_equal(np.asarray(got), cur[r]):
                 raise SystemExit("%s update %s: wrong result" % (e.name, label))
             grown = os.path.getsize(e.path)
-            note = "" if inplace[0] is None else "%d/%d in place" % (sum(bool(x) for x in inplace), len(inplace))
+            note = (
+                ""
+                if inplace[0] is None
+                else "%d/%d in place" % (sum(bool(x) for x in inplace), len(inplace))
+            )
             rows.append((e.family, e.name, "update " + label, min(times), grown))
-            print("%-38s update %-13s %9.3f ms  file %7.2f MB %s" % (e.name, label, min(times) * 1e3, grown / 1e6, note), flush=True)
+            print(
+                "%-38s update %-13s %9.3f ms  file %7.2f MB %s"
+                % (e.name, label, min(times) * 1e3, grown / 1e6, note),
+                flush=True,
+            )
     if out:
         with open(out, "w") as f:
             f.write(meta + "\n")

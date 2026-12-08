@@ -121,7 +121,9 @@ TEST(spec_codecs_and_bytestreams) {
     const std::string b = std::string("{U\x0c_ByteStream_[$B#U\x03", 21) + std::string("\x00\x01\xff}", 4);
     const std::string h = std::string("{U\x0c_ByteStream_HU\x03", 18) + std::string("\x00\x01\xff}", 4);
 
-    for (const std::string& raw : {b, h}) {
+    for (const std::string& raw : {
+                b, h
+            }) {
         const Value v = jdata_decode(parse(raw));
         CHECK(v.is_ndarray() && v.nd().numel() == 3 && v.nd().bytes()[0] == 0 && v.nd().bytes()[2] == 255);
     }
@@ -426,7 +428,7 @@ TEST(other_keywords) {
 namespace {
 
 class CountingAllocator : public Allocator {
-public:
+  public:
     int calls = 0;
     Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
         ++calls;

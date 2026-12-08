@@ -24,15 +24,33 @@ namespace {
 
 } // namespace
 
-Value parse_yaml(const char*, std::size_t, const JsonReadOptions&) { absent("YAML"); }
-Value parse_yaml(const std::string&, const JsonReadOptions&) { absent("YAML"); }
-std::vector<Value> parse_yaml_documents(const char*, std::size_t, const JsonReadOptions&) { absent("YAML"); }
-Value load_yaml(const std::string&, const JsonReadOptions&) { absent("YAML"); }
-std::string dump_yaml(const Value&, const YamlWriteOptions&) { absent("YAML"); }
-void save_yaml(const std::string&, const Value&, const YamlWriteOptions&) { absent("YAML"); }
+Value parse_yaml(const char*, std::size_t, const JsonReadOptions&) {
+    absent("YAML");
+}
+Value parse_yaml(const std::string&, const JsonReadOptions&) {
+    absent("YAML");
+}
+std::vector<Value> parse_yaml_documents(const char*, std::size_t, const JsonReadOptions&) {
+    absent("YAML");
+}
+Value load_yaml(const std::string&, const JsonReadOptions&) {
+    absent("YAML");
+}
+std::string dump_yaml(const Value&, const YamlWriteOptions&) {
+    absent("YAML");
+}
+void save_yaml(const std::string&, const Value&, const YamlWriteOptions&) {
+    absent("YAML");
+}
 
-Value parse_msgpack(const std::uint8_t*, std::size_t, std::size_t&, const ReadOptions&) { absent("MessagePack"); }
-Value parse_msgpack(const std::uint8_t*, std::size_t, const ReadOptions&) { absent("MessagePack"); }
-std::string dump_msgpack(const Value&, bool, bool) { absent("MessagePack"); }
+Value parse_msgpack(const std::uint8_t*, std::size_t, std::size_t&, const ReadOptions&) {
+    absent("MessagePack");
+}
+Value parse_msgpack(const std::uint8_t*, std::size_t, const ReadOptions&) {
+    absent("MessagePack");
+}
+std::string dump_msgpack(const Value&, bool, bool) {
+    absent("MessagePack");
+}
 
 } // namespace jdai

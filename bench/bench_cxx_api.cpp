@@ -26,7 +26,7 @@
 #include "jdai/jdai.hpp"
 
 #ifdef JDAI_WITH_NLOHMANN
-#include <nlohmann/json.hpp>
+    #include <nlohmann/json.hpp>
 #endif
 
 namespace {
@@ -74,6 +74,7 @@ void run(const char* lib, const std::vector<std::string>& docs) {
     // members added one by one
     row("object of 100000 members: j[key] = i", lib, best_ms([&] {
         J j;
+
         for (std::size_t i = 0; i < k100k.size(); ++i) {
             j[k100k[i]] = static_cast<int>(i);
         }
@@ -95,23 +96,28 @@ void run(const char* lib, const std::vector<std::string>& docs) {
         big = j;
     }));
     row("the value back to std::vector<double>", lib, best_ms([&] {
-        std::vector<double> back = big.template get<std::vector<double> >();
+        std::vector<double> back = big.template get<std::vector<double>>();
         sink = sink + back[10];
     }));
 
     // lookups in an object of 1000 members
     J obj;
+
     for (std::size_t i = 0; i < k1000.size(); ++i) {
         obj[k1000[i]] = static_cast<int>(i);
     }
+
     const J& cobj = obj;
     std::mt19937 rng(1);
     std::vector<std::size_t> pick(1000000);
+
     for (std::size_t i = 0; i < pick.size(); ++i) {
         pick[i] = rng() % k1000.size();
     }
+
     row("1e6 lookups in an object of 1000 members: j.at(key)", lib, best_ms([&] {
         long long s = 0;
+
         for (std::size_t i = 0; i < pick.size(); ++i) {
             s += cobj.at(k1000[pick[i]]).template get<int>();
         }
@@ -121,10 +127,12 @@ void run(const char* lib, const std::vector<std::string>& docs) {
     // iteration
     row("iterate the 100000-member object and sum the values", lib, best_ms([&] {
         J j;
+
         for (std::size_t i = 0; i < k100k.size(); ++i) {
             j[k100k[i]] = static_cast<int>(i);
         }
         long long s = 0;
+
         for (auto& el : j.items()) {
             s += el.value().template get<int>();
         }

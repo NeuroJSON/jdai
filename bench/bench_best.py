@@ -45,7 +45,7 @@ import sys
 import tempfile
 import time
 
-os.environ.setdefault("BLOSC_NTHREADS", "8")    # Blosc2 in HDF5 on as many threads as jdai
+os.environ.setdefault("BLOSC_NTHREADS", "8")  # Blosc2 in HDF5 on as many threads as jdai
 
 import numpy as np
 
@@ -60,7 +60,19 @@ def optional(name):
 
 
 h5py, hdf5plugin, blosc2, orjson, msgpack, ormsgpack, msgspec, simdjson, bjdata = (
-    optional(m) for m in ("h5py", "hdf5plugin", "blosc2", "orjson", "msgpack", "ormsgpack", "msgspec", "simdjson", "bjdata"))
+    optional(m)
+    for m in (
+        "h5py",
+        "hdf5plugin",
+        "blosc2",
+        "orjson",
+        "msgpack",
+        "ormsgpack",
+        "msgspec",
+        "simdjson",
+        "bjdata",
+    )
+)
 try:
     import pyarrow as pa
     import pyarrow.feather as feather
@@ -75,7 +87,7 @@ folder = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()
 repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 documents = sys.argv[3:]
 NOTE = "the small member"
-SMALL = bool(os.environ.get("JDAI_BENCH_SMALL"))   # tiny payloads: a quick check of the harness
+SMALL = bool(os.environ.get("JDAI_BENCH_SMALL"))  # tiny payloads: a quick check of the harness
 N2, N1, NS, NT = (64, 32, 100, 2000) if SMALL else (2048, 1024, 10000, 10**6)
 
 
@@ -101,10 +113,17 @@ def best(f):
 # payloads
 # ----------------------------------------------------------------------
 
+
 def float_arrays():
     rng = np.random.default_rng(1)
     k = np.arange(N2 * N2, dtype=np.float64)
-    d = {"a%d" % i: (np.sin(k * (1e-4 * (i + 1))) * 100 + rng.standard_normal(k.size) * 0.01).reshape(N2, N2) for i in range(8)}
+    d = {
+        "a%d"
+        % i: (np.sin(k * (1e-4 * (i + 1))) * 100 + rng.standard_normal(k.size) * 0.01).reshape(
+            N2, N2
+        )
+        for i in range(8)
+    }
     d["note"] = NOTE
     return d
 
@@ -112,8 +131,13 @@ def float_arrays():
 def int_arrays():
     rng = np.random.default_rng(2)
     k = np.arange(N2 * N2, dtype=np.float64)
-    d = {"a%d" % i: (np.sin(k * (1e-4 * (i + 1))) * 1e4 + rng.standard_normal(k.size) * 10).astype(np.int32).reshape(N2, N2)
-         for i in range(8)}
+    d = {
+        "a%d"
+        % i: (np.sin(k * (1e-4 * (i + 1))) * 1e4 + rng.standard_normal(k.size) * 10)
+        .astype(np.int32)
+        .reshape(N2, N2)
+        for i in range(8)
+    }
     d["note"] = NOTE
     return d
 
@@ -121,8 +145,15 @@ def int_arrays():
 def complex_arrays():
     rng = np.random.default_rng(3)
     k = np.arange(N1 * N1, dtype=np.float64)
-    d = {"a%d" % i: (np.sin(k * 1e-4 * (i + 1)) + 1j * np.cos(k * 3e-4 * (i + 1)) + rng.standard_normal(k.size) * 1e-3).reshape(N1, N1)
-         for i in range(4)}
+    d = {
+        "a%d"
+        % i: (
+            np.sin(k * 1e-4 * (i + 1))
+            + 1j * np.cos(k * 3e-4 * (i + 1))
+            + rng.standard_normal(k.size) * 1e-3
+        ).reshape(N1, N1)
+        for i in range(4)
+    }
     d["note"] = NOTE
     return d
 
@@ -152,6 +183,7 @@ def table(n=NT):
 # paths in Python documents ("$.a.b[2]")
 # ----------------------------------------------------------------------
 
+
 def steps(path):
     return [int(i) if i else n for n, i in re.findall(r"\.([A-Za-z_]\w*)|\[(\d+)\]", path[1:])]
 
@@ -164,7 +196,9 @@ def get_at(doc, path):
 
 def set_at(doc, path, v):
     s = steps(path)
-    get_at(doc, "$" + "".join(".%s" % x if isinstance(x, str) else "[%d]" % x for x in s[:-1]))[s[-1]] = v
+    get_at(doc, "$" + "".join(".%s" % x if isinstance(x, str) else "[%d]" % x for x in s[:-1]))[
+        s[-1]
+    ] = v
 
 
 def pointer(path):
@@ -192,9 +226,9 @@ def edited(v):
                     return True
         return False
 
-    def number(x):                              # no text: the first number changed
+    def number(x):  # no text: the first number changed
         if isinstance(x, (dict, list)):
-            for k in (x if isinstance(x, dict) else range(len(x))):
+            for k in x if isinstance(x, dict) else range(len(x)):
                 if isinstance(x[k], bool):
                     continue
                 if isinstance(x[k], (int, float)):
@@ -220,8 +254,12 @@ def first_path(doc, path="$", depth=0):
         if len(doc) > 2 or depth >= 4 or not doc or not isinstance(doc[0], (list, dict)):
             return "%s[%d]" % (path, len(doc) // 2)
         return first_path(doc[0], path + "[0]", depth + 1)
-    big = [(len(json.dumps(v)), k) for k, v in doc.items() if name.match(k) and isinstance(v, (list, dict)) and v]
-    if big:                                     # into the biggest member
+    big = [
+        (len(json.dumps(v)), k)
+        for k, v in doc.items()
+        if name.match(k) and isinstance(v, (list, dict)) and v
+    ]
+    if big:  # into the biggest member
         k = max(big)[1]
         return first_path(doc[k], "%s.%s" % (path, k), depth + 1)
     return "%s.%s" % (path, next(iter(doc)))
@@ -231,11 +269,12 @@ def first_path(doc, path="$", depth=0):
 # engines: save(p, d), load(p), read(p, key), update(p, key, v); kinds: the payloads they hold
 # ----------------------------------------------------------------------
 
+
 class Engine:
     family = ""
     ext = ""
     kinds = ()
-    why = {}                                    # kind -> why it is not available
+    why = {}  # kind -> why it is not available
 
     def read(self, p, key):
         raise NotAvailable("no partial read: the whole file is parsed")
@@ -247,8 +286,23 @@ class Engine:
 class Jdai(Engine):
     family = "jdai"
 
-    def __init__(self, name, ext="pmat", compression=None, shuffle=0, view=False, kinds=("arrays", "small", "table")):
-        self.name, self.ext, self.zip, self.shuffle, self.view, self.kinds = name, ext, compression, shuffle, view, kinds
+    def __init__(
+        self,
+        name,
+        ext="pmat",
+        compression=None,
+        shuffle=0,
+        view=False,
+        kinds=("arrays", "small", "table"),
+    ):
+        self.name, self.ext, self.zip, self.shuffle, self.view, self.kinds = (
+            name,
+            ext,
+            compression,
+            shuffle,
+            view,
+            kinds,
+        )
 
     def save(self, p, d):
         jdai.save(d, p, compression=self.zip, compress_min=0, shuffle=self.shuffle)
@@ -293,14 +347,20 @@ class Npz(Engine):
 
     @staticmethod
     def value(a):
-        return str(a) if a.dtype.kind == "U" and a.ndim == 0 else a.tolist() if a.dtype.kind == "U" else a
+        return (
+            str(a)
+            if a.dtype.kind == "U" and a.ndim == 0
+            else a.tolist()
+            if a.dtype.kind == "U"
+            else a
+        )
 
     def load(self, p):
         with np.load(p) as z:
             return {k: self.value(z[k]) for k in z.files}
 
     def read(self, p, key):
-        with np.load(p) as z:                    # npz reads one member alone
+        with np.load(p) as z:  # npz reads one member alone
             return self.value(z[key])
 
 
@@ -323,7 +383,9 @@ class H5(Engine):
         if self.filt == "zstd":
             return dict(hdf5plugin.Zstd())
         if self.filt == "blosc2_zstd":
-            return dict(hdf5plugin.Blosc2(cname="zstd", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE))
+            return dict(
+                hdf5plugin.Blosc2(cname="zstd", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE)
+            )
         if self.filt == "blosc2_lz4":
             return dict(hdf5plugin.Blosc2(cname="lz4", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE))
         raise ValueError(self.filt)
@@ -342,12 +404,16 @@ class H5(Engine):
             for k, v in d.items():
                 if isinstance(v, str):
                     h.attrs[k] = v
-                elif isinstance(v, list):       # variable-length text: the plugin filters cannot take it
-                    h.create_dataset(k, data=np.array(v, dtype=h5py.string_dtype()), **(o if self.filt == "gzip" else {}))
+                elif isinstance(v, list):  # variable-length text: the plugin filters cannot take it
+                    h.create_dataset(
+                        k,
+                        data=np.array(v, dtype=h5py.string_dtype()),
+                        **(o if self.filt == "gzip" else {}),
+                    )
                 elif o:
                     h.create_dataset(k, data=v, chunks=self.chunks(v), **o)
                 else:
-                    h.create_dataset(k, data=v)             # contiguous: not chunked
+                    h.create_dataset(k, data=v)  # contiguous: not chunked
 
     @staticmethod
     def value(ds):
@@ -368,7 +434,7 @@ class H5(Engine):
             if isinstance(v, str):
                 h.attrs[key] = v
             else:
-                h[key][...] = v                  # in place, chunk by chunk
+                h[key][...] = v  # in place, chunk by chunk
 
 
 class Arrow(Engine):
@@ -378,7 +444,7 @@ class Arrow(Engine):
 
     def __init__(self, name, codec="uncompressed", parquet=False, text="list"):
         self.name, self.codec, self.parquet, self.text = name, codec, parquet, text
-        if text != "list":                      # the text columns as numpy object arrays: tables only
+        if text != "list":  # the text columns as numpy object arrays: tables only
             self.kinds = ("table",)
         self.family = "parquet" if parquet else "arrow"
         self.ext = "parquet" if parquet else "arrow"
@@ -403,15 +469,17 @@ class Arrow(Engine):
         meta = t.schema.metadata or {}
         c = t.column(name)
         if pa.types.is_string(c.type) or pa.types.is_dictionary(c.type):
-            return c.to_pylist()                 # as jdai returns them: a list of str
-        a = c.to_numpy()                         # zero-copy for a single chunk without nulls
+            return c.to_pylist()  # as jdai returns them: a list of str
+        a = c.to_numpy()  # zero-copy for a single chunk without nulls
         shape = meta.get(("shape:" + name).encode())
         return a.reshape([int(s) for s in shape.decode().split(",")]) if shape else a
 
     def read_table(self, p, columns=None):
         if self.parquet:
             return pq.read_table(p, columns=columns)
-        return feather.read_table(p, columns=columns, memory_map=True)   # Arrow's best: mapped, zero-copy
+        return feather.read_table(
+            p, columns=columns, memory_map=True
+        )  # Arrow's best: mapped, zero-copy
 
     def save(self, p, d):
         t = self.to_table(d)
@@ -420,7 +488,13 @@ class Arrow(Engine):
             # repeat); integers and text with Parquet's default dictionary (smooth integers repeat)
             flt = [f.name for f in t.schema if pa.types.is_floating(f.type)]
             rest = [f.name for f in t.schema if f.name not in flt]
-            pq.write_table(t, p, compression=self.codec, use_dictionary=rest or False, use_byte_stream_split=flt or False)
+            pq.write_table(
+                t,
+                p,
+                compression=self.codec,
+                use_dictionary=rest or False,
+                use_byte_stream_split=flt or False,
+            )
         else:
             # one record batch: columns read back zero-copy (64K-row batches are stitched with a copy)
             feather.write_feather(t, p, compression=self.codec, chunksize=max(1, t.num_rows))
@@ -428,24 +502,33 @@ class Arrow(Engine):
     def col(self, t, n):
         c = t.column(n)
         if self.text != "list" and (pa.types.is_string(c.type) or pa.types.is_dictionary(c.type)):
-            return c.to_numpy()                  # numpy object array (a dictionary column decoded)
+            return c.to_numpy()  # numpy object array (a dictionary column decoded)
         return self.column(t, n)
 
     def load(self, p):
         t = self.read_table(p)
         out = {n: self.col(t, n) for n in t.column_names}
-        out.update({k.decode(): v.decode() for k, v in (t.schema.metadata or {}).items() if not k.startswith(b"shape:")})
+        out.update(
+            {
+                k.decode(): v.decode()
+                for k, v in (t.schema.metadata or {}).items()
+                if not k.startswith(b"shape:")
+            }
+        )
         return out
 
     def read(self, p, key):
         if key == "note":
-            schema = pq.read_schema(p) if self.parquet else pa.ipc.open_file(pa.memory_map(p)).schema
+            schema = (
+                pq.read_schema(p) if self.parquet else pa.ipc.open_file(pa.memory_map(p)).schema
+            )
             return schema.metadata[key.encode()].decode()
         return self.col(self.read_table(p, columns=[key]), key)
 
 
 class Blosc2(Engine):
     """Blosc2 itself: a DictStore (.b2z, one file) of NDArrays, 8 threads, byte shuffle"""
+
     family = "blosc2"
     ext = "b2z"
     kinds = ("arrays", "small")
@@ -455,8 +538,12 @@ class Blosc2(Engine):
         self.name, self.codec = name, codec
 
     def cparams(self):
-        return blosc2.CParams(codec=getattr(blosc2.Codec, self.codec.upper()), clevel=5,
-                              filters=[blosc2.Filter.SHUFFLE], nthreads=8)
+        return blosc2.CParams(
+            codec=getattr(blosc2.Codec, self.codec.upper()),
+            clevel=5,
+            filters=[blosc2.Filter.SHUFFLE],
+            nthreads=8,
+        )
 
     @staticmethod
     def dparams():
@@ -465,16 +552,24 @@ class Blosc2(Engine):
     @staticmethod
     def value(x):
         a = x[()] if x.ndim == 0 else x[:]
-        return a.tobytes().decode() if a.dtype == np.uint8 and a.ndim == 1 and getattr(x, "vlmeta", None) is not None \
-            and "text" in x.vlmeta else a
+        return (
+            a.tobytes().decode()
+            if a.dtype == np.uint8
+            and a.ndim == 1
+            and getattr(x, "vlmeta", None) is not None
+            and "text" in x.vlmeta
+            else a
+        )
 
     def save(self, p, d):
         if os.path.exists(p):
             os.remove(p)
         with blosc2.DictStore(p, mode="w", cparams=self.cparams()) as s:
             for k, v in d.items():
-                if isinstance(v, str):          # text as its bytes, marked
-                    a = blosc2.asarray(np.frombuffer(v.encode(), dtype=np.uint8), cparams=self.cparams())
+                if isinstance(v, str):  # text as its bytes, marked
+                    a = blosc2.asarray(
+                        np.frombuffer(v.encode(), dtype=np.uint8), cparams=self.cparams()
+                    )
                     a.vlmeta["text"] = 1
                     s["/" + k] = a
                 else:
@@ -491,6 +586,7 @@ class Blosc2(Engine):
 
 class Packed(Engine):
     """MessagePack, arrays as raw bytes with their type and shape (as msgpack-numpy does)"""
+
     family = "msgpack"
     ext = "msgpack"
     kinds = ("arrays", "small", "table", "tree")
@@ -501,15 +597,27 @@ class Packed(Engine):
     @staticmethod
     def enc(d):
         if isinstance(d, dict) and any(isinstance(v, np.ndarray) for v in d.values()):
-            return {k: {"nd": str(v.dtype), "shape": list(v.shape), "data": np.ascontiguousarray(v).tobytes()}
-                    if isinstance(v, np.ndarray) else v for k, v in d.items()}
+            return {
+                k: {
+                    "nd": str(v.dtype),
+                    "shape": list(v.shape),
+                    "data": np.ascontiguousarray(v).tobytes(),
+                }
+                if isinstance(v, np.ndarray)
+                else v
+                for k, v in d.items()
+            }
         return d
 
     @staticmethod
     def dec(d):
         if isinstance(d, dict):
-            return {k: np.frombuffer(v["data"], dtype=v["nd"]).reshape(v["shape"])
-                    if isinstance(v, dict) and "nd" in v and "data" in v else v for k, v in d.items()}
+            return {
+                k: np.frombuffer(v["data"], dtype=v["nd"]).reshape(v["shape"])
+                if isinstance(v, dict) and "nd" in v and "data" in v
+                else v
+                for k, v in d.items()
+            }
         return d
 
     def pack(self, d):
@@ -539,7 +647,9 @@ class Json(Engine):
     family = "json"
     ext = "json"
     kinds = ("tree",)
-    why = {k: "no binary arrays (text numbers only)" for k in ("arrays", "small", "table", "complex")}
+    why = {
+        k: "no binary arrays (text numbers only)" for k in ("arrays", "small", "table", "complex")
+    }
 
     def __init__(self, name):
         self.name = name
@@ -572,12 +682,19 @@ class Json(Engine):
             raise NotAvailable("no partial read: the whole file is parsed")
         with open(p, "rb") as f:
             b = f.read()
-        v = simdjson.Parser().parse(b).at_pointer(pointer(key))   # lazy: only this value made
-        return v.as_dict() if isinstance(v, simdjson.Object) else v.as_list() if isinstance(v, simdjson.Array) else v
+        v = simdjson.Parser().parse(b).at_pointer(pointer(key))  # lazy: only this value made
+        return (
+            v.as_dict()
+            if isinstance(v, simdjson.Object)
+            else v.as_list()
+            if isinstance(v, simdjson.Array)
+            else v
+        )
 
 
 class OrjsonNumpy(Engine):
     """orjson's numpy support: arrays written as JSON numbers, read back as lists, made arrays again"""
+
     family = "json"
     ext = "json"
     kinds = ("arrays", "small", "table")
@@ -593,7 +710,10 @@ class OrjsonNumpy(Engine):
     def load(self, p):
         with open(p, "rb") as f:
             d = orjson.loads(f.read())
-        return {k: np.array(v) if isinstance(v, list) and v and not isinstance(v[0], str) else v for k, v in d.items()}
+        return {
+            k: np.array(v) if isinstance(v, list) and v and not isinstance(v[0], str) else v
+            for k, v in d.items()
+        }
 
 
 class Bjdata(Engine):
@@ -613,21 +733,41 @@ class Bjdata(Engine):
 
 
 def engines():
-    e = [Jdai("jdai_pmat"), Jdai("jdai_pmat_view", view=True),
-         Jdai("jdai_pmat_lz4", compression="lz4"), Jdai("jdai_pmat_lz4_shuffle", compression="lz4", shuffle=-1),
-         Jdai("jdai_pmat_zstd", compression="zstd"), Jdai("jdai_pmat_zstd_shuffle", compression="zstd", shuffle=-1),
-         Jdai("jdai_pmat_zlib", compression="zlib"), Jdai("jdai_pmat_zlib_shuffle", compression="zlib", shuffle=-1),
-         Jdai("jdai_jmat_zstd_shuffle", ext="jmat", compression="zstd", shuffle=-1),
-         JdaiDoc("jdai_pmat", "pmat"), JdaiDoc("jdai_jmat", "jmat"), JdaiDoc("jdai_msgpack", "msgpack"),
-         Npz("npz", False), Npz("npz_compressed", True)]
+    e = [
+        Jdai("jdai_pmat"),
+        Jdai("jdai_pmat_view", view=True),
+        Jdai("jdai_pmat_lz4", compression="lz4"),
+        Jdai("jdai_pmat_lz4_shuffle", compression="lz4", shuffle=-1),
+        Jdai("jdai_pmat_zstd", compression="zstd"),
+        Jdai("jdai_pmat_zstd_shuffle", compression="zstd", shuffle=-1),
+        Jdai("jdai_pmat_zlib", compression="zlib"),
+        Jdai("jdai_pmat_zlib_shuffle", compression="zlib", shuffle=-1),
+        Jdai("jdai_jmat_zstd_shuffle", ext="jmat", compression="zstd", shuffle=-1),
+        JdaiDoc("jdai_pmat", "pmat"),
+        JdaiDoc("jdai_jmat", "jmat"),
+        JdaiDoc("jdai_msgpack", "msgpack"),
+        Npz("npz", False),
+        Npz("npz_compressed", True),
+    ]
     if h5py:
         e += [H5("hdf5"), H5("hdf5_gzip", "gzip")]
         if hdf5plugin:
-            e += [H5("hdf5_lz4", "lz4"), H5("hdf5_zstd", "zstd"), H5("hdf5_blosc2_lz4", "blosc2_lz4"), H5("hdf5_blosc2_zstd", "blosc2_zstd")]
+            e += [
+                H5("hdf5_lz4", "lz4"),
+                H5("hdf5_zstd", "zstd"),
+                H5("hdf5_blosc2_lz4", "blosc2_lz4"),
+                H5("hdf5_blosc2_zstd", "blosc2_zstd"),
+            ]
     if pa:
-        e += [Arrow("arrow_ipc"), Arrow("arrow_ipc_lz4", "lz4"), Arrow("arrow_ipc_zstd", "zstd"),
-              Arrow("parquet_snappy", "snappy", True), Arrow("parquet_zstd", "zstd", True),
-              Arrow("arrow_ipc_zstd_np", "zstd", text="numpy"), Arrow("parquet_zstd_np", "zstd", True, text="numpy")]
+        e += [
+            Arrow("arrow_ipc"),
+            Arrow("arrow_ipc_lz4", "lz4"),
+            Arrow("arrow_ipc_zstd", "zstd"),
+            Arrow("parquet_snappy", "snappy", True),
+            Arrow("parquet_zstd", "zstd", True),
+            Arrow("arrow_ipc_zstd_np", "zstd", text="numpy"),
+            Arrow("parquet_zstd_np", "zstd", True, text="numpy"),
+        ]
     if blosc2:
         blosc2.set_nthreads(8)
         e += [Blosc2("blosc2_lz4", "lz4"), Blosc2("blosc2_zstd", "zstd")]
@@ -636,7 +776,12 @@ def engines():
             e.append(Packed(lib + "_msgpack" if lib != "msgpack" else "msgpack", lib))
     if orjson:
         e.append(OrjsonNumpy())
-    for name, m in (("orjson", orjson), ("msgspec", msgspec), ("simdjson", simdjson), ("json", json)):
+    for name, m in (
+        ("orjson", orjson),
+        ("msgspec", msgspec),
+        ("simdjson", simdjson),
+        ("json", json),
+    ):
         if m:
             j = Json(name)
             j.name = name
@@ -650,9 +795,14 @@ def engines():
 # the runs
 # ----------------------------------------------------------------------
 
+
 def partial(eng):
     """Whether the format reads one value without parsing the whole file"""
-    return isinstance(eng, (Npz, H5, Arrow, Blosc2)) or (isinstance(eng, Jdai) and eng.ext != "msgpack") or eng.name == "simdjson"
+    return (
+        isinstance(eng, (Npz, H5, Arrow, Blosc2))
+        or (isinstance(eng, Jdai) and eng.ext != "msgpack")
+        or eng.name == "simdjson"
+    )
 
 
 def in_place(eng):
@@ -666,14 +816,25 @@ def report(payload, eng, op, t, path, status=""):
         elif op.startswith("update") and not in_place(eng):
             status = "whole file written again"
     size = os.path.getsize(path) if path and os.path.exists(path) else 0
-    print("%s,%s,%s,%s,%s,%d,%s" % (payload, eng.family, eng.name, op, "%.6f" % t if t is not None else "", size,
-                                    status.replace(",", ";")), flush=True)
+    print(
+        "%s,%s,%s,%s,%s,%d,%s"
+        % (
+            payload,
+            eng.family,
+            eng.name,
+            op,
+            "%.6f" % t if t is not None else "",
+            size,
+            status.replace(",", ";"),
+        ),
+        flush=True,
+    )
 
 
 def total(d):
     """Use the arrays: every element read (a view's pages come in now)"""
     s = 0.0
-    for v in (d.values() if isinstance(d, dict) else [d]):
+    for v in d.values() if isinstance(d, dict) else [d]:
         if isinstance(v, np.ndarray) and v.dtype.kind in "fciub":
             s += float(np.abs(v).sum()) if v.dtype.kind == "c" else float(v.sum())
     return s
@@ -693,16 +854,31 @@ def timed(payload, eng, op, f, path):
     except NotAvailable as e:
         report(payload, eng, op, None, path, "n/a: %s" % e)
     except Exception as e:
-        report(payload, eng, op, None, path, "error: %s" % str(e).splitlines()[0][:100] if str(e) else "error: " + type(e).__name__)
+        report(
+            payload,
+            eng,
+            op,
+            None,
+            path,
+            "error: %s" % str(e).splitlines()[0][:100] if str(e) else "error: " + type(e).__name__,
+        )
     return None
 
 
 def run(payload, kind, data, one, newone):
     for eng in engines():
-        if eng.family == "jdai" and kind not in eng.kinds and not (kind == "complex" and "arrays" in eng.kinds):
-            continue                            # jdai's engines for the other kinds of data
+        if (
+            eng.family == "jdai"
+            and kind not in eng.kinds
+            and not (kind == "complex" and "arrays" in eng.kinds)
+        ):
+            continue  # jdai's engines for the other kinds of data
         if kind not in eng.kinds and not (kind == "complex" and "arrays" in eng.kinds):
-            reason = eng.why.get(kind) or eng.why.get("arrays" if kind == "complex" else kind) or "not this kind of data"
+            reason = (
+                eng.why.get(kind)
+                or eng.why.get("arrays" if kind == "complex" else kind)
+                or "not this kind of data"
+            )
             report(payload, eng, "save", None, None, "n/a: " + reason)
             continue
         if kind == "complex" and eng.family in ("arrow", "parquet", "bjdata"):
@@ -716,7 +892,7 @@ def run(payload, kind, data, one, newone):
             if eng.name != "simdjson":
                 report(payload, eng, "save", None, None, "n/a: %s" % e)
                 continue
-            if True:                            # a parser without a writer: the file from the json module
+            if True:  # a parser without a writer: the file from the json module
                 with open(p, "wb") as f:
                     f.write(json.dumps(data, separators=(",", ":")).encode())
             report(payload, eng, "save", None, p, "n/a: %s" % e)
@@ -724,7 +900,9 @@ def run(payload, kind, data, one, newone):
             report(payload, eng, "save", None, None, "error: %s" % str(e).splitlines()[0][:100])
             continue
         try:
-            if not same(fetch(eng, p, one, kind), data[one] if kind != "tree" else get_at(data, one)):
+            if not same(
+                fetch(eng, p, one, kind), data[one] if kind != "tree" else get_at(data, one)
+            ):
                 report(payload, eng, "check", None, p, "error: read back differs")
                 continue
         except Exception as e:
@@ -736,18 +914,22 @@ def run(payload, kind, data, one, newone):
         if arrays and kind != "table":
             timed(payload, eng, "load_all+use", lambda: total(eng.load(p)), p)
         if kind == "tree":
+
             def read_doc():
                 try:
                     return eng.read(p, one)
                 except NotAvailable:
-                    return get_at(eng.load(p), one)     # the whole file parsed, then the value taken
+                    return get_at(eng.load(p), one)  # the whole file parsed, then the value taken
+
             timed(payload, eng, "read_one", read_doc, p)
         else:
+
             def read_any():
                 try:
                     return eng.read(p, one)
                 except NotAvailable:
-                    return eng.load(p)[one]              # no partial read: all of it
+                    return eng.load(p)[one]  # no partial read: all of it
+
             timed(payload, eng, "read_one", read_any, p)
             if kind != "table":
                 timed(payload, eng, "read_one+use", lambda: total(read_any()), p)
@@ -765,9 +947,11 @@ def run(payload, kind, data, one, newone):
                 except NotAvailable:
                     rewrite(eng, p, key, v, kind)
                 done.append(key)
+
             return f
+
         timed(payload, eng, "update_one", update(one, newone), p)
-        if one not in done:                     # no update at all (a parser without a writer)
+        if one not in done:  # no update at all (a parser without a writer)
             if os.path.exists(p):
                 os.remove(p)
             continue
@@ -778,7 +962,14 @@ def run(payload, kind, data, one, newone):
         except Exception:
             back = None
         if back is None or not same(back, newone):
-            report(payload, eng, "check_update", None, p, "error: the updated value reads back different")
+            report(
+                payload,
+                eng,
+                "check_update",
+                None,
+                p,
+                "error: the updated value reads back different",
+            )
         back = None
         gc.collect()
         if os.path.exists(p):
@@ -812,14 +1003,37 @@ def rewrite(eng, p, key, v, kind):
         d = dict(d)
         d[key] = v
     if isinstance(eng, Arrow) and not eng.parquet:
-        d = {k: (np.array(x) if isinstance(x, np.ndarray) else x) for k, x in d.items()}   # off the mapped file
+        d = {
+            k: (np.array(x) if isinstance(x, np.ndarray) else x) for k, x in d.items()
+        }  # off the mapped file
     eng.save(p, d)
 
 
-print("# jdai %s (%d threads); %s; best of %d, files in %s" % (
-    jdai.__version__, jdai.threads(), ", ".join("%s %s" % (m.__name__, getattr(m, "__version__", "?")) for m in
-                                             (np, h5py, hdf5plugin, pa, orjson, msgpack, ormsgpack, msgspec, simdjson, bjdata) if m),
-    repeats, folder))
+print(
+    "# jdai %s (%d threads); %s; best of %d, files in %s"
+    % (
+        jdai.__version__,
+        jdai.threads(),
+        ", ".join(
+            "%s %s" % (m.__name__, getattr(m, "__version__", "?"))
+            for m in (
+                np,
+                h5py,
+                hdf5plugin,
+                pa,
+                orjson,
+                msgpack,
+                ormsgpack,
+                msgspec,
+                simdjson,
+                bjdata,
+            )
+            if m
+        ),
+        repeats,
+        folder,
+    )
+)
 print("payload,family,engine,operation,seconds,bytes,status")
 if pa:
     try:
@@ -828,9 +1042,13 @@ if pa:
     except Exception:
         pass
 
-for name, kind, make in (("float_arrays", "arrays", float_arrays), ("int_arrays", "arrays", int_arrays),
-                         ("complex_arrays", "complex", complex_arrays), ("many_small", "small", many_small),
-                         ("table", "table", table)):
+for name, kind, make in (
+    ("float_arrays", "arrays", float_arrays),
+    ("int_arrays", "arrays", int_arrays),
+    ("complex_arrays", "complex", complex_arrays),
+    ("many_small", "small", many_small),
+    ("table", "table", table),
+):
     d = make()
     one = "a3" if kind in ("arrays", "complex") else "v%05d" % (NS // 2) if kind == "small" else "x"
     new = d[one] * 2 if one != "x" else d["x"][::-1].copy()

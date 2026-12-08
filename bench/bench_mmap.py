@@ -66,7 +66,9 @@ def workspace():
     k = np.arange(2048 * 2048, dtype=np.float64)
     ws = {}
     for i in range(8):
-        ws["a%d" % i] = (np.sin(k * (1e-4 * (i + 1))) * 100 + rng.standard_normal(k.size) * 0.01).reshape(2048, 2048)
+        ws["a%d" % i] = (
+            np.sin(k * (1e-4 * (i + 1))) * 100 + rng.standard_normal(k.size) * 0.01
+        ).reshape(2048, 2048)
     ws["note"] = NOTE
     return ws
 
@@ -88,6 +90,7 @@ def table(n):
 # ----------------------------------------------------------------------
 # the formats: save(path, data), load_all(path), member(path, name), update(path, name, value)
 # ----------------------------------------------------------------------
+
 
 class Jdai:
     ext = "pmat"
@@ -120,7 +123,11 @@ class H5:
                 if isinstance(v, str):
                     h.attrs[k] = v
                 elif isinstance(v, list):
-                    h.create_dataset(k, data=np.array(v, dtype=h5py.string_dtype()), compression="gzip" if self.gzip else None)
+                    h.create_dataset(
+                        k,
+                        data=np.array(v, dtype=h5py.string_dtype()),
+                        compression="gzip" if self.gzip else None,
+                    )
                 else:
                     h.create_dataset(k, data=v, compression="gzip" if self.gzip else None)
 
@@ -154,7 +161,7 @@ class Arrow:
         meta, cols = {}, {}
         for k, v in d.items():
             if isinstance(v, str):
-                meta[k] = v                         # a short string: schema metadata
+                meta[k] = v  # a short string: schema metadata
             elif isinstance(v, list):
                 cols[k] = pa.array(v).dictionary_encode() if k == "cat" else pa.array(v)
             else:
@@ -180,7 +187,11 @@ class Arrow:
 
     def read(self, p, columns=None):
         # Arrow's best: the file memory-mapped, columns used where they lie
-        return pq.read_table(p, columns=columns) if self.parquet else feather.read_table(p, columns=columns, memory_map=True)
+        return (
+            pq.read_table(p, columns=columns)
+            if self.parquet
+            else feather.read_table(p, columns=columns, memory_map=True)
+        )
 
     def save(self, p, d):
         self.write(p, self.to_table(d))
@@ -188,17 +199,27 @@ class Arrow:
     def load_all(self, p):
         t = self.read(p)
         out = {n: self.column(t, n) for n in t.column_names}
-        out.update({k.decode(): v.decode() for k, v in (t.schema.metadata or {}).items() if not k.startswith(b"shape:")})
+        out.update(
+            {
+                k.decode(): v.decode()
+                for k, v in (t.schema.metadata or {}).items()
+                if not k.startswith(b"shape:")
+            }
+        )
         return out
 
     def member(self, p, name):
         if name == "note":
-            schema = pq.read_schema(p) if self.parquet else pa.ipc.open_file(pa.memory_map(p)).schema
+            schema = (
+                pq.read_schema(p) if self.parquet else pa.ipc.open_file(pa.memory_map(p)).schema
+            )
             return schema.metadata[name.encode()].decode()
         return self.column(self.read(p, columns=[name]), name)
 
     def update(self, p, name, v):
-        t = pq.read_table(p) if self.parquet else feather.read_table(p)   # no in-place update: the file again
+        t = (
+            pq.read_table(p) if self.parquet else feather.read_table(p)
+        )  # no in-place update: the file again
         if isinstance(v, str):
             meta = dict(t.schema.metadata or {})
             meta[name.encode()] = v.encode()
@@ -225,18 +246,28 @@ class Mat:
         return str(v[0]) if v.dtype.kind == "U" else v
 
     def update(self, p, name, v):
-        d = {k: x for k, x in sio.loadmat(p).items() if not k.startswith("__")}   # the file again
+        d = {k: x for k, x in sio.loadmat(p).items() if not k.startswith("__")}  # the file again
         d[name] = v
         sio.savemat(p, d, do_compression=self.compress)
 
 
 def formats(table_case):
-    f = [("pmat", Jdai()), ("pmat_zlib", Jdai("zlib")), ("pmat_zstd", Jdai("zstd")), ("pmat_lz4", Jdai("lz4"))]   # zlib: block-parallel (zlibmt)
+    f = [
+        ("pmat", Jdai()),
+        ("pmat_zlib", Jdai("zlib")),
+        ("pmat_zstd", Jdai("zstd")),
+        ("pmat_lz4", Jdai("lz4")),
+    ]  # zlib: block-parallel (zlibmt)
     if h5py and not table_case:
         f += [("hdf5", H5()), ("hdf5_gzip", H5(True))]
     if pa:
-        f += [("arrow_ipc", Arrow()), ("arrow_ipc_lz4", Arrow("lz4")), ("arrow_ipc_zstd", Arrow("zstd")),
-              ("parquet_snappy", Arrow("snappy", True)), ("parquet_zstd", Arrow("zstd", True))]
+        f += [
+            ("arrow_ipc", Arrow()),
+            ("arrow_ipc_lz4", Arrow("lz4")),
+            ("arrow_ipc_zstd", Arrow("zstd")),
+            ("parquet_snappy", Arrow("snappy", True)),
+            ("parquet_zstd", Arrow("zstd", True)),
+        ]
     if sio and not table_case:
         f += [("mat_v5", Mat()), ("mat_v5_zip", Mat(True))]
     return f
@@ -259,8 +290,12 @@ def run_workspace():
             got = f.member(p, "a3")
             assert np.allclose(np.asarray(got).reshape(ws["a3"].shape), ws["a3"])
             report("workspace", name, "read_one_array", best(lambda: f.member(p, "a3")), p)
-            report("workspace", name, "update_small", best(lambda: f.update(p, "note", "changed!")), p)
-            report("workspace", name, "update_one_array", best(lambda: f.update(p, "a3", big_new)), p)
+            report(
+                "workspace", name, "update_small", best(lambda: f.update(p, "note", "changed!")), p
+            )
+            report(
+                "workspace", name, "update_one_array", best(lambda: f.update(p, "a3", big_new)), p
+            )
             assert np.allclose(np.asarray(f.member(p, "a3")).reshape(big_new.shape), big_new)
         except Exception as e:
             print("# workspace,%s: %s" % (name, str(e).splitlines()[0][:100]), flush=True)
@@ -285,12 +320,21 @@ def run_table():
             os.remove(p)
 
 
-print("# jdai %s (%d threads)%s%s%s, numpy %s; best of %d, files in %s" % (
-    jdai.__version__, jdai.threads(), ", h5py %s" % h5py.__version__ if h5py else "",
-    ", pyarrow %s" % pa.__version__ if pa else "", ", scipy %s" % __import__("scipy").__version__ if sio else "",
-    np.__version__, repeats, folder))
+print(
+    "# jdai %s (%d threads)%s%s%s, numpy %s; best of %d, files in %s"
+    % (
+        jdai.__version__,
+        jdai.threads(),
+        ", h5py %s" % h5py.__version__ if h5py else "",
+        ", pyarrow %s" % pa.__version__ if pa else "",
+        ", scipy %s" % __import__("scipy").__version__ if sio else "",
+        np.__version__,
+        repeats,
+        folder,
+    )
+)
 print("case,format,operation,seconds,bytes")
-if pa:   # pyarrow imports some modules on first use: not in the timings
+if pa:  # pyarrow imports some modules on first use: not in the timings
     try:
         feather.write_feather(pa.table({"w": np.arange(3)}), os.path.join(folder, "warmup.arrow"))
     except Exception:

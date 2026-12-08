@@ -193,7 +193,7 @@ TEST(ndarray) {
 namespace {
 
 class CountingAllocator : public Allocator {
-public:
+  public:
     int calls = 0;
     Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
         ++calls;

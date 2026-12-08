@@ -18,7 +18,9 @@ import numpy as np
 import jdai
 import jdata
 
-folder = sys.argv[1] if len(sys.argv) > 1 else "/dev/shm/jdaibench_%s/py" % os.environ.get("USER", "u")
+folder = (
+    sys.argv[1] if len(sys.argv) > 1 else "/dev/shm/jdaibench_%s/py" % os.environ.get("USER", "u")
+)
 repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 os.makedirs(folder, exist_ok=True)
 
@@ -31,8 +33,14 @@ CASES = {
 }
 
 MODULES = {
-    "jdai": (lambda d, p: jdai.save(d, p, compression="zlib", compress_min=0), lambda p: jdai.load(p)),
-    "pyjdata": (lambda d, p: jdata.save(d, p, compression="zlib", compressarraysize=0), lambda p: jdata.load(p)),
+    "jdai": (
+        lambda d, p: jdai.save(d, p, compression="zlib", compress_min=0),
+        lambda p: jdai.load(p),
+    ),
+    "pyjdata": (
+        lambda d, p: jdata.save(d, p, compression="zlib", compressarraysize=0),
+        lambda p: jdata.load(p),
+    ),
 }
 
 
@@ -51,9 +59,17 @@ def same(a, b):
     return all(np.array_equal(np.asarray(a[x]), np.asarray(b[x])) for x in a)
 
 
-print("# jdai %s (%d threads), pyjdata (jdata) %s; numpy %s; best of %d, files in %s" % (
-    getattr(jdai, "__version__", "?"), jdai.threads() if hasattr(jdai, "threads") else 0, jdata.__version__,
-    np.__version__, repeats, folder))
+print(
+    "# jdai %s (%d threads), pyjdata (jdata) %s; numpy %s; best of %d, files in %s"
+    % (
+        getattr(jdai, "__version__", "?"),
+        jdai.threads() if hasattr(jdai, "threads") else 0,
+        jdata.__version__,
+        np.__version__,
+        repeats,
+        folder,
+    )
+)
 print("case,module,format,save_s,load_s,bytes")
 for case, d in CASES.items():
     for fmt in ("bjd", "json"):
@@ -63,4 +79,6 @@ for case, d in CASES.items():
             if not same(d, load(p)):
                 raise SystemExit("%s %s %s: read back differs" % (case, mod, fmt))
             tl = best(lambda: load(p), repeats)
-            print("%s,%s,%s,%.4f,%.4f,%d" % (case, mod, fmt, ts, tl, os.path.getsize(p)), flush=True)
+            print(
+                "%s,%s,%s,%.4f,%.4f,%d" % (case, mod, fmt, ts, tl, os.path.getsize(p)), flush=True
+            )

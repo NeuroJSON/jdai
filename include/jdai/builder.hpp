@@ -45,7 +45,7 @@ namespace jdai {
 
 /** @brief What the parsers call for each value they read */
 class Builder {
-public:
+  public:
     virtual ~Builder() {}
 
     virtual void null() = 0;
@@ -108,7 +108,7 @@ void parse_json(const char* p, std::size_t n, Builder& b, const JsonReadOptions&
 
 /** @brief Builds jdai::Value trees from the events (each root kept, in order) */
 class ValueBuilder : public Builder {
-public:
+  public:
     void null();
     void boolean(bool b);
     void integer(std::int64_t v, DType t);
@@ -134,7 +134,7 @@ public:
         return stack_.empty();
     }
 
-private:
+  private:
     struct Frame {
         Value v;
         std::string key;
@@ -150,7 +150,7 @@ void emit(const Value& v, Builder& b);
 
 /** @brief Decodes JData annotations on the way to a target builder (see the file comment) */
 class DecodingBuilder : public Builder {
-public:
+  public:
     DecodingBuilder(Builder& target, const DecodeOptions& o = DecodeOptions()) : t_(target), o_(o) {}
 
     void null();
@@ -168,7 +168,7 @@ public:
     void ndarray(NDArray&& a);
     void value(Value&& v);
 
-private:
+  private:
     Builder& t_;
     DecodeOptions o_;
     ValueBuilder cap_;                      ///< an annotation being gathered

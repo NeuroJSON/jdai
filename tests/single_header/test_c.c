@@ -19,9 +19,9 @@ static int failures = 0;
     } while (0)
 
 int main(void) {
-    void *out = NULL, *back = NULL;
+    void* out = NULL, *back = NULL;
     size_t outn = 0, backn = 0, n = 0;
-    jdai_value *doc, *v2;
+    jdai_value* doc, *v2;
     jdai_save_options o;
     char* text;
     void* buf;

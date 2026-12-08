@@ -254,10 +254,13 @@ TEST(builder_same_as_value) {
     const std::string dir = std::string(JDAI_TEST_DIR) + "/reference/led-bjdata/bjdata/";
     const char* const names[] = {"cell", "charmat", "col", "complex", "compressed", "empty", "floats", "int", "logical", "map",
                                  "matrix", "nd", "row", "single", "soa_col", "soa_dict", "soa_fixed", "soa_nd", "soa_nested",
-                                 "soa_offset", "soa_row", "special", "struct", "text", "uint64"};
+                                 "soa_offset", "soa_row", "special", "struct", "text", "uint64"
+                                };
 
     for (const char* nm : names) {
-        for (const char* ext : {".bjd", ".json"}) {
+        for (const char* ext : {
+                    ".bjd", ".json"
+                }) {
             const std::string bytes = read_file(dir + nm + ext);
 
             for (int dec = 0; dec < 2; ++dec) {
@@ -284,7 +287,8 @@ TEST(builder_same_as_value) {
         "{\"t\":{\"_DataInfo_\":{\"Class\":\"x\"},\"_ArrayType_\":\"single\",\"_ArraySize_\":[2],\"_ArrayData_\":[1,2]},"
         "\"m\":{\"_DataInfo_\":{\"Author\":\"q\"},\"a\":1},\"o\":{\"_DataInfo_\":[1,{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[1],"
         "\"_ArrayData_\":[7]}]},\"s\":{\"x0x5F_DataInfo_\":5,\"x0x5F_ArrayType_\":\"uint8\",\"x0x5F_ArraySize_\":[1],"
-        "\"x0x5F_ArrayData_\":[3]},\"l\":[{\"_DataInfo_\":{},\"_ArrayType_\":\"int8\",\"_ArraySize_\":[1],\"_ArrayData_\":[-1]}]}"};
+        "\"x0x5F_ArrayData_\":[3]},\"l\":[{\"_DataInfo_\":{},\"_ArrayType_\":\"int8\",\"_ArraySize_\":[1],\"_ArrayData_\":[-1]}]}"
+    };
 
     for (const char* d : docs) {
         for (int dec = 0; dec < 2; ++dec) {

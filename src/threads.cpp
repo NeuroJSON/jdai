@@ -16,7 +16,7 @@
 #include "threads.hpp"
 
 #if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
-#include <emscripten/threading.h>
+    #include <emscripten/threading.h>
 #endif
 
 namespace jdai {
@@ -103,7 +103,7 @@ namespace {
 
 /** @brief Threads kept for every fork_join; a thread waiting for its own tasks runs queued ones */
 class Pool {
-public:
+  public:
     void run(std::size_t n, const std::function<void(std::size_t)>& f) {
         struct Group {
             std::atomic<std::size_t> left;
@@ -127,14 +127,18 @@ public:
             std::lock_guard<std::mutex> lock(m_);
 
             for (std::size_t k = 1; k < n; ++k) {
-                q_.push_back([task, k]() { task(k); });
+                q_.push_back([task, k]() {
+                    task(k);
+                });
             }
 
             // threads start on the main thread only: one a pthread starts is proxied to the main
             // thread, which may be busy waiting here; the tasks get done either way, since a
             // waiting thread runs queued tasks itself
             while (emscripten_is_main_runtime_thread() && workers_.size() + 1 < std::min<std::size_t>(std::max<std::size_t>(n, static_cast<std::size_t>(threads())), kMax)) {
-                workers_.push_back(std::thread([this]() { loop(); }));
+                workers_.push_back(std::thread([this]() {
+                    loop();
+                }));
                 workers_.back().detach();
             }
         }
@@ -167,11 +171,11 @@ public:
         }
     }
 
-private:
+  private:
     static const std::size_t kMax = 64;
     std::mutex m_;
     std::condition_variable cv_;
-    std::deque<std::function<void()> > q_;
+    std::deque<std::function<void()>> q_;
     std::vector<std::thread> workers_;
 
     void loop() {
@@ -180,7 +184,9 @@ private:
 
             {
                 std::unique_lock<std::mutex> lock(m_);
-                cv_.wait(lock, [this]() { return !q_.empty(); });
+                cv_.wait(lock, [this]() {
+                    return !q_.empty();
+                });
                 t = std::move(q_.front());
                 q_.pop_front();
             }

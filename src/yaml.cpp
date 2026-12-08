@@ -255,7 +255,7 @@ struct Props {
 };
 
 class Parser {
-public:
+  public:
     Parser(const char* p, std::size_t n, const JsonReadOptions& o) : s_(p), n_(n), o_(o) {}
 
     std::vector<Value> documents() {
@@ -324,7 +324,7 @@ public:
         return docs;
     }
 
-private:
+  private:
     const char* s_;
     std::size_t n_;
     const JsonReadOptions& o_;
@@ -1329,26 +1329,87 @@ private:
             }
 
             switch (e) {
-                case '0': r += '\0'; break;
-                case 'a': r += '\a'; break;
-                case 'b': r += '\b'; break;
-                case 't': case '\t': r += '\t'; break;
-                case 'n': r += '\n'; break;
-                case 'v': r += '\v'; break;
-                case 'f': r += '\f'; break;
-                case 'r': r += '\r'; break;
-                case 'e': r += '\x1b'; break;
-                case ' ': r += ' '; break;
-                case '"': r += '"'; break;
-                case '/': r += '/'; break;
-                case '\\': r += '\\'; break;
-                case 'N': yaml_put_utf8(r, 0x85); break;
-                case '_': yaml_put_utf8(r, 0xA0); break;
-                case 'L': yaml_put_utf8(r, 0x2028); break;
-                case 'P': yaml_put_utf8(r, 0x2029); break;
-                case 'x': hex = 2; break;
-                case 'u': hex = 4; break;
-                case 'U': hex = 8; break;
+                case '0':
+                    r += '\0';
+                    break;
+
+                case 'a':
+                    r += '\a';
+                    break;
+
+                case 'b':
+                    r += '\b';
+                    break;
+
+                case 't':
+                case '\t':
+                    r += '\t';
+                    break;
+
+                case 'n':
+                    r += '\n';
+                    break;
+
+                case 'v':
+                    r += '\v';
+                    break;
+
+                case 'f':
+                    r += '\f';
+                    break;
+
+                case 'r':
+                    r += '\r';
+                    break;
+
+                case 'e':
+                    r += '\x1b';
+                    break;
+
+                case ' ':
+                    r += ' ';
+                    break;
+
+                case '"':
+                    r += '"';
+                    break;
+
+                case '/':
+                    r += '/';
+                    break;
+
+                case '\\':
+                    r += '\\';
+                    break;
+
+                case 'N':
+                    yaml_put_utf8(r, 0x85);
+                    break;
+
+                case '_':
+                    yaml_put_utf8(r, 0xA0);
+                    break;
+
+                case 'L':
+                    yaml_put_utf8(r, 0x2028);
+                    break;
+
+                case 'P':
+                    yaml_put_utf8(r, 0x2029);
+                    break;
+
+                case 'x':
+                    hex = 2;
+                    break;
+
+                case 'u':
+                    hex = 4;
+                    break;
+
+                case 'U':
+                    hex = 8;
+                    break;
+
                 default:
                     bad(line, std::string("an unknown escape: \\") + e);
             }
@@ -1363,7 +1424,7 @@ private:
                 for (int k = 0; k < hex; ++k) {
                     const char h = t[at++];
                     cp = cp * 16 + static_cast<std::uint32_t>(h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10
-                                                              : h >= 'A' && h <= 'F' ? h - 'A' + 10 : (bad(line, "a bad hex digit in an escape"), 0));
+                            : h >= 'A' && h <= 'F' ? h - 'A' + 10 : (bad(line, "a bad hex digit in an escape"), 0));
                 }
 
                 // a UTF-16 surrogate pair (😀)
@@ -1675,14 +1736,37 @@ void quote(std::string& out, const std::string& s) {
         const unsigned char c = static_cast<unsigned char>(s[k]);
 
         switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\t': out += "\\t"; break;
-            case '\r': out += "\\r"; break;
-            case '\b': out += "\\b"; break;
-            case '\f': out += "\\f"; break;
-            case '\0': out += "\\0"; break;
+            case '"':
+                out += "\\\"";
+                break;
+
+            case '\\':
+                out += "\\\\";
+                break;
+
+            case '\n':
+                out += "\\n";
+                break;
+
+            case '\t':
+                out += "\\t";
+                break;
+
+            case '\r':
+                out += "\\r";
+                break;
+
+            case '\b':
+                out += "\\b";
+                break;
+
+            case '\f':
+                out += "\\f";
+                break;
+
+            case '\0':
+                out += "\\0";
+                break;
 
             default:
                 if (c < 0x20 || c == 0x7F) {
@@ -1723,7 +1807,7 @@ std::string yaml_numbers(const std::string& json) {
 }
 
 class YamlWriter {
-public:
+  public:
     YamlWriter(const YamlWriteOptions& o, std::string& out) : out_(out) {
         j_.nonfinite = JsonWriteOptions::NonFiniteLiteral;
         j_.float_digits = o.float_digits;
@@ -1742,7 +1826,7 @@ public:
         }
     }
 
-private:
+  private:
     enum Kind { kInline, kMap, kSeq };
 
     std::string& out_;

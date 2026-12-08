@@ -160,7 +160,7 @@ int main(void) {
     /* codecs */
     {
         const char msg[] = "hello hello hello hello hello hello";
-        void *c, *d;
+        void* c, *d;
         size_t cn, dn;
         CHECK(jdai_compress("zstd", msg, sizeof(msg), 0, &c, &cn) == 0);
         CHECK(jdai_decompress("zstd", c, cn, &d, &dn) == 0 && dn == sizeof(msg) && memcmp(d, msg, dn) == 0);

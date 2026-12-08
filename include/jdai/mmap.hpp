@@ -44,7 +44,7 @@ struct MmapEntry {
 
 /** @brief A JSON-Mmap table */
 struct MmapTable {
-    std::vector<std::pair<std::string, Value> > meta;   ///< records whose name is not a path
+    std::vector<std::pair<std::string, Value>> meta;   ///< records whose name is not a path
     std::vector<MmapEntry> entries;
 
     /** @brief The locator of a path, nullptr when absent */

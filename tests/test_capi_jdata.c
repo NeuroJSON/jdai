@@ -123,15 +123,17 @@ int main(void) {
         v[5] = JDAI_VAL(3000000000LL);
         v[6] = JDAI_VAL((_Bool)1);
         v[7] = JDAI_VAL(word);
-        v[8] = JDAI_VAL((short)-3);
+        v[8] = JDAI_VAL((short) -3);
         CHECK(JData.dtype(v[0]) == JDAI_INT32 && JData.as_int64(v[0]) == 31);
         CHECK(JData.dtype(v[1]) == JDAI_DOUBLE && JData.dtype(v[2]) == JDAI_SINGLE);
         CHECK(strcmp(JData.as_string(v[3], NULL), "text") == 0 && strcmp(JData.as_string(v[7], NULL), "words") == 0);
         CHECK(JData.dtype(v[4]) == JDAI_UINT8 && JData.dtype(v[5]) == JDAI_INT64 && JData.as_int64(v[5]) == 3000000000LL);
         CHECK(JData.kind(v[6]) == JDAI_BOOL && JData.dtype(v[8]) == JDAI_INT16 && JData.as_int64(v[8]) == -3);
+
         for (k = 0; k < 9; ++k) {
             JData.release(v[k]);
         }
+
         CHECK(JData.set(doc, "n", JDAI_VAL(7)) == 0 && JData.as_int64(JData.get(doc, "n")) == 7);
         printf("JDAI_VAL: checked (C11)\n");
     }

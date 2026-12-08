@@ -34,10 +34,10 @@
 // intrinsics need -mavx2 for the whole file). Included here, at file scope: the intrinsic types
 // declared inside a namespace are hidden from a later <intrin.h> (MinGW) by the include guard
 #if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
-#define JDAI_AVX2_ADLER 1
-#include <immintrin.h>
+    #define JDAI_AVX2_ADLER 1
+    #include <immintrin.h>
 #else
-#define JDAI_AVX2_ADLER 0
+    #define JDAI_AVX2_ADLER 0
 #endif
 
 namespace jdai {
@@ -1673,7 +1673,7 @@ Pieces inflate_pieces(const std::uint8_t* p, std::size_t n, std::size_t limit, s
     // or past the next segment that decoded, and go on chaining from there
     std::size_t at = 0;
 
-    auto add = [&](Buf&& b, std::uint32_t sum) {
+    auto add = [&](Buf && b, std::uint32_t sum) {
         r.total += b.size();
 
         if (limit && r.total > limit) {

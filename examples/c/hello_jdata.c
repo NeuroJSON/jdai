@@ -67,15 +67,19 @@ int main(void) {
     o = JData.options();
     o.compression = "zstd";
     o.shuffle = -1;                                                                 /* by the element size */
+
     if (JData.save_with("hello.pmat", doc, &o) != 0) {
         fprintf(stderr, "save: %s\n", JData.error());
         return 1;
     }
+
     back = JData.load("hello.pmat");
+
     if (!back) {
         fprintf(stderr, "load: %s\n", JData.error());
         return 1;
     }
+
     same = JData.equal(back, doc);
     printf("read back the same: %s; %u members\n", same ? "yes" : "no", (unsigned)JData.size(back));
 

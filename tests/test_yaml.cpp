@@ -178,18 +178,21 @@ TEST(writer_layout) {
     m.push_back(std::make_pair(std::string("recs"), Value::array({Value::object(std::move(r1)), Value::object(std::move(r2))})));
     m.push_back(std::make_pair(std::string("empty"), Value::array()));
     NDArray a = NDArray::make(DType::Int32, {2, 3});
+
     for (int k = 0; k < 6; ++k) {
         a.mutable_data<std::int32_t>()[k] = k + 1;
     }
+
     m.push_back(std::make_pair(std::string("mat"), Value(a)));
     const std::string text = dump_yaml(Value::object(std::move(m)));
     CHECK(text == "name: jdai test\nn: 3\nlist: [1, 2, 3]\ncell:\n  - a\n  - 1\n  - [2, 3]\nrecs:\n  - id: 1\n  - id: 2\n"
-                  "empty: []\nmat:\n  - [1, 2, 3]\n  - [4, 5, 6]\n");
+          "empty: []\nmat:\n  - [1, 2, 3]\n  - [4, 5, 6]\n");
 }
 
 TEST(writer_quoting) {
     const char* const s[] = {"yes", "123", "a: b", "x #y", "- dash", " lead", "", "multi\nline", "q\"s", "null", "1e5",
-                             "colon:", "[x]", "~", ".inf", "0x10", "caf\xc3\xa9", "plain text", "#hash", "&anchor", "*star"};
+                             "colon:", "[x]", "~", ".inf", "0x10", "caf\xc3\xa9", "plain text", "#hash", "&anchor", "*star"
+                            };
     Members m;
 
     for (std::size_t k = 0; k < sizeof(s) / sizeof(s[0]); ++k) {
@@ -219,13 +222,17 @@ TEST(writer_numbers) {
 TEST(save_load_jdata) {
     // N-D, complex and compressed arrays through the JData annotations, as for JSON
     NDArray a = NDArray::make(DType::Single, {2, 3, 4});
+
     for (int k = 0; k < 24; ++k) {
         a.mutable_data<float>()[k] = static_cast<float>(k) * 0.5f;
     }
+
     NDArray c = NDArray::make(DType::Double, {3}, Order::RowMajor, true);
+
     for (int k = 0; k < 6; ++k) {
         c.mutable_data<double>()[k] = k - 2.5;
     }
+
     Members m;
     m.push_back(std::make_pair(std::string("a"), Value(a)));
     m.push_back(std::make_pair(std::string("c"), Value(c)));
@@ -235,10 +242,12 @@ TEST(save_load_jdata) {
 
     for (int zip = 0; zip < 2; ++zip) {
         SaveOptions so;
+
         if (zip) {
             so.jdata.compression = "zlib";
             so.jdata.compress_min = 0;
         }
+
         save(path, v, so);
         CHECK(format_of_path(path) == Format::YAML);
         const Value back = load(path);
