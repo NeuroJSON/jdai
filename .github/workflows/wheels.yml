@@ -1,6 +1,7 @@
 name: wheels
 
-# Python wheels (cibuildwheel) and the source distribution; on demand, and for version tags
+# Python wheels (cibuildwheel) and the source distribution; on demand, and for version tags,
+# which also upload them to PyPI (the upload job)
 on:
   workflow_dispatch:
   push:
@@ -32,3 +33,30 @@ jobs:
         with:
           name: sdist
           path: dist/*.tar.gz
+
+  upload:
+    # a version tag pushed by the maintainer: the wheels and the sdist to PyPI, unless that version
+    # is already there (.github/check-pypi-upload.sh, as pybj and pyjdata do)
+    needs: [wheels, sdist]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && github.actor == 'fangq' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List the packages
+        run: ls -l dist
+      - name: Check if the version exists on PyPI
+        id: perform_pypi_upload_check
+        shell: bash
+        run: |
+          $GITHUB_WORKSPACE/.github/check-pypi-upload.sh
+      - name: Upload packages to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        if: ${{ steps.perform_pypi_upload_check.outputs.perform_pypi_upload == 1 }}
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          verbose: true
+          skip-existing: true
