@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.2.0
+- **Version:** 0.2.0 (Master Qui-Gon Jinn)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -35,7 +35,7 @@
 
 ## What's New
 
-### jdai 0.2.0
+### jdai 0.2.0 (Master Qui-Gon Jinn)
 
 - **Single header** — `single_include/jdai.hpp` is the whole library (C++ and C API) in one file,
   and `single_include/jdai_zlibmt.hpp` the block-parallel zlib/gzip codecs alone, for projects
