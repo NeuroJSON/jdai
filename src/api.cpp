@@ -1744,8 +1744,9 @@ namespace {
 JsonWriteOptions json_options(const SaveOptions& o) {
     JsonWriteOptions j(o.json);
 
-    if (o.encode && j.nonfinite == JsonWriteOptions::NonFiniteNull) {
-        j.nonfinite = JsonWriteOptions::NonFiniteJData;   // NaN and Inf survive as JData strings
+    if (j.nonfinite == JsonWriteOptions::NonFiniteAuto) {
+        // NaN and Inf survive as JData strings in encoded documents; an explicit Null is kept
+        j.nonfinite = o.encode ? JsonWriteOptions::NonFiniteJData : JsonWriteOptions::NonFiniteNull;
     }
 
     return j;

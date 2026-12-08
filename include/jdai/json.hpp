@@ -59,9 +59,11 @@ struct JsonWriteOptions {
     /// digits of doubles: 0 writes the shortest text that reads back exactly; N uses %.Ng (N at most 17)
     int float_digits = 0;
     /// NaN and infinities: null (JSON), JData strings ("_NaN_", "_Inf_", "-_Inf_"), or bare
-    /// literals (NaN, Infinity, -Infinity; not JSON)
-    enum NonFinite { NonFiniteNull, NonFiniteJData, NonFiniteLiteral };
-    NonFinite nonfinite = NonFiniteNull;
+    /// literals (NaN, Infinity, -Infinity; not JSON). NonFiniteAuto (the default): JData strings
+    /// when save()/dumps() JData-encode the value (SaveOptions::encode), so that they read back as
+    /// numbers, else null
+    enum NonFinite { NonFiniteNull, NonFiniteJData, NonFiniteLiteral, NonFiniteAuto };
+    NonFinite nonfinite = NonFiniteAuto;
     /// escape '/' as "\/"
     bool escape_slash = false;
     /// a newline at the end of the text

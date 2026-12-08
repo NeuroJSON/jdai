@@ -1040,7 +1040,7 @@ Format format_arg(const std::string& s) {
     }
 
     if (!format_from_name(s, f)) {
-        throw py::value_error("unknown format '" + s + "' (json, bjdata, ubjson, msgpack or auto)");
+        throw py::value_error("unknown format '" + s + "' (json, bjdata, ubjson, msgpack, yaml or auto)");
     }
 
     return f;
@@ -1071,7 +1071,7 @@ LoadOptions load_options(const std::string& format, bool decode, const std::stri
 }
 
 SaveOptions save_options(const std::string& format, bool encode, py::object compression, int level, std::uint64_t compress_min,
-                         bool annotate, int shuffle, py::object chunks, py::object indent, int float_digits,
+                         bool annotate, py::object shuffle, py::object chunks, py::object indent, int float_digits,
                          const std::string& nonfinite, py::object soa, double soa_threshold, bool compact, py::object mmap = py::none(), bool enums = true,
                          std::size_t align = 0) {
     SaveOptions o;
@@ -1115,7 +1115,8 @@ SaveOptions save_options(const std::string& format, bool encode, py::object comp
     o.jdata.keep_order = true;
     o.jdata.compress_min = compress_min;
     o.jdata.annotate = annotate;
-    o.jdata.shuffle = shuffle;
+    // True: by the element size (as -1); False: none; an int: as given (-1, or a byte count)
+    o.jdata.shuffle = py::isinstance<py::bool_>(shuffle) ? (shuffle.cast<bool>() ? -1 : 0) : shuffle.cast<int>();
 
     if (!chunks.is_none()) {
         // "auto", a shape, or {"shape": "auto" or [...], "index": bool, "slack": int, "constants": bool}
@@ -1623,7 +1624,7 @@ py::object py_mmap(py::object path, bool scan) {
 }
 
 #define JDAI_SAVE_ARGS                                                                                                    \
-    py::object compression, int level, std::uint64_t compress_min, bool annotate, int shuffle, py::object chunks,       \
+    py::object compression, int level, std::uint64_t compress_min, bool annotate, py::object shuffle, py::object chunks,       \
         py::object indent, int float_digits, const std::string &nonfinite, py::object soa, double soa_threshold, bool compact, \
         py::object mmap, bool enums, std::size_t align
 
@@ -2312,7 +2313,7 @@ py::tuple py_repack(py::object path, py::object out, std::size_t slack) {
     return py::make_tuple(r.first, r.second);
 }
 
-py::object py_encode(py::object obj, py::object compression, int level, std::uint64_t compress_min, bool annotate, int shuffle,
+py::object py_encode(py::object obj, py::object compression, int level, std::uint64_t compress_min, bool annotate, py::object shuffle,
                   py::object chunks, bool base64, bool enums) {
     SaveOptions o = save_options("bjdata", true, compression, level, compress_min, annotate, shuffle, chunks, py::none(), 0,
                                  "jdata", py::none(), 0.5, false);
@@ -2375,7 +2376,8 @@ PYBIND11_MODULE(jdai, m) {
         });
 
     const char* load_doc =
-        "Read a document. format: 'auto' (from the file name or the bytes), 'json', 'bjdata', 'ubjson', 'msgpack'.\n"
+        "Read a document. format: 'auto' (from the file name or the bytes), 'json', 'bjdata', 'ubjson', 'msgpack',\n"
+        "'yaml' (experimental).\n"
         "decode: turn JData annotations into numpy arrays. order: 'keep' (the file's memory order), 'C' or 'F'.\n"
         "soa: structure-of-arrays records as 'records' (a list of dicts) or 'columns' (a dict of arrays).\n"
         "keys: read only these top-level members (a name, or a list of them; a name starting with '$' is a\n"
@@ -2430,10 +2432,13 @@ PYBIND11_MODULE(jdai, m) {
           py::arg("mmap") = py::none(), py::arg("enum") = true, py::arg("align") = 0, py::arg("repack") = 0.0);
 
     const char* save_doc =
-        "Write a document. format: 'auto' (from the file name; BJData otherwise), 'json', 'bjdata', 'ubjson', 'msgpack'.\n"
+        "Write a document. format: 'auto' (from the file name; BJData otherwise), 'json', 'bjdata', 'ubjson', 'msgpack',\n"
+        "'yaml' (experimental).\n"
         "encode: store numpy arrays as JData annotations where the format needs them (always for JSON).\n"
-        "compression: None, 'zlib', 'gzip', 'zstd', 'lz4', 'lz4hc', 'lzma', 'lzip', 'xz'; level; compress_min: compress\n"
-        "arrays of more elements than this. annotate: annotate every array. shuffle: byte-shuffle before compressing.\n"
+        "compression: None, 'zlib', 'gzip', 'zstd', 'lz4', 'lz4hc', 'lzma', 'lzip', 'xz', 'labelac', 'slabelac' (label\n"
+        "arrays; experimental), 'base64', 'identity', or a list of them (applied from the last to the first); level (0: the\n"
+        "codec's default); compress_min: compress arrays of more elements than this. annotate: annotate every array.\n"
+        "shuffle: byte-shuffle before compressing (True or -1: by the element size; N: N bytes; False or 0: none).\n"
         "chunks: compress in chunks of this shape; 'auto': N-D tiles of about 256 KiB-1 MiB for arrays of 2 MiB or more\n"
         "(jdai's auto_chunks), one payload for the rest; or a dict {'shape': 'auto' or [...], 'index', 'slack', 'constants'}. JSON: indent (int or str), float_digits (0: shortest round trip),\n"
         "nonfinite ('jdata': \"_NaN_\"/\"_Inf_\", 'null', 'literal'). BJData: soa ('col', 'row' or None) for lists of\n"

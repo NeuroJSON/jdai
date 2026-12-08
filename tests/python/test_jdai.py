@@ -148,6 +148,17 @@ def test_shuffle_and_chunks():
         jdai.dumps(a, compression="zstd", chunks=[16, 64, 2, 2])  # more dimensions than the array
 
 
+def test_shuffle_true_is_by_element_size():
+    # shuffle=True shuffles by the element size (as -1), not by 1 byte (a no-op); False: none
+    a = np.cumsum(np.random.default_rng(3).standard_normal(1 << 16))
+    size = {repr(s): len(jdai.dumps(a, compression="zlib", shuffle=s)) for s in (True, -1, 8, False, 0)}
+    assert size["True"] == size["-1"] == size["8"]
+    assert size["False"] == size["0"] > size["True"]
+    ann = jdai.encode({"a": a}, compression="zlib", shuffle=True)["a"]
+    assert ann["_ArrayShuffle_"] == 8
+    same(a, jdai.decode(ann))
+
+
 def test_orders_and_layouts():
     a = np.arange(24.0).reshape(2, 3, 4)
     f = np.asfortranarray(a)
@@ -201,6 +212,11 @@ def test_nonfinite():
         same(a, jdai.loads(jdai.dumps(a, format=fmt), format=fmt))
     assert jdai.dumps([float("nan")], format="json", encode=False, nonfinite="null") == "[null]"
     assert jdai.loads(jdai.dumps([float("inf")], format="json")) == [float("inf")]
+    # an explicit nonfinite applies with encode=True (the default) too
+    x = {"x": float("nan"), "l": [float("inf"), -float("inf")]}
+    assert jdai.dumps(x, format="json") == '{"x":"_NaN_","l":["_Inf_","-_Inf_"]}'
+    assert jdai.dumps(x, format="json", nonfinite="null") == '{"x":null,"l":[null,null]}'
+    assert jdai.dumps(x, format="json", nonfinite="literal") == '{"x":NaN,"l":[Infinity,-Infinity]}'
 
 
 # ----------------------------------------------------------------------

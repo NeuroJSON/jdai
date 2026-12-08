@@ -859,6 +859,7 @@ struct JsonWriter {
     void nonfinite(double d) {
         switch (o.nonfinite) {
             case JsonWriteOptions::NonFiniteNull:
+            case JsonWriteOptions::NonFiniteAuto:
                 out += "null";
                 return;
 
