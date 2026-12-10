@@ -79,6 +79,8 @@ bool dtype_from_name(const std::string& n, DType& t) {
         t = DType::Half;
     } else if (n == "bool") {
         t = DType::Bool;
+    } else if (n == "byte") {
+        t = DType::Byte;                    // the spec's alias for 8-bit byte arrays ([B] in BJData)
     } else {
         return false;
     }

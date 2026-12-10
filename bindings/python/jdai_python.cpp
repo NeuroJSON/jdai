@@ -1267,7 +1267,8 @@ py::object py_loads(py::object data, const std::string& format, bool decode, con
         bytes = data.cast<std::string>();
 
         if (o.format == Format::Auto) {
-            o.format = Format::JSON;        // text is JSON
+            // text is JSON or YAML
+            o.format = format_of_bytes(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()) == Format::YAML ? Format::YAML : Format::JSON;
         }
     } else {
         py::buffer_info info = py::buffer(data).request();
@@ -2394,7 +2395,7 @@ PYBIND11_MODULE(jdai, m) {
 
     m.def("load", &py_load, load_doc, py::arg("path"), py::arg("format") = "auto", py::arg("decode") = true, py::arg("order") = "keep",
           py::arg("soa") = "records", py::arg("keys") = py::none(), py::arg("mmap") = true, py::arg("view") = false);
-    m.def("loads", &py_loads, "Read a document from bytes (or str: JSON text). Options as for load().", py::arg("data"),
+    m.def("loads", &py_loads, "Read a document from bytes (or str: JSON or YAML text). Options as for load().", py::arg("data"),
           py::arg("format") = "auto", py::arg("decode") = true, py::arg("order") = "keep", py::arg("soa") = "records",
           py::arg("keys") = py::none(), py::arg("mmap") = true);
     m.def("load_region", &py_load_region,

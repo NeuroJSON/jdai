@@ -35,6 +35,176 @@ TEST(names) {
     CHECK(std::string(format_name(Format::MessagePack)) == "msgpack");
 }
 
+TEST(sniffing_yaml) {
+    // YAML by its bytes: directives, document markers, comments, block lists, block mappings,
+    // flow collections of plain scalars; with a byte-order mark, text (JSON or YAML)
+    CHECK(sniff("a: 1\n") == Format::YAML);
+    CHECK(sniff("  name: x\n  n: 2\n") == Format::YAML);
+    CHECK(sniff("\"a b\": 1\n") == Format::YAML);
+    CHECK(sniff("t: 12:30\n") == Format::YAML);
+    CHECK(sniff("---\na: 1\n") == Format::YAML);
+    CHECK(sniff("%YAML 1.2\n---\n[1]\n") == Format::YAML);
+    CHECK(sniff("# a comment\na: 1\n") == Format::YAML);
+    CHECK(sniff("- 1\n- 2\n") == Format::YAML);
+    CHECK(sniff("-\n  a: 1\n") == Format::YAML);
+    CHECK(sniff("{a: 1, b: [x, y]}") == Format::YAML);
+    CHECK(sniff("[a, b]") == Format::YAML);
+    CHECK(sniff("[[x, 1]]") == Format::YAML);
+    CHECK(sniff("\xef\xbb\xbf" "a: 1\n") == Format::YAML);
+    CHECK(sniff("\xef\xbb\xbf" "{\"a\":1}") == Format::JSON);
+    CHECK(sniff("\xef\xbb\xbf" "[1,2]") == Format::JSON);
+    CHECK(sniff("\xef\xbb\xbf" "true") == Format::JSON);
+    // still JSON, BJData and MessagePack
+    CHECK(sniff("{\"a\": 1}") == Format::JSON);
+    CHECK(sniff("[1, 2]") == Format::JSON);
+    CHECK(sniff("-1.5") == Format::JSON);
+    CHECK(sniff("\"a: b\"") == Format::JSON);
+    CHECK(sniff("null") == Format::JSON);
+    CHECK(sniff(std::string("{U\x01" "aU\x01}", 6)) == Format::BJData);
+    CHECK(sniff(std::string("{i\x01" "ai\x02}", 6)) == Format::BJData);
+    CHECK(sniff(std::string("{$U#U\x01U\x01a\x05", 10)) == Format::BJData);
+    CHECK(sniff(std::string("{NNNU\x01" "aU\x01}", 9)) == Format::BJData);      // aligned: no-op padding
+    CHECK(sniff(std::string("[$U#U\x02\x01\x02", 7)) == Format::BJData);
+    CHECK(sniff(std::string("[SU\x02a:]", 7)) == Format::BJData);
+    CHECK(sniff(std::string("SU\x04" "a: b", 7)) == Format::BJData);
+    CHECK(sniff(std::string("\x81\xa1" "a\xa3: x", 7)) == Format::MessagePack);
+
+    // and loaded as YAML, from bytes and from a file with no known extension
+    const std::string doc = "\xef\xbb\xbf# settings\nname: jdai\nlist:\n  - 1\n  - 2\n";
+    const Value v = load_bytes(reinterpret_cast<const std::uint8_t*>(doc.data()), doc.size());
+    CHECK(v["name"].str() == "jdai" && v["list"].size() == 2);
+    const std::string path = std::string(JDAI_TEST_OUT) + "/sniff_yaml.cfg";
+    {
+        std::ofstream f(path.c_str(), std::ios::binary);
+        f << doc;
+    }
+    CHECK(load(path)["name"].str() == "jdai");
+    std::remove(path.c_str());
+}
+
+TEST(byte_stream_all_formats) {
+    // an explicit _ByteStream_ of bytes is written as its payload (Base64 text in JSON and YAML,
+    // a byte array in BJData, UBJSON and MessagePack), never annotated, and reads back as bytes
+    NDArray u8 = NDArray::make(DType::UInt8, {5});
+    const unsigned char bytes[] = {0, 1, 0x7f, 0x80, 0xff};
+    std::memcpy(u8.buf.data, bytes, 5);
+    Value v = Value::object();
+    v["b"] = Value::object();
+    v["b"]["_ByteStream_"] = Value(u8);
+    v["n"] = Value(3);
+    Value one = Value::object();
+    one["_ByteStream_"] = Value(u8);
+    v["list"] = Value::array({one, one});
+
+    const Format fmts[] = {Format::BJData, Format::JSON, Format::YAML, Format::UBJSON, Format::MessagePack};
+
+    for (const Format f : fmts) {
+        for (int threads = 1; threads <= 4; threads += 3) {
+            set_threads(threads);           // the parallel encoder collects the same arrays
+            SaveOptions so;
+            so.format = f;
+            const std::string s = save_bytes(v, so);
+            LoadOptions lo;
+            lo.format = f;
+            Value back;
+
+            try {
+                back = load_bytes(reinterpret_cast<const std::uint8_t*>(s.data()), s.size(), lo);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "  %s: %s\n", format_name(f), e.what());
+                CHECK(false);
+                continue;
+            }
+
+            const Value* bs[] = {&back["b"], &back["list"].array_items()[0], &back["list"].array_items()[1]};
+
+            for (const Value* b : bs) {
+                CHECK(b->is_ndarray() && b->nd().dtype == DType::Byte && b->nd().numel() == 5 && std::memcmp(b->nd().bytes(), bytes, 5) == 0);
+            }
+
+            CHECK(back["n"].as_int64() == 3);
+
+            if (f == Format::JSON) {
+                CHECK(s.find("\"_ByteStream_\":\"AAF/gP8=\"") != std::string::npos);
+            }
+        }
+    }
+
+    set_threads(0);
+
+    // as jdai 0.2.0 wrote it: the payload annotated
+    const char* const old[] = {"{\"b\":{\"_ByteStream_\":{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[3],\"_ArrayData_\":[97,98,99]}}}",
+                               "{\"b\":{\"_ByteStream_\":{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[3],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,3],"
+                               "\"_ArrayZipData_\":\"eJxLTEoGAAJNASc=\"}}}"
+                              };
+
+    for (const char* s : old) {
+        const Value b = load_bytes(reinterpret_cast<const std::uint8_t*>(s), std::strlen(s))["b"];
+        CHECK(b.is_ndarray() && b.nd().dtype == DType::Byte && b.nd().numel() == 3 && std::memcmp(b.nd().bytes(), "abc", 3) == 0);
+    }
+
+    const std::string ub = std::string("{U\x01" "b{U\x0c_ByteStream_{U\x0b_ArrayType_SU\x05uint8U\x0b_ArraySize_[$U#U\x01\x03U\x0b_ArrayData_[$U#U\x03" "abc}}}", 86);
+    LoadOptions lo;
+    lo.format = Format::UBJSON;
+    const Value b = load_bytes(reinterpret_cast<const std::uint8_t*>(ub.data()), ub.size(), lo)["b"];
+    CHECK(b.is_ndarray() && b.nd().dtype == DType::Byte && b.nd().numel() == 3 && std::memcmp(b.nd().bytes(), "abc", 3) == 0);
+}
+
+TEST(byte_arrays_all_formats) {
+    // bytes are annotated as _ArrayType_ "byte" (the spec's alias) where the format has no byte
+    // type, plain or compressed, and read back as bytes; BJData keeps its [$B
+    NDArray b = NDArray::make(DType::Byte, {600});
+
+    for (std::size_t k = 0; k < 600; ++k) {
+        b.buf.data[k] = static_cast<std::uint8_t>(k * 7);
+    }
+
+    Value v = Value::object();
+    v["b"] = Value(b);
+    const Format fmts[] = {Format::BJData, Format::JSON, Format::YAML, Format::UBJSON, Format::MessagePack};
+
+    for (const Format f : fmts) {
+        for (int z = 0; z < 2; ++z) {
+            SaveOptions so;
+            so.format = f;
+
+            if (z) {
+                so.jdata.compression = "zlib";
+            }
+
+            const std::string s = save_bytes(v, so);
+            LoadOptions lo;
+            lo.format = f;
+            const Value back = load_bytes(reinterpret_cast<const std::uint8_t*>(s.data()), s.size(), lo)["b"];
+            const bool ok = back.is_ndarray() && back.nd().dtype == DType::Byte && back.nd().numel() == 600 && std::memcmp(back.nd().bytes(), b.bytes(), 600) == 0;
+
+            if (!ok) {
+                std::fprintf(stderr, "  %s%s\n", format_name(f), z ? " zlib" : "");
+            }
+
+            CHECK(ok);
+
+            if (f == Format::JSON) {
+                CHECK(s.find("\"_ArrayType_\":\"byte\"") != std::string::npos);
+            }
+        }
+    }
+
+    // "byte" as written by other writers, plain and compressed (zlib of "abc")
+    const char* const docs[] = {"{\"_ArrayType_\":\"byte\",\"_ArraySize_\":[3],\"_ArrayData_\":[97,98,99]}",
+                                "{\"_ArrayType_\":\"byte\",\"_ArraySize_\":[1,3],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,3],"
+                                "\"_ArrayZipData_\":\"eJxLTEoGAAJNASc=\"}"
+                               };
+
+    for (const char* d : docs) {
+        const Value x = load_bytes(reinterpret_cast<const std::uint8_t*>(d), std::strlen(d));
+        CHECK(x.is_ndarray() && x.nd().dtype == DType::Byte && x.nd().numel() == 3 && std::memcmp(x.nd().bytes(), "abc", 3) == 0);
+    }
+
+    DType t;
+    CHECK(dtype_from_name("byte", t) && t == DType::Byte);
+}
+
 TEST(sniffing) {
     // every corpus file by its content alone
     const std::string bj = jdtest::refdir() + "led-bjdata/bjdata/";

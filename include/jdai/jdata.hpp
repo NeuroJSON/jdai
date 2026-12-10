@@ -13,6 +13,9 @@
  *  - sparse arrays (_ArrayIsSparse_) into their normal form: the annotation with _ArrayData_ as
  *    an R x nnz row-major double NDArray (1-based row and column indices, then the values, then
  *    the imaginary parts), whatever form the file used (see SparseView)
+ *  - char arrays (_ArrayType_ "char": 8-bit, the UTF-8 bytes of the text, as the spec has it) into
+ *    strings, a matrix into a list of its rows; data that are not valid UTF-8 (earlier jsonlab in
+ *    MATLAB wrote UTF-16 code units) are read as one code point per element
  *  - byte streams (_ByteStream_) into Byte NDArrays, and "_NaN_", "_Inf_", "-_Inf_" into numbers
  * Keywords may also carry jsonlab's encodevarname prefixes (x0x5F_ArrayType_, x_ArrayType_).
  *

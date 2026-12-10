@@ -92,6 +92,11 @@ TEST(strings) {
     CHECK(parse_json("\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\"").str() == "a\"b\\c/d\b\f\n\r\t");
     CHECK(parse_json("\"\\u00e9\\u4e16\"").str() == "\xc3\xa9\xe4\xb8\x96");
     CHECK(parse_json("\"\\ud83d\\ude00\"").str() == "\xf0\x9f\x98\x80");   // a surrogate pair
+    // unpaired surrogates have no UTF-8 form: U+FFFD
+    CHECK(parse_json("\"\\ud800\"").str() == "\xef\xbf\xbd");
+    CHECK(parse_json("\"\\udc00x\"").str() == "\xef\xbf\xbdx");
+    CHECK(parse_json("\"\\ud800\\u0041\"").str() == "\xef\xbf\xbd" "A");
+    CHECK(parse_json("\"\\ud800\\ud800\\udc00\"").str() == "\xef\xbf\xbd\xf0\x90\x80\x80");
     CHECK(parse_json("\"h\xc3\xa9llo\"").str() == "h\xc3\xa9llo");          // UTF-8 kept as is
     CHECK(dump_json(Value("a\"b\\\n\x01/")) == "\"a\\\"b\\\\\\n\\u0001/\"");
     CHECK(json_quote("/", true) == "\"\\/\"");

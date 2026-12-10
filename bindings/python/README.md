@@ -95,7 +95,7 @@ back = jdai.load("scan.bjd")                     # numpy arrays come back with t
 b = jdai.dumps(obj)                              # BJData bytes
 t = jdai.dumps(obj, format="json", indent=2)     # JSON text (arrays as JData annotations)
 y = jdai.dumps({"a": [1, 2]}, format="yaml")     # YAML text: 'a: [1, 2]\n'
-obj = jdai.loads(b)                              # bytes; a str is read as JSON
+obj = jdai.loads(b)                              # bytes; a str is read as JSON or YAML
 
 ann = jdai.encode(obj, compression="zlib")       # the JData-annotated form (plain dicts)
 obj = jdai.decode(ann)
@@ -161,7 +161,7 @@ and `.jmmap` files get a [JSON-Mmap table](#json-mmap-reading-and-updating-one-m
 | `numpy.ndarray` | typed N-D array (BJData), or a JData annotation (JSON, YAML, UBJSON, MessagePack) | `numpy.ndarray` |
 | numpy scalars | a number of that type | `int`, `float` or `bool` |
 | complex numpy arrays and scalars | a JData complex array | complex `numpy.ndarray` (a scalar as a 1-element array) |
-| `bytes`, `bytearray` | a BJData byte array (`B`) | `bytes` (from other formats: a `uint8` array) |
+| `bytes`, `bytearray` | a BJData byte array (`B`); elsewhere an array of `_ArrayType_` `"byte"` | `bytes` |
 | `decimal.Decimal` | a high-precision number (`H`) | `decimal.Decimal` |
 | `jdai.Extension(type, data)` | a BJData extension value (`E`) | `jdai.Extension` |
 | an object with `__dlpack__` (PyTorch, JAX, CuPy tensors in host memory) | as a numpy array, through a view of its memory (no copy) | `numpy.ndarray` |
@@ -176,7 +176,8 @@ Details:
 - **Memory order:** a Fortran-ordered array keeps its layout (BJData records it, JSON annotations
   carry `_ArrayOrder_`) and is read back with Fortran strides. `order="C"` or `order="F"` on load
   asks for one layout.
-- **Text** that is not valid UTF-8 is kept with surrogate escapes and written back unchanged.
+- **Text** that is not valid UTF-8 is kept with surrogate escapes and written back unchanged. An
+  unpaired `\uD800`-`\uDFFF` escape in JSON or YAML has no character and reads as U+FFFD.
 - Arrays read from a file are numpy arrays that own jdai's buffer: no copy is made for them.
 - A tensor that refuses DLPack export to the CPU (on a GPU) is stored through its `__array__`.
 - A plain Python `complex` raises `TypeError`: store it as `numpy.complex128(z)` or in an array.
@@ -191,7 +192,7 @@ jdai.loads(data, format="auto", decode=True, order="keep", soa="records", keys=N
 | option | values | meaning |
 |---|---|---|
 | `path` | `str`, `os.PathLike` or a file object | the file. A path is memory-mapped, not read into a buffer |
-| `data` | `bytes`, `bytearray`, `memoryview`, or `str` (JSON text, or YAML with `format="yaml"`) | the document for `loads` |
+| `data` | `bytes`, `bytearray`, `memoryview`, or `str` (JSON or YAML text) | the document for `loads` |
 | `format` | see [Formats](#formats-and-file-names) | `"auto"`: from the name or the bytes |
 | `decode` | `True` / `False` | turn JData annotations into numpy arrays and numbers (`False`: return the annotations as dicts) |
 | `order` | `"keep"`, `"C"`, `"F"` | the memory order of N-D arrays: as stored, row-major or column-major |

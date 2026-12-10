@@ -52,6 +52,11 @@ TEST(scalars) {
     CHECK(v["n"].str() == "t\tn\nu\xc3\xa9");
     CHECK(v["o"].is_string() && v["o"].str() == "12:30");
     CHECK(v["p"].as_double() == 1000);
+    // unpaired surrogates (and \U beyond U+10FFFF) have no UTF-8 form: U+FFFD; a pair is joined
+    const Value u = y("a: \"\\ud800\"\nb: \"\\udc00x\"\nc: \"\\ud83d\\ude00\"\nd: \"\\U0000D800\"\ne: \"\\U00110000\"\n");
+    CHECK(u["a"].str() == "\xef\xbf\xbd" && u["b"].str() == "\xef\xbf\xbdx");
+    CHECK(u["c"].str() == "\xf0\x9f\x98\x80");
+    CHECK(u["d"].str() == "\xef\xbf\xbd" && u["e"].str() == "\xef\xbf\xbd");
     // a number too large for a double stays text (hex digits with an E in them)
     CHECK(y("q: 040000001400000003000000474E5500\n")["q"].str() == "040000001400000003000000474E5500");
 }

@@ -121,6 +121,16 @@ def test_surrogate_escapes_keep_invalid_utf8():
     assert jdai.dumps(s, format="json").encode("utf-8", "surrogateescape") == raw
 
 
+def test_unpaired_surrogate_escapes_read_as_replacement_characters():
+    for fmt in ("json", "yaml"):
+        assert jdai.loads(b'["\\ud800", "\\udc00x", "\\ud800\\u0041"]', format=fmt) == [
+            "\ufffd",
+            "\ufffdx",
+            "\ufffdA",
+        ]
+        assert jdai.loads(b'["\\ud83d\\ude00"]', format=fmt) == ["\U0001f600"]
+
+
 def test_tuples_are_lists_and_keys_like_json():
     assert jdai.loads(jdai.dumps((1, 2))) == [1, 2]
     assert jdai.loads(jdai.dumps({1: "a", 2.5: "b", False: "c", None: "d"})) == {
@@ -271,11 +281,8 @@ def test_bytes_and_extensions():
     back = jdai.loads(jdai.dumps(v))
     assert back["b"] == b"\x00\x01\xff" and back["ba"] == b"xy"
     assert back["e"] == jdai.Extension(7, b"payload") and back["e"].type == 7
-    # JSON has no bytes: they come back as a uint8 array
-    same(
-        np.frombuffer(b"\x00\x01\xff", np.uint8),
-        jdai.loads(jdai.dumps({"b": b"\x00\x01\xff"}, format="json"))["b"],
-    )
+    # JSON has no bytes: annotated as _ArrayType_ "byte", they come back as bytes
+    assert jdai.loads(jdai.dumps({"b": b"\x00\x01\xff"}, format="json"))["b"] == b"\x00\x01\xff"
 
 
 def test_nonfinite():
@@ -1045,6 +1052,62 @@ def test_yaml_round_trip(tmp_path):
     assert "_ArrayZipData_" in z and np.array_equal(
         jdai.loads(z, format="yaml")["a"].shape, (20, 20)
     )
+
+
+def test_yaml_found_by_its_bytes(tmp_path):
+    assert jdai.loads(b"a: 1\nb: [x, y]\n") == {"a": 1, "b": ["x", "y"]}
+    assert jdai.loads(b"\xef\xbb\xbfa: 1\n") == {"a": 1}
+    assert jdai.loads("- 1\n- two\n") == [1, "two"]
+    assert jdai.loads(b"---\nk: v\n") == {"k": "v"}
+    assert jdai.loads(b"{a: 1}") == {"a": 1}
+    assert jdai.loads(b'{"a": 1}') == {"a": 1}
+    p = tmp_path / "settings.cfg"
+    p.write_bytes(b"# a comment\nname: jdai\n")
+    assert jdai.load(str(p)) == {"name": "jdai"}
+
+
+def test_byte_stream_round_trips_in_every_format():
+    data = bytes([0, 1, 0x7F, 0x80, 0xFF])
+    obj = {
+        "b": {"_ByteStream_": np.frombuffer(data, dtype=np.uint8)},
+        "l": [{"_ByteStream_": data}, {"_ByteStream_": data}],
+    }
+    for fmt in ("bjdata", "json", "yaml", "ubjson", "msgpack"):
+        back = jdai.loads(jdai.dumps(obj, format=fmt), format=fmt)
+        assert back == {"b": data, "l": [data, data]}, fmt
+    assert '"_ByteStream_":"AAF/gP8="' in jdai.dumps(obj, format="json")
+    # as jdai 0.2.0 wrote it: the payload annotated
+    old = (
+        b'{"b":{"_ByteStream_":{"_ArrayType_":"uint8","_ArraySize_":[3],"_ArrayData_":[97,98,99]}}}'
+    )
+    assert jdai.loads(old) == {"b": b"abc"}
+
+
+def test_bytes_round_trip_in_every_format():
+    data = bytes(range(256)) * 3
+    for fmt in ("bjdata", "json", "yaml", "ubjson", "msgpack"):
+        for compression in (None, "zlib"):
+            back = jdai.loads(
+                jdai.dumps({"b": data}, format=fmt, compression=compression), format=fmt
+            )
+            assert back == {"b": data}, (fmt, compression)
+    assert '"_ArrayType_":"byte"' in jdai.dumps({"b": b"abc"}, format="json")
+    assert (
+        jdai.loads(b'{"_ArrayType_":"byte","_ArraySize_":[3],"_ArrayData_":[97,98,99]}') == b"abc"
+    )
+
+
+def test_char_data_are_utf8_bytes():
+    def text(data, size):
+        doc = {"_ArrayType_": "char", "_ArraySize_": [1, size], "_ArrayData_": data}
+        return jdai.loads(jdai.dumps(doc, format="json"))
+
+    # the spec's char: the UTF-8 bytes of the text (a, e-acute, b, an emoji: 8 bytes)
+    assert text([97, 195, 169, 98, 240, 159, 152, 128], 8) == "a\u00e9b\U0001f600"
+    # not UTF-8 (earlier jsonlab in MATLAB): one code point per element, UTF-16 pairs joined
+    assert text([97, 233, 98, 55357, 56832], 5) == "a\u00e9b\U0001f600"
+    assert text([99, 97, 102, 233], 4) == "caf\u00e9"
+    assert text([55357, 120], 2) == "\ufffdx"
 
 
 def test_yaml_reading():

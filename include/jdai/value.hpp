@@ -82,7 +82,8 @@ enum class DType : std::uint8_t {
 std::size_t dtype_size(DType t);
 /** @brief The JData name: "int8" ... "uint64", "half", "single", "double", "logical", "char", "uint8" for Byte */
 const char* dtype_name(DType t);
-/** @brief The type of a JData name (also "float32"/"float64"/"float16"/"bool"); false when unknown */
+/** @brief The type of a JData name (also "float32"/"float64"/"float16"/"bool", and "byte" for Byte);
+ *  false when unknown */
 bool dtype_from_name(const std::string& name, DType& t);
 /** @brief The BJData marker ('i' 'U' 'I' 'u' 'l' 'm' 'L' 'M' 'h' 'd' 'D' 'T' 'C' 'B') */
 char dtype_marker(DType t);

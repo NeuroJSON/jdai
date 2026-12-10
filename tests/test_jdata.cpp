@@ -409,6 +409,34 @@ TEST(other_keywords) {
     const Value cm = jdata_decode(parse_json("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[2,2],\"_ArrayData_\":[97,98,99,100]}"));
     CHECK(cm.is_array() && cm.array_items()[1].str() == "cd");
 
+    // char data are the UTF-8 bytes of the text: a, e-acute, b and an emoji are 8 bytes, plain or
+    // compressed (one byte per element)
+    const auto text = [](const char* json) {
+        const Value v = jdata_decode(parse_json(std::string(json)));
+        return v.is_string() ? v.str() : std::string("(not a string)");
+    };
+    const std::string aeb = "a\xc3\xa9" "b\xf0\x9f\x98\x80";
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,8],\"_ArrayData_\":[97,195,169,98,240,159,152,128]}") == aeb);
+    // (savejson in Octave, Compression zlib and CompressStringSize 0)
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,8],\"_ArrayZipSize_\":[1,8],\"_ArrayZipType_\":\"zlib\","
+               "\"_ArrayZipData_\":\"eJxLPLwy6cP8GQ0AFZIE1w==\"}") == aeb);
+    // earlier jsonlab in MATLAB: one byte per UTF-16 unit (units past 255 saturated to 255), or
+    // the units as numbers: not UTF-8, read as one code point per element
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,5],\"_ArrayZipSize_\":[1,5],\"_ArrayZipType_\":\"zlib\","
+               "\"_ArrayZipData_\":\"eJwBBQD6/2HpYv//CbEDqw==\"}") == "a\xc3\xa9" "b\xc3\xbf\xc3\xbf");
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,5],\"_ArrayData_\":[97,233,98,55357,56832]}") == aeb);
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,4],\"_ArrayData_\":[99,97,102,233]}") == "caf\xc3\xa9");
+    // unpaired surrogates and values that are no code point: U+FFFD
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,3],\"_ArrayData_\":[55357,120,1114112]}") == "\xef\xbf\xbdx\xef\xbf\xbd");
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,2],\"_ArrayData_\":[56832,1.5]}") == "\xef\xbf\xbd\xef\xbf\xbd");
+    // overlong forms and encoded surrogates are not valid UTF-8 (read as Latin-1)
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,2],\"_ArrayData_\":[192,128]}") == "\xc3\x80\xc2\x80");
+    CHECK(text("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,3],\"_ArrayData_\":[237,160,128]}") == "\xc3\xad\xc2\xa0\xc2\x80");
+    // a matrix: the rows, each by the same rule (column-major data, as jsonlab writes it)
+    const Value rows = jdata_decode(parse_json("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[2,3],\"_ArrayOrder_\":\"c\","
+                                    "\"_ArrayData_\":[97,120,195,121,169,122]}"));
+    CHECK(rows.is_array() && rows.size() == 2 && rows.array_items()[0].str() == "a\xc3\xa9" && rows.array_items()[1].str() == "xyz");
+
     // inside a tree, and nothing else changes
     const Value tree = parse_json("{\"a\":{\"b\":[1,{\"_ArrayType_\":\"logical\",\"_ArraySize_\":[2],\"_ArrayData_\":[1,0]}]},\"c\":\"_NaN_x\"}");
     const Value dt = jdata_decode(tree);

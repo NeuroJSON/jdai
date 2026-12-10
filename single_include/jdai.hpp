@@ -542,7 +542,8 @@ enum class DType : std::uint8_t {
 std::size_t dtype_size(DType t);
 /** @brief The JData name: "int8" ... "uint64", "half", "single", "double", "logical", "char", "uint8" for Byte */
 const char* dtype_name(DType t);
-/** @brief The type of a JData name (also "float32"/"float64"/"float16"/"bool"); false when unknown */
+/** @brief The type of a JData name (also "float32"/"float64"/"float16"/"bool", and "byte" for Byte);
+ *  false when unknown */
 bool dtype_from_name(const std::string& name, DType& t);
 /** @brief The BJData marker ('i' 'U' 'I' 'u' 'l' 'm' 'L' 'M' 'h' 'd' 'D' 'T' 'C' 'B') */
 char dtype_marker(DType t);
@@ -1423,6 +1424,9 @@ void write_file(const std::string& path, const std::string& bytes);
  *  - sparse arrays (_ArrayIsSparse_) into their normal form: the annotation with _ArrayData_ as
  *    an R x nnz row-major double NDArray (1-based row and column indices, then the values, then
  *    the imaginary parts), whatever form the file used (see SparseView)
+ *  - char arrays (_ArrayType_ "char": 8-bit, the UTF-8 bytes of the text, as the spec has it) into
+ *    strings, a matrix into a list of its rows; data that are not valid UTF-8 (earlier jsonlab in
+ *    MATLAB wrote UTF-16 code units) are read as one code point per element
  *  - byte streams (_ByteStream_) into Byte NDArrays, and "_NaN_", "_Inf_", "-_Inf_" into numbers
  * Keywords may also carry jsonlab's encodevarname prefixes (x0x5F_ArrayType_, x_ArrayType_).
  *
@@ -3045,7 +3049,9 @@ enum class Format { Auto, JSON, BJData, UBJSON, MessagePack, YAML };
  *  .pmat .jbat: BJData; .ubj: UBJSON; .msgpack .mpk: MessagePack; .yaml .yml: YAML); Auto when unknown */
 Format format_of_path(const std::string& path);
 
-/** @brief The format the bytes look like (JSON text, MessagePack maps/arrays, else BJData) */
+/** @brief The format the bytes look like: MessagePack maps/arrays; YAML (a directive, "---", a
+ *  comment, a "- " list item, a first line with "key: ", or a flow collection of plain scalars);
+ *  JSON text; else BJData. A UTF-8 byte-order mark means JSON or YAML */
 Format format_of_bytes(const std::uint8_t* p, std::size_t n);
 
 /** @brief The name of a format ("json", "bjdata", "ubjson", "msgpack", "yaml") and back (false if unknown) */
@@ -12920,6 +12926,8 @@ bool dtype_from_name(const std::string& n, DType& t) {
         t = DType::Half;
     } else if (n == "bool") {
         t = DType::Bool;
+    } else if (n == "byte") {
+        t = DType::Byte;                    // the spec's alias for 8-bit byte arrays ([B] in BJData)
     } else {
         return false;
     }
@@ -19558,6 +19566,10 @@ struct JsonReader {
                         }
                     }
 
+                    if (cp >= 0xD800 && cp < 0xE000) {
+                        cp = 0xFFFD;                // an unpaired surrogate has no UTF-8 form: U+FFFD
+                    }
+
                     put_utf8(out, cp);
                     break;
                 }
@@ -22095,6 +22107,10 @@ class Parser {
                         cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                         at += 6;
                     }
+                }
+
+                if (hex > 2 && ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF)) {
+                    cp = 0xFFFD;                    // an unpaired surrogate (or no code point) has no UTF-8 form
                 }
 
                 if (hex == 2) {
@@ -27386,20 +27402,84 @@ void swap_elements(std::uint8_t* p, std::size_t count, std::size_t es) {
     }
 }
 
-/** @brief UTF-8 text of UTF-16 code units (unpaired surrogates kept as their own code points) */
-std::string utf8_of_units(const std::vector<double>& u, std::size_t from, std::size_t n, std::size_t step) {
+/** @brief Whether bytes are valid UTF-8 (RFC 3629: no overlong forms, surrogates, or code points
+ *  past U+10FFFF) */
+bool valid_utf8(const std::vector<std::uint32_t>& b) {
+    const std::size_t n = b.size();
+
+    for (std::size_t k = 0; k < n;) {
+        const std::uint32_t c = b[k];
+
+        if (c < 0x80) {
+            ++k;
+            continue;
+        }
+
+        std::size_t m;
+        std::uint32_t lo = 0x80, hi = 0xBF;     // the range of the second byte
+
+        if (c >= 0xC2 && c <= 0xDF) {
+            m = 1;
+        } else if (c >= 0xE0 && c <= 0xEF) {
+            m = 2;
+            lo = c == 0xE0 ? 0xA0 : 0x80;
+            hi = c == 0xED ? 0x9F : 0xBF;
+        } else if (c >= 0xF0 && c <= 0xF4) {
+            m = 3;
+            lo = c == 0xF0 ? 0x90 : 0x80;
+            hi = c == 0xF4 ? 0x8F : 0xBF;
+        } else {
+            return false;
+        }
+
+        if (k + m >= n || b[k + 1] < lo || b[k + 1] > hi) {
+            return false;
+        }
+
+        for (std::size_t j = 2; j <= m; ++j) {
+            if (b[k + j] < 0x80 || b[k + j] > 0xBF) {
+                return false;
+            }
+        }
+
+        k += m + 1;
+    }
+
+    return true;
+}
+
+/**
+ * @brief The text of char data: n elements of u from `from`, `step` apart. The JData spec's char
+ * holds the UTF-8 bytes of the text, so elements that are bytes forming valid UTF-8 are that text.
+ * Any other data (earlier jsonlab in MATLAB wrote one byte, or one number, per UTF-16 code unit)
+ * are read as one code point per element: Latin-1 bytes and UTF-16 units, surrogate pairs joined;
+ * an unpaired surrogate or a value that is no code point becomes U+FFFD
+ */
+std::string text_of_chars(const std::vector<double>& u, std::size_t from, std::size_t n, std::size_t step) {
+    std::vector<std::uint32_t> v(n);
+    bool bytes = true;
+
+    for (std::size_t k = 0; k < n; ++k) {
+        const double d = u[from + k * step];
+        const bool whole = d >= 0 && d <= 1114111.0 && d == std::floor(d);
+        v[k] = whole ? static_cast<std::uint32_t>(d) : 0xFFFD;
+        bytes = bytes && whole && d <= 255;
+    }
+
+    if (bytes && valid_utf8(v)) {
+        return std::string(v.begin(), v.end());
+    }
+
     std::string out;
 
     for (std::size_t k = 0; k < n; ++k) {
-        std::uint32_t cp = static_cast<std::uint32_t>(u[from + k * step]);
+        std::uint32_t cp = v[k];
 
-        if (cp >= 0xD800 && cp < 0xDC00 && k + 1 < n) {
-            const std::uint32_t lo = static_cast<std::uint32_t>(u[from + (k + 1) * step]);
-
-            if (lo >= 0xDC00 && lo < 0xE000) {
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                ++k;
-            }
+        if (cp >= 0xD800 && cp < 0xDC00 && k + 1 < n && v[k + 1] >= 0xDC00 && v[k + 1] < 0xE000) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (v[k + 1] - 0xDC00);
+            ++k;
+        } else if (cp >= 0xD800 && cp < 0xE000) {
+            cp = 0xFFFD;                        // an unpaired surrogate has no UTF-8 form
         }
 
         const int extra = cp < 0x80 ? 0 : (cp < 0x800 ? 1 : (cp < 0x10000 ? 2 : 3));
@@ -27831,26 +27911,19 @@ struct Decoder {
         return true;
     }
 
-    /** @brief Char arrays (UTF-16 code units): a row becomes text, a matrix a list of row texts */
+    /** @brief Char arrays (the UTF-8 bytes of the text; see text_of_chars): a row becomes text, a
+     *  matrix a list of row texts */
     bool chars(const Value& a, const std::vector<std::uint64_t>& size, Order order, const Value* data, const Value* zd, const std::string& method,
                const std::vector<std::uint64_t>& zipsize, bool big, Value& out) const {
         const std::uint64_t numel = product(size);
         std::vector<double> u;
 
         if (zd) {
-            // compressed char data: the code units as 2-byte integers
-            codec::Bytes pre(static_cast<std::size_t>(numel) * 2);
-            inflated(a, *zd, method, pre.data(), pre.size(), 2, zipsize);
-
-            if (big) {
-                swap_elements(pre.data(), static_cast<std::size_t>(numel), 2);
-            }
-
-            for (std::uint64_t k = 0; k < numel; ++k) {
-                std::uint16_t c;
-                std::memcpy(&c, &pre[static_cast<std::size_t>(k) * 2], 2);
-                u.push_back(c);
-            }
+            // compressed char data: one byte per element (8-bit, as the spec has it)
+            (void)big;                          // (bytes have no byte order)
+            codec::Bytes pre(static_cast<std::size_t>(numel));
+            inflated(a, *zd, method, pre.data(), pre.size(), 1, zipsize);
+            u.assign(pre.begin(), pre.end());
         } else {
             numbers(*data, u);
         }
@@ -27866,7 +27939,7 @@ struct Decoder {
         }
 
         if (longer <= 1 && (size.size() <= 1 || size[0] <= 1)) {
-            out = Value(utf8_of_units(u, 0, u.size(), 1));
+            out = Value(text_of_chars(u, 0, u.size(), 1));
             return true;
         }
 
@@ -27879,7 +27952,7 @@ struct Decoder {
         Value rows = Value::array();
 
         for (std::size_t i = 0; i < m; ++i) {
-            rows.push_back(order == Order::RowMajor ? utf8_of_units(u, i * n, n, 1) : utf8_of_units(u, i, n, m));
+            rows.push_back(order == Order::RowMajor ? text_of_chars(u, i * n, n, 1) : text_of_chars(u, i, n, m));
         }
 
         out = rows;
@@ -28031,8 +28104,12 @@ struct Decoder {
             return false;
         }
 
+        // the payload as an annotated array (as jdai 0.2.0 wrote it in JSON, YAML, UBJSON and
+        // MessagePack): decoded first
+        bool inner = false;
+        const Value dec = b->is_object() ? any(*b, inner) : Value();
         Payload z;
-        payload_of(*b, z);
+        payload_of(inner ? dec : *b, z);
         NDArray r = NDArray::make(DType::Byte, std::vector<std::uint64_t>(1, z.n), Order::RowMajor, false, o.allocator);
 
         if (z.n) {
@@ -28292,6 +28369,26 @@ struct Encoder {
                (!o.compression.empty() && a.numel() > o.compress_min);
     }
 
+    /** @brief Whether member k of an object is a _ByteStream_ of bytes: its payload is written as
+     *  it is (Base64 text for JSON and YAML), never annotated */
+    static bool byte_stream(const Members& m, std::size_t k) {
+        const std::string& key = m[k].first;
+        const Value& x = m[k].second;
+        return (key == "_ByteStream_" || key == "x0x5F_ByteStream_" || key == "x_ByteStream_") && x.is_ndarray() && !x.nd().complex &&
+               dtype_size(x.nd().dtype) == 1 && x.nd().dtype != DType::Char;
+    }
+
+    /** @brief The payload of a _ByteStream_ (see byte_stream) */
+    Value byte_payload(const Value& x) const {
+        if (!o.base64) {
+            return x;
+        }
+
+        const NDArray& a = x.nd();
+        const codec::Bytes t = codec::base64_encode(a.bytes(), static_cast<std::size_t>(a.nbytes()), 1);
+        return Value(std::string(t.begin(), t.end()));
+    }
+
     /** @brief Whether the codec codes labels with their neighbours (labelac): it takes the shape,
      *  and no byte shuffle */
     bool label_codec() const {
@@ -28515,7 +28612,7 @@ struct Encoder {
         const std::uint64_t numel = a.numel();
         const std::size_t es = dtype_size(a.dtype);
         Members m;
-        m.push_back(std::make_pair(std::string("_ArrayType_"), Value(std::string(a.dtype == DType::Byte ? "uint8" : dtype_name(a.dtype)))));
+        m.push_back(std::make_pair(std::string("_ArrayType_"), Value(std::string(a.dtype == DType::Byte ? "byte" : dtype_name(a.dtype)))));
         m.push_back(std::make_pair(std::string("_ArraySize_"), uint_row(a.dims)));
 
         if (keep) {
@@ -28592,7 +28689,9 @@ struct Encoder {
             }
         } else if (v.is_object()) {
             for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.members()[k].second, jobs);
+                if (!byte_stream(v.members(), k)) {
+                    collect(v.members()[k].second, jobs);
+                }
             }
         }
     }
@@ -28766,7 +28865,7 @@ struct Encoder {
             bool changed = false;
 
             for (std::size_t k = 0; k < in.size(); ++k) {
-                Value x = any(in[k].second);
+                Value x = byte_stream(in, k) ? byte_payload(in[k].second) : any(in[k].second);
 
                 if (!changed && !x.same(in[k].second)) {
                     changed = true;
@@ -30444,12 +30543,65 @@ inline bool ws(std::uint8_t c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-/** @brief JSON or BJData for the value starting at p[k] (a bracket, or a scalar's first byte) */
+/** @brief Whether a byte starts the length of a BJData object key (an integer marker) */
+inline bool bjdata_int_marker(std::uint8_t c) {
+    return c == 'i' || c == 'U' || c == 'I' || c == 'u' || c == 'l' || c == 'm' || c == 'L' || c == 'M';
+}
+
+/** @brief Whether the text at p[k] (not a bracket) reads as YAML: a directive, a document marker, a
+ *  comment, a block list item ("- "), or a first line of text with a "key: " in it */
+bool yaml_text(const std::uint8_t* p, std::size_t n, std::size_t k) {
+    const auto starts = [&](const char* w) {
+        const std::size_t len = std::strlen(w);
+        return n - k >= len && std::memcmp(p + k, w, len) == 0;
+    };
+
+    if (starts("---") || starts("%YAML") || starts("%TAG") || p[k] == '#' || (p[k] == '-' && (k + 1 == n || ws(p[k + 1])))) {
+        return true;
+    }
+
+    if (p[k] == '"') {
+        // a quoted scalar: a key only when ": " follows its closing quote (else a JSON string)
+        std::size_t q = k + 1;
+
+        while (q < n && p[q] != '"' && p[q] != '\n') {
+            q += p[q] == '\\' ? 2 : 1;
+        }
+
+        if (q >= n || p[q] != '"') {
+            return false;
+        }
+
+        for (++q; q < n && (p[q] == ' ' || p[q] == '\t'); ++q) {
+        }
+
+        return q + 1 < n && p[q] == ':' && ws(p[q + 1]);
+    }
+
+    for (std::size_t q = k; q < n && q < k + 4096 && p[q] != '\n'; ++q) {
+        if (p[q] < 0x20 && p[q] != '\t' && p[q] != '\r') {
+            return false;                   // binary, not text
+        }
+
+        if (p[q] == ':' && q + 1 < n && ws(p[q + 1])) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** @brief JSON, BJData or (a flow collection of plain scalars) YAML for the value starting at
+ *  p[k] (a bracket, or a scalar's first byte) */
 Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
     const std::uint8_t c = p[k];
 
     if (c == '"' || c == '-' || (c >= '0' && c <= '9') || c == 't' || c == 'f' || c == 'n') {
         return Format::JSON;
+    }
+
+    if (depth > 0 && std::isalpha(c) && !std::strchr("ZNTFiUIulmLMhdDCSHB", c)) {
+        return Format::YAML;                // [a, b]: a plain scalar, not a BJData marker
     }
 
     if ((c != '{' && c != '[') || depth > 64) {
@@ -30470,7 +30622,8 @@ Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
     const std::uint8_t d = p[q];
 
     if (c == '{') {
-        return d == '"' || d == '}' ? Format::JSON : Format::BJData;
+        // BJData: a key's length marker, the $ and # of an optimized object, or no-op padding; {a: 1}: YAML
+        return d == '"' || d == '}' ? Format::JSON : bjdata_int_marker(d) || d == '$' || d == '#' || d == 'N' ? Format::BJData : Format::YAML;
     }
 
     if (d == ']') {
@@ -30487,11 +30640,9 @@ Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
 } // namespace
 
 Format format_of_bytes(const std::uint8_t* p, std::size_t n) {
-    if (n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) {
-        return Format::JSON;
-    }
-
-    std::size_t k = 0;
+    // a UTF-8 byte-order mark: text, JSON or YAML
+    const bool bom = n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF;
+    std::size_t k = bom ? 3 : 0;
 
     while (k < n && ws(p[k])) {
         ++k;
@@ -30504,11 +30655,22 @@ Format format_of_bytes(const std::uint8_t* p, std::size_t n) {
     const std::uint8_t c = p[k];
 
     // MessagePack maps, arrays and strings have type bytes no JSON or BJData document starts with
-    if ((c >= 0x80 && c <= 0xBF) || (c >= 0xDC && c <= 0xDF)) {
+    if (!bom && ((c >= 0x80 && c <= 0xBF) || (c >= 0xDC && c <= 0xDF))) {
         return Format::MessagePack;
     }
 
-    return sniff(p, n, k, 0);
+    if (c != '{' && c != '[') {
+        if (yaml_text(p, n, k)) {
+            return Format::YAML;
+        }
+
+        if (bom) {
+            return Format::JSON;
+        }
+    }
+
+    const Format f = sniff(p, n, k, 0);
+    return bom && f == Format::BJData ? Format::JSON : f;
 }
 
 const char* format_name(Format f) {

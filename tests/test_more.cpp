@@ -817,14 +817,11 @@ TEST(jdata_decode_corners) {
     Value big = ann({{"_ArrayType_", "double"}, {"_ArraySize_", Value::array({2})}, {"_ArrayZipType_", "zlib"}, {"_ArrayZipEndian_", "big"},
         {"_ArrayZipSize_", Value::array({1, 2})}, {"_ArrayZipData_", zipped(be, 16)}});
     CHECK(jdata_decode(big).nd().data<double>()[0] == 1.5 && jdata_decode(big).nd().data<double>()[1] == -2);
-    std::uint16_t text[3] = {0x0048, 0xD83D, 0xDE00};   // "H" and U+1F600 as a surrogate pair
+    // char data are UTF-8 bytes (8-bit): a byte order changes nothing
+    const char text[] = "H\xF0\x9F\x98\x80";        // "H" and U+1F600
 
-    for (std::uint16_t& c : text) {
-        c = static_cast<std::uint16_t>((c >> 8) | (c << 8));
-    }
-
-    Value chars = ann({{"_ArrayType_", "char"}, {"_ArraySize_", Value::array({1, 3})}, {"_ArrayZipType_", "zlib"}, {"_ArrayZipEndian_", "big"},
-        {"_ArrayZipSize_", Value::array({1, 3})}, {"_ArrayZipData_", zipped(text, 6)}});
+    Value chars = ann({{"_ArrayType_", "char"}, {"_ArraySize_", Value::array({1, 5})}, {"_ArrayZipType_", "zlib"}, {"_ArrayZipEndian_", "big"},
+        {"_ArrayZipSize_", Value::array({1, 5})}, {"_ArrayZipData_", zipped(text, 5)}});
     Value cs = jdata_decode(chars);
     CHECK(cs.is_string() && cs.str() == "H\xF0\x9F\x98\x80");
     Value logical = ann({{"_ArrayType_", "logical"}, {"_ArraySize_", Value::array({3})}, {"_ArrayZipType_", "zlib"},

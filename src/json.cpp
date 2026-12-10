@@ -211,6 +211,10 @@ struct JsonReader {
                         }
                     }
 
+                    if (cp >= 0xD800 && cp < 0xE000) {
+                        cp = 0xFFFD;                // an unpaired surrogate has no UTF-8 form: U+FFFD
+                    }
+
                     put_utf8(out, cp);
                     break;
                 }

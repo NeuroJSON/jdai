@@ -6660,10 +6660,6 @@ class YamlSaver {
         const int nf = mxGetNumberOfFields(item);
 
         if (len > 1) {
-            if (nf == 0) {
-                unsupported("struct arrays without fields");
-            }
-
             std::vector<std::string> lines;
             int listindent = level * indent_;
 
@@ -6673,10 +6669,15 @@ class YamlSaver {
             }
 
             const std::string listpad = spaces(listindent);
-            const std::string fieldpad = spaces(listindent + indent_);
+            const std::string fieldpad = spaces(listindent + 2);    // under the first key, after "- "
             const int base = indent_ ? listindent / indent_ : 0;
 
             for (std::size_t i = 0; i < len; ++i) {
+                if (nf == 0) {
+                    lines.push_back(listpad + "- {}");      // structs without fields: empty mappings
+                    continue;
+                }
+
                 for (int e = 0; e < nf; ++e) {
                     const std::string f = mxGetFieldNameByNumber(item, e);
                     bool complex;

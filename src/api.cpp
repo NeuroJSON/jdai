@@ -79,12 +79,65 @@ inline bool ws(std::uint8_t c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-/** @brief JSON or BJData for the value starting at p[k] (a bracket, or a scalar's first byte) */
+/** @brief Whether a byte starts the length of a BJData object key (an integer marker) */
+inline bool bjdata_int_marker(std::uint8_t c) {
+    return c == 'i' || c == 'U' || c == 'I' || c == 'u' || c == 'l' || c == 'm' || c == 'L' || c == 'M';
+}
+
+/** @brief Whether the text at p[k] (not a bracket) reads as YAML: a directive, a document marker, a
+ *  comment, a block list item ("- "), or a first line of text with a "key: " in it */
+bool yaml_text(const std::uint8_t* p, std::size_t n, std::size_t k) {
+    const auto starts = [&](const char* w) {
+        const std::size_t len = std::strlen(w);
+        return n - k >= len && std::memcmp(p + k, w, len) == 0;
+    };
+
+    if (starts("---") || starts("%YAML") || starts("%TAG") || p[k] == '#' || (p[k] == '-' && (k + 1 == n || ws(p[k + 1])))) {
+        return true;
+    }
+
+    if (p[k] == '"') {
+        // a quoted scalar: a key only when ": " follows its closing quote (else a JSON string)
+        std::size_t q = k + 1;
+
+        while (q < n && p[q] != '"' && p[q] != '\n') {
+            q += p[q] == '\\' ? 2 : 1;
+        }
+
+        if (q >= n || p[q] != '"') {
+            return false;
+        }
+
+        for (++q; q < n && (p[q] == ' ' || p[q] == '\t'); ++q) {
+        }
+
+        return q + 1 < n && p[q] == ':' && ws(p[q + 1]);
+    }
+
+    for (std::size_t q = k; q < n && q < k + 4096 && p[q] != '\n'; ++q) {
+        if (p[q] < 0x20 && p[q] != '\t' && p[q] != '\r') {
+            return false;                   // binary, not text
+        }
+
+        if (p[q] == ':' && q + 1 < n && ws(p[q + 1])) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** @brief JSON, BJData or (a flow collection of plain scalars) YAML for the value starting at
+ *  p[k] (a bracket, or a scalar's first byte) */
 Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
     const std::uint8_t c = p[k];
 
     if (c == '"' || c == '-' || (c >= '0' && c <= '9') || c == 't' || c == 'f' || c == 'n') {
         return Format::JSON;
+    }
+
+    if (depth > 0 && std::isalpha(c) && !std::strchr("ZNTFiUIulmLMhdDCSHB", c)) {
+        return Format::YAML;                // [a, b]: a plain scalar, not a BJData marker
     }
 
     if ((c != '{' && c != '[') || depth > 64) {
@@ -105,7 +158,8 @@ Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
     const std::uint8_t d = p[q];
 
     if (c == '{') {
-        return d == '"' || d == '}' ? Format::JSON : Format::BJData;
+        // BJData: a key's length marker, the $ and # of an optimized object, or no-op padding; {a: 1}: YAML
+        return d == '"' || d == '}' ? Format::JSON : bjdata_int_marker(d) || d == '$' || d == '#' || d == 'N' ? Format::BJData : Format::YAML;
     }
 
     if (d == ']') {
@@ -122,11 +176,9 @@ Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
 } // namespace
 
 Format format_of_bytes(const std::uint8_t* p, std::size_t n) {
-    if (n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) {
-        return Format::JSON;
-    }
-
-    std::size_t k = 0;
+    // a UTF-8 byte-order mark: text, JSON or YAML
+    const bool bom = n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF;
+    std::size_t k = bom ? 3 : 0;
 
     while (k < n && ws(p[k])) {
         ++k;
@@ -139,11 +191,22 @@ Format format_of_bytes(const std::uint8_t* p, std::size_t n) {
     const std::uint8_t c = p[k];
 
     // MessagePack maps, arrays and strings have type bytes no JSON or BJData document starts with
-    if ((c >= 0x80 && c <= 0xBF) || (c >= 0xDC && c <= 0xDF)) {
+    if (!bom && ((c >= 0x80 && c <= 0xBF) || (c >= 0xDC && c <= 0xDF))) {
         return Format::MessagePack;
     }
 
-    return sniff(p, n, k, 0);
+    if (c != '{' && c != '[') {
+        if (yaml_text(p, n, k)) {
+            return Format::YAML;
+        }
+
+        if (bom) {
+            return Format::JSON;
+        }
+    }
+
+    const Format f = sniff(p, n, k, 0);
+    return bom && f == Format::BJData ? Format::JSON : f;
 }
 
 const char* format_name(Format f) {

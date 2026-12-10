@@ -1437,6 +1437,10 @@ class Parser {
                     }
                 }
 
+                if (hex > 2 && ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF)) {
+                    cp = 0xFFFD;                    // an unpaired surrogate (or no code point) has no UTF-8 form
+                }
+
                 if (hex == 2) {
                     r += static_cast<char>(cp);   // \xHH: the byte (jsonlab's reading)
                 } else {

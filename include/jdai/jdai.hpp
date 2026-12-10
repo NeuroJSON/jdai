@@ -49,7 +49,9 @@ enum class Format { Auto, JSON, BJData, UBJSON, MessagePack, YAML };
  *  .pmat .jbat: BJData; .ubj: UBJSON; .msgpack .mpk: MessagePack; .yaml .yml: YAML); Auto when unknown */
 Format format_of_path(const std::string& path);
 
-/** @brief The format the bytes look like (JSON text, MessagePack maps/arrays, else BJData) */
+/** @brief The format the bytes look like: MessagePack maps/arrays; YAML (a directive, "---", a
+ *  comment, a "- " list item, a first line with "key: ", or a flow collection of plain scalars);
+ *  JSON text; else BJData. A UTF-8 byte-order mark means JSON or YAML */
 Format format_of_bytes(const std::uint8_t* p, std::size_t n);
 
 /** @brief The name of a format ("json", "bjdata", "ubjson", "msgpack", "yaml") and back (false if unknown) */
