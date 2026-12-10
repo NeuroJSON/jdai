@@ -11987,7 +11987,8 @@ Bytes xz_decompress(const std::uint8_t*, std::size_t, std::size_t) {
  * counts start, when it is first met, at 1 for every symbol plus kVote for each of L, U and F (so a
  * symbol named twice gets 2 kVote). Every element of a plane is coded with its context's counts as
  * they were before the plane; then each element adds kInc to its symbol's count, and every context
- * the plane touched is halved, c = (c + 1) / 2 for all its counts, while its total is above kLimit.
+ * the plane touched is halved, c = (c + 1) / 2 for all its counts, while its total is above kLimit
+ * (and until every count is 1: with K = 65536 symbols the total never gets below the limit).
  *
  * The quantized table of counts c[0..K-1] (total T): f[s] = 1 + floor(c[s] (M - K) / T), and the
  * rest, M - sum f, is added to the symbol with the largest count (the first of equal ones);
@@ -12097,9 +12098,128 @@ void each_in_plane(std::int64_t t, std::int64_t nx, std::int64_t ny, std::int64_
     }
 }
 
+const std::uint32_t kDenseSymbols = 256;     ///< larger alphabets keep a context's counts sparse
+
+/**
+ * @brief A context's counts for a large alphabet, and its quantized table. A count of 1 stays 1
+ *        when halved, and many distinct labels make about as many contexts, each meeting only a
+ *        few symbols: so only the counts other than 1 are kept (k per context would grow as the
+ *        square of the labels). Its table holds those symbols (and the one given the rounding
+ *        rest), with their frequencies and their starts' excess over d per symbol before them;
+ *        every other symbol has frequency d. The same numbers as a full table, by the same
+ *        integer arithmetic.
+ */
+struct Row {
+    std::vector<std::uint32_t> sym;          ///< the symbols counted, ascending
+    std::vector<std::uint64_t> cnt;          ///< their counts
+    std::vector<std::uint32_t> tsym, tfr;    ///< the table's symbols and frequencies
+    std::vector<std::uint64_t> texc;         ///< their starts minus d per symbol before them
+    std::uint32_t d = 1;                     ///< every other symbol's frequency
+
+    /** @brief Symbol s's count, 1 when not counted yet, raised by inc */
+    void add(std::uint32_t s, std::uint64_t inc) {
+        const std::vector<std::uint32_t>::iterator it = std::lower_bound(sym.begin(), sym.end(), s);
+        const std::size_t i = static_cast<std::size_t>(it - sym.begin());
+
+        if (it != sym.end() && *it == s) {
+            cnt[i] += inc;
+            return;
+        }
+
+        sym.insert(it, s);
+        cnt.insert(cnt.begin() + static_cast<std::ptrdiff_t>(i), 1 + inc);
+    }
+
+    /** @brief The table of k symbols for total tot; the symbol given the rounding rest */
+    std::uint32_t table(std::uint32_t k, std::uint64_t tot) {
+        std::uint64_t mx = 1;
+        std::uint32_t b = 0;
+
+        for (std::size_t i = 0; i < sym.size(); ++i) {   // the first of the largest counts (0 when all are 1)
+            if (cnt[i] > mx) {
+                mx = cnt[i];
+                b = sym[i];
+            }
+        }
+
+        const std::uint64_t dd = 1 + (kM - k) / tot;
+        std::uint64_t sum = static_cast<std::uint64_t>(k - sym.size()) * dd;
+        d = static_cast<std::uint32_t>(dd);
+        tsym.clear();
+        tfr.clear();
+
+        if (mx == 1 && (sym.empty() || sym[0] != 0)) {
+            tsym.push_back(0);              // symbol 0, uncounted, takes the rest: an entry of its own
+            tfr.push_back(d);
+        }
+
+        for (std::size_t i = 0; i < sym.size(); ++i) {
+            tsym.push_back(sym[i]);
+            tfr.push_back(static_cast<std::uint32_t>(1 + cnt[i] * (kM - k) / tot));
+            sum += tfr.back();
+        }
+
+        texc.resize(tsym.size());
+        std::uint64_t exc = 0;
+
+        for (std::size_t i = 0; i < tsym.size(); ++i) {
+            if (tsym[i] == b) {
+                tfr[i] += static_cast<std::uint32_t>(kM - sum);
+            }
+
+            texc[i] = exc;
+            exc += tfr[i] - d;
+        }
+
+        return b;
+    }
+
+    /** @brief Symbol s's frequency and start */
+    void fs(std::uint32_t s, std::uint32_t& f, std::uint32_t& st) const {
+        const std::size_t i = static_cast<std::size_t>(std::lower_bound(tsym.begin(), tsym.end(), s) - tsym.begin());
+        const std::uint64_t exc = i < tsym.size() ? texc[i] : (tsym.empty() ? 0 : texc.back() + tfr.back() - d);
+        st = static_cast<std::uint32_t>(static_cast<std::uint64_t>(s) * d + exc);
+        f = i < tsym.size() && tsym[i] == s ? tfr[i] : d;
+    }
+
+    /** @brief The symbol whose [start, start + f) holds slot (of k symbols) */
+    std::uint32_t find(std::uint32_t k, std::uint32_t slot) const {
+        std::size_t lo = 0, hi = tsym.size();
+
+        while (lo < hi) {                   // the table entries starting at or before slot
+            const std::size_t mid = (lo + hi) / 2;
+
+            if (static_cast<std::uint64_t>(tsym[mid]) * d + texc[mid] <= slot) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+
+        std::uint32_t b = 0;
+        std::uint64_t base = 0;
+
+        if (lo) {
+            const std::uint64_t s0 = static_cast<std::uint64_t>(tsym[lo - 1]) * d + texc[lo - 1];
+
+            if (slot < s0 + tfr[lo - 1]) {
+                return tsym[lo - 1];
+            }
+
+            b = tsym[lo - 1] + 1;
+            base = s0 + tfr[lo - 1];
+        }
+
+        b += static_cast<std::uint32_t>((slot - base) / d);
+        return b < k ? b : k - 1;
+    }
+};
+
 /** @brief The adaptive counts of the contexts met so far, and their quantized tables */
 struct Model {
     std::uint32_t k;
+    bool large;                              ///< k > kDenseSymbols: sparse counts
+    std::vector<Row> rows;                   ///< (large) each context's sparse counts, else:
     std::vector<std::uint64_t> counts;       ///< k counts per context, in order of first use
     std::vector<std::uint64_t> total;        ///< each context's total count
     std::vector<std::uint32_t> freq, start;  ///< k quantized frequencies and starts per context
@@ -12112,7 +12232,7 @@ struct Model {
     std::unordered_map<std::uint64_t, std::uint32_t> sparse;   ///< (large alphabets)
     std::vector<std::uint32_t> touched;      ///< the contexts the current plane touched, once each
 
-    explicit Model(std::uint32_t symbols) : k(symbols), dense(nullptr, std::free) {
+    explicit Model(std::uint32_t symbols) : k(symbols), large(symbols > kDenseSymbols), dense(nullptr, std::free) {
         const std::uint64_t ids = static_cast<std::uint64_t>(k) * k * k;
 
         if (ids <= (1u << 22)) {
@@ -12143,14 +12263,23 @@ struct Model {
         }
 
         const std::uint32_t c = static_cast<std::uint32_t>(total.size());
-        counts.resize(counts.size() + k, 1);
-        std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
-        row[l] += kVote;
-        row[u] += kVote;
-        row[f] += kVote;
+
+        if (large) {
+            rows.emplace_back();
+            rows.back().add(l, kVote);
+            rows.back().add(u, kVote);
+            rows.back().add(f, kVote);
+        } else {
+            counts.resize(counts.size() + k, 1);
+            std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
+            row[l] += kVote;
+            row[u] += kVote;
+            row[f] += kVote;
+            freq.resize(freq.size() + k);
+            start.resize(start.size() + k);
+        }
+
         total.push_back(k + 3 * kVote);
-        freq.resize(freq.size() + k);
-        start.resize(start.size() + k);
         big.push_back(0);
         dirty.push_back(1);
         mark.push_back(0);
@@ -12171,6 +12300,12 @@ struct Model {
         }
 
         dirty[c] = 0;
+
+        if (large) {
+            big[c] = rows[c].table(k, total[c]);
+            return;
+        }
+
         const std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
         std::uint32_t* fr = &freq[static_cast<std::size_t>(c) * k];
         std::uint32_t* st = &start[static_cast<std::size_t>(c) * k];
@@ -12199,8 +12334,23 @@ struct Model {
         big[c] = b;                         // (the largest count also has the largest frequency)
     }
 
+    /** @brief Symbol s's frequency and start in context c's table */
+    void fs(std::uint32_t c, std::uint32_t s, std::uint32_t& f, std::uint32_t& st) const {
+        if (large) {
+            rows[c].fs(s, f, st);
+        } else {
+            f = freq[static_cast<std::size_t>(c) * k + s];
+            st = start[static_cast<std::size_t>(c) * k + s];
+        }
+    }
+
     void add(std::uint32_t c, std::uint32_t s, std::uint64_t plane) {
-        counts[static_cast<std::size_t>(c) * k + s] += kInc;
+        if (large) {
+            rows[c].add(s, kInc);
+        } else {
+            counts[static_cast<std::size_t>(c) * k + s] += kInc;
+        }
+
         total[c] += kInc;
 
         if (mark[c] != plane) {
@@ -12213,10 +12363,28 @@ struct Model {
     void settle() {
         for (std::size_t q = 0; q < touched.size(); ++q) {
             const std::uint32_t c = touched[q];
-            std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
             dirty[c] = 1;
 
-            while (total[c] > kLimit) {
+            if (large) {
+                Row& r = rows[c];
+
+                while (total[c] > kLimit && total[c] != k) {   // (k = 65536: until every count is 1)
+                    std::uint64_t tot = k - r.sym.size();
+
+                    for (std::size_t i = 0; i < r.cnt.size(); ++i) {
+                        r.cnt[i] = (r.cnt[i] + 1) >> 1;
+                        tot += r.cnt[i];
+                    }
+
+                    total[c] = tot;
+                }
+
+                continue;
+            }
+
+            std::uint64_t* row = &counts[static_cast<std::size_t>(c) * k];
+
+            while (total[c] > kLimit && total[c] != k) {       // (k = 65536: until every count is 1)
                 std::uint64_t tot = 0;
 
                 for (std::uint32_t s = 0; s < k; ++s) {
@@ -12362,8 +12530,10 @@ void model_pass(const std::vector<std::uint32_t>& sym, const Shape& g, std::uint
             const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx] : 0, z ? sy[e - layer] : 0);
             m.table(c);
             const std::uint32_t s = sy[e];
-            fq.push_back(m.freq[static_cast<std::size_t>(c) * K + s]);
-            st.push_back(m.start[static_cast<std::size_t>(c) * K + s]);
+            std::uint32_t f, b;
+            m.fs(c, s, f, b);
+            fq.push_back(f);
+            st.push_back(b);
             ctx.push_back(c);
             syms.push_back(s);
         });
@@ -12516,22 +12686,37 @@ void decode_pass(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t 
             const std::size_t e = static_cast<std::size_t>(i);
             const std::uint32_t c = m.context(x ? sy[e - 1] : 0, y ? sy[e - nx] : 0, z ? sy[e - layer] : 0);
             m.table(c);
-            const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
-            const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
             std::uint64_t& xs = state[lane];
             lane = lane + 1 == N ? 0 : lane + 1;
             const std::uint32_t slot = static_cast<std::uint32_t>(xs & 0xFFFF);
             std::uint32_t s = m.big[c];     // nearly always the one inside a region
+            std::uint32_t fs, ss;
 
-            if (slot < sr[s] || slot - sr[s] >= fr[s]) {
-                s = 0;
+            if (m.large) {
+                const Row& row = m.rows[c];
+                row.fs(s, fs, ss);
 
-                while (s + 1 < K && sr[s + 1] <= slot) {
-                    ++s;
+                if (slot < ss || slot - ss >= fs) {
+                    s = row.find(K, slot);
+                    row.fs(s, fs, ss);
                 }
+            } else {
+                const std::uint32_t* fr = &m.freq[static_cast<std::size_t>(c) * K];
+                const std::uint32_t* sr = &m.start[static_cast<std::size_t>(c) * K];
+
+                if (slot < sr[s] || slot - sr[s] >= fr[s]) {
+                    s = 0;
+
+                    while (s + 1 < K && sr[s + 1] <= slot) {
+                        ++s;
+                    }
+                }
+
+                fs = fr[s];
+                ss = sr[s];
             }
 
-            xs = fr[s] * (xs >> 16) + slot - sr[s];
+            xs = fs * (xs >> 16) + slot - ss;
 
             if (xs < kLow) {
                 if (at + 2 > n) {
