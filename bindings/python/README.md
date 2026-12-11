@@ -7,7 +7,7 @@ and out
 
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your choice
-- **Version:** 0.2.0 (Master Qui-Gon Jinn)
+- **Version:** 0.2.1 (Master Qui-Gon Jinn)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -78,7 +78,7 @@ see [Building from source](#building-from-source).
 ```python
 >>> import jdai
 >>> jdai.__version__
-'0.2.0'
+'0.2.1'
 ```
 
 ## Quick start
@@ -545,7 +545,7 @@ The CMake options `JDAI_WITH_ZSTD`, `JDAI_WITH_LZ4`, `JDAI_WITH_LZMA` and `JDAI_
 | `threads()`, `set_threads(n)` | the number of threads |
 | `Extension(type, data)` | a BJData extension value |
 | `JdaiError` | the exception for bad input (a `ValueError`) |
-| `__version__` | the version, e.g. `'0.2.0'` |
+| `__version__` | the version, e.g. `'0.2.1'` |
 
 Each function's docstring (`help(jdai.save)`) lists its options.
 

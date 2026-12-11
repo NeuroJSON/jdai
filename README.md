@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.2.0 (Master Qui-Gon Jinn)
+- **Version:** 0.2.1 (Master Qui-Gon Jinn)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -34,6 +34,24 @@
 - [Acknowledgement](#acknowledgement)
 
 ## What's New
+
+### jdai 0.2.1 (Master Qui-Gon Jinn)
+
+A bug-fix release of 0.2.0; upgrading is recommended for all users.
+
+- **`_ByteStream_`** — a compressed (object) value is decoded before its payload is read, and a
+  1-byte non-char array under `_ByteStream_` is written as Base64 (JSON, YAML) or `[$B` (BJData).
+- **Byte and char data** — byte arrays are annotated `_ArrayType_ "byte"` (was `"uint8"`), and
+  `"byte"` is read back as bytes. Char data that form valid UTF-8 are read as UTF-8, otherwise one
+  code point per element (surrogate pairs joined, invalid ones `U+FFFD`), as the JData
+  specification now states.
+- **Format sniffing** — YAML that starts with a quoted key, a `key: ` line, `[word` or `{word` is
+  no longer taken for JSON or BJData, and a byte-order mark means text; in Python, `loads()` takes
+  a YAML `str` too. An unpaired `\u` surrogate in JSON or YAML becomes `U+FFFD`.
+- **labelac and slabelac** — memory no longer grows with the square of the number of distinct
+  labels (16384 labels: 4 GB to 0.01 GB), and 65536 labels no longer loop forever; the streams
+  are unchanged.
+- **MEX `saveyaml`** — struct-array field indentation and empty structs, as jsonlab writes them.
 
 ### jdai 0.2.0 (Master Qui-Gon Jinn)
 

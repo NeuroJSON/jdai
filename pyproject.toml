@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "jdai"
-version = "0.2.0"
+version = "0.2.1"
 description = "Fast JSON, BJData, UBJSON, MessagePack and YAML I/O with JData annotations: numpy arrays, compression, partial reads"
 readme = "bindings/python/README.md"
 requires-python = ">=3.8"
