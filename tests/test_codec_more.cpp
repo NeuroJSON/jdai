@@ -1034,4 +1034,60 @@ TEST(slabelac_labels) {
     CHECK(jdata_decode(parse_bj(dump_bjdata(jdata_encode(Value(cm), eo)))) == Value(a));
 }
 
+TEST(slabelac_65536_labels) {
+    if (!codec::has_method("slabelac")) {
+        std::fprintf(stderr, "  (skipped: slabelac is not in this build)\n");
+        return;
+    }
+
+    // 65536 distinct labels, each twice, shuffled: slabelac's block pass would need 65537 symbols,
+    // which do not fit; 0.2.1 wrote a stream that decoded to zeros, now it is refused both ways
+    std::vector<std::uint32_t> v(131072);
+
+    for (std::size_t k = 0; k < v.size(); ++k) {
+        v[k] = static_cast<std::uint32_t>(k % 65536);
+    }
+
+    std::mt19937 rng(5);
+    std::shuffle(v.begin(), v.end(), rng);
+    const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(v.data());
+    const std::size_t n = v.size() * 4;
+    const codec::Bytes want(p, p + n);
+    bool refused = false;
+
+    try {
+        codec::slabelac_compress(p, n, 4, 512, 16);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+
+    CHECK(refused);
+    NDArray a = NDArray::make(DType::UInt32, {256, 512});
+    std::memcpy(a.buf.data, p, n);
+    EncodeOptions eo;
+    eo.compression = "slabelac";
+    CHECK_THROWS(jdata_encode(Value(a), eo));               // (what a save with slabelac meets)
+
+    // labelac takes them, and round trips
+    const codec::Bytes z = codec::labelac_compress(p, n, 4, 512, 16);
+    CHECK(codec::labelac_decompress(z.data(), z.size()) == want);
+
+    // a version-2 stream that names 65536 values is refused, not decoded to zeros
+    codec::Bytes v2 = z;
+    v2[0] = 2;
+    CHECK(throws([&] { codec::slabelac_decompress(v2.data(), v2.size()); }));
+    CHECK(throws([&] { codec::labelac_decompress(v2.data(), v2.size()); }));
+
+    // 65535 labels still fit slabelac, and round trip
+    std::vector<std::uint32_t> w(v);
+
+    for (std::uint32_t& x : w) {
+        x = std::min<std::uint32_t>(x, 65534);
+    }
+
+    const std::uint8_t* q = reinterpret_cast<const std::uint8_t*>(w.data());
+    const codec::Bytes zs = codec::slabelac_compress(q, n, 4, 512, 16);
+    CHECK(codec::slabelac_decompress(zs.data(), zs.size()) == codec::Bytes(q, q + n));
+}
+
 JDAI_TEST_MAIN

@@ -1966,8 +1966,9 @@ Bytes labelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit
  * @brief slabelac (experimental): labelac for sparse labels. The array's 4 x 4 x 4 blocks of one
  * label are coded first, as a coarse label array of their own; only the elements of the other
  * blocks are then coded, as labelac codes them (in wavefront planes). About 1.5 times faster to
- * decode than labelac where most blocks hold one label, and about as small. The same arguments as labelac; its streams
- * are labelac's version 2, which labelac_decompress also reads.
+ * decode than labelac where most blocks hold one label, and about as small. The same arguments as labelac, but at most
+ * 65535 distinct values (std::invalid_argument for 65536; labelac takes them); its streams are labelac's version 2,
+ * which labelac_decompress also reads.
  */
 Bytes slabelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx, std::uint64_t ny);
 Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
@@ -12017,8 +12018,9 @@ Bytes xz_decompress(const std::uint8_t*, std::size_t, std::size_t) {
  * The block pass. The blocks tile the array from element 0, nbx = ceil(nx / 2^b) by nby =
  * ceil(ny / 2^b) by nbz = ceil(nz / 2^b), those at the far edges cut short. A block's symbol is its
  * elements' one symbol, or K (mixed) when they differ; the nbx x nby x nbz array of block symbols
- * is coded exactly as version 1 codes an array, with K + 1 symbols. Then every element of a
- * single-label block is its block's symbol.
+ * is coded exactly as version 1 codes an array, with K + 1 symbols (so K is at most 65535: 65537
+ * symbols do not fit the 16-bit tables). Then every element of a single-label block is its block's
+ * symbol.
  * The element pass. The elements of the mixed blocks, coded exactly as version 1 codes an array
  * (planes x + y + z = t, increasing index in each; contexts (L, U, F) from the array, whether in a
  * single-label block or a mixed one; a model of K symbols, the counts updated after each plane)
@@ -12048,6 +12050,10 @@ const std::uint64_t kInc = 128;              ///< added to a coded symbol's coun
 const std::uint64_t kVote = 128;             ///< a new context's start for each neighbour's label
 const std::uint64_t kLimit = 65535;          ///< a context is halved while its total is above this
 const std::size_t kMaxSymbols = 65536;       ///< the distinct values the codec takes
+/// slabelac's block pass codes K + 1 symbols (the labels and "mixed"), each with a frequency of at
+/// least 1 out of kM: K = 65536 does not fit (kM - k wraps), and its stream decodes to zeros. So
+/// slabelac takes at most 65535 labels; labelac takes 65536.
+const std::size_t kSparseMaxSymbols = kMaxSymbols - 1;
 const std::size_t kLanes = 256;              ///< the encoder's most lanes (at least 1)
 const unsigned kLaneBits = 13;               ///< labelac's encoder: a lane per 2^13 positions
 const unsigned kSparseLaneBits = 11;         ///< slabelac's: a lane per 2^11 (more lanes: vectorized readers go faster)
@@ -12888,6 +12894,10 @@ Bytes slabelac_compress(const std::uint8_t* p, std::size_t n, std::size_t es, st
         return out;
     }
 
+    if (K > kSparseMaxSymbols) {
+        throw std::invalid_argument("slabelac: 65536 distinct values do not fit its block pass (at most 65535; labelac takes 65536)");
+    }
+
     const Shape g(nx, ny, sym.size());
     const unsigned b = kBlockBits;
     const Blocks bl(b, g);
@@ -12924,6 +12934,11 @@ Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limi
 
     if (h.K == 1) {
         return values_of(nullptr, h);
+    }
+
+    if (h.K > kSparseMaxSymbols) {
+        // what jdai 0.2.1 wrote for 65536 labels cannot be decoded: an error, not an array of zeros
+        throw BadData("slabelac: a stream of 65536 distinct values (its block pass cannot be decoded)");
     }
 
     std::size_t at = h.at;
