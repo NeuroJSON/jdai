@@ -877,8 +877,18 @@ struct BjReader {
         return k <= 255 ? 1 : k <= 65535 ? 2 : k <= 4294967295ULL ? 4 : 8;
     }
 
-    /** @brief One type-spec of a schema (after its name, if any) */
+    /** @brief One type-spec of a schema (after its name, if any); nested object and array
+     *  fields count toward max_depth as nested containers do */
     void type_spec(Field& f) {
+        if (++depth > o.max_depth) {
+            bad("the schema is nested too deeply");
+        }
+
+        type_spec_of(f);
+        --depth;
+    }
+
+    void type_spec_of(Field& f) {
         const char m = static_cast<char>(next());
         DType dt;
 

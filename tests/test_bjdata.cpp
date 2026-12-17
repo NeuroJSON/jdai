@@ -446,6 +446,29 @@ TEST(malformed) {
     CHECK_THROWS(parse(std::string(20, '[') + std::string(20, ']'), o));
     CHECK(parse(std::string(5, '[') + std::string(5, ']'), o).is_array());
 
+    // a schema's nested fields count toward the depth limit: deep ones are an error, not a
+    // stack overflow
+    const auto nested = [](int levels, bool arrays) {
+        std::string d = "[$";
+
+        for (int i = 0; i < levels; ++i) {
+            d += arrays ? std::string("{U\x01" "a[", 5) : std::string("{U\x01" "a", 4);
+        }
+
+        d += "U";
+
+        for (int i = 0; i < levels; ++i) {
+            d += arrays ? "]}" : "}";
+        }
+
+        return d + std::string("#U\x01\x01", 4);
+    };
+    CHECK_THROWS(parse(nested(200000, false)));
+    CHECK_THROWS(parse(nested(100000, true)));
+    CHECK_THROWS(parse(nested(20, false), o));
+    CHECK(parse(nested(3, false), o).is_array());
+    CHECK(parse(nested(3, true), o).is_array());
+
     // huge dimensions do not allocate
     CHECK_THROWS(parse(std::string("[$D#[$M#U\x02") + std::string(16, '\xff')));
 
