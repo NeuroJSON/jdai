@@ -136,6 +136,29 @@ TEST(anchors_merges_tags) {
     CHECK(w["l"][0].is_string() && w["l"][0].str().empty());
 }
 
+TEST(alias_expansion_limit) {
+    // nine levels of ten aliases each stand for 10^9 nodes: an error, not a long walk
+    std::string t = "a: &a [x, x, x, x, x, x, x, x, x, x]\n";
+
+    for (char c = 'b'; c <= 'i'; ++c) {
+        const std::string p(1, char(c - 1));
+        t += std::string(1, c) + ": &" + c + " [*" + p + ", *" + p + ", *" + p + ", *" + p + ", *" + p + ", *" + p +
+             ", *" + p + ", *" + p + ", *" + p + ", *" + p + "]\n";
+    }
+
+    CHECK(throws(t));
+    // aliases that stay within the limit read as before: 4^9 = 262144 leaves
+    std::string u = "a: &a [x, x, x, x]\n";
+
+    for (char c = 'b'; c <= 'i'; ++c) {
+        const std::string p(1, char(c - 1));
+        u += std::string(1, c) + ": &" + c + " [*" + p + ", *" + p + ", *" + p + ", *" + p + "]\n";
+    }
+
+    const Value v = y(u);
+    CHECK(v["i"][3][3][3][3][3][3][3][3][3].str() == "x");
+}
+
 TEST(documents) {
     const Value one = y("---\na: 1\n");
     CHECK(one.is_object() && one["a"].as_int64() == 1);

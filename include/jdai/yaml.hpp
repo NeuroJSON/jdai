@@ -16,6 +16,8 @@
  * the tags !!str, !!int, !!float, !!bool and !!null (other tags are ignored), "%" directives,
  * and several documents ("---", "..."): one document gives its value, several a list of them.
  * Not read: complex keys ("? "), tabs as indentation inside a nested node, multi-line keys.
+ * A document whose aliases repeat nodes to more than 2^20 nodes in all (or 16 per byte of the
+ * text, if more) is an error ("billion laughs").
  *
  * Writing: mappings as blocks ("key: value"), lists as blocks ("- item"), 1-D numeric arrays as
  * flow lists ([1, 2, 3]), N-D arrays as blocks of flow rows (row-major), strings plain when they

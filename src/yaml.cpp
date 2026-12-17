@@ -25,6 +25,7 @@
 #include <map>
 #include <regex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -249,6 +250,10 @@ struct Line {
     bool blank;                             ///< nothing but blanks or a comment
 };
 
+/** @brief At most this many nodes (or 16 per byte of the text, if more) in a document whose
+ *  aliases repeat nodes: see Parser::check_expansion */
+const std::uint64_t kMaxExpansion = std::uint64_t(1) << 20;
+
 /** @brief Node properties: an anchor and a tag before a node */
 struct Props {
     std::string anchor, tag;
@@ -303,6 +308,10 @@ class Parser {
 
                 if (i_ < end_) {
                     bad(i_, "unexpected content (indentation?)");
+                }
+
+                if (!anchors_.empty()) {
+                    check_expansion(v);
                 }
 
                 docs.push_back(v);
@@ -591,6 +600,60 @@ class Parser {
         }
 
         return v;                           // !!int, !!bool, !!null: as resolved; other tags ignored
+    }
+
+    /**
+     * @brief An error when the document's aliases make it more than kMaxExpansion nodes (or 16
+     *  per byte of the text, if more), counting each alias as the whole node it repeats: an alias
+     *  shares its anchor's value, so reading is cheap, but decoding and writing walk every
+     *  repetition, and nine lines of nested aliases ("billion laughs") stand for 10^9 nodes. A
+     *  shared node is counted once, so the check itself stays linear.
+     */
+    void check_expansion(const Value& v) const {
+        // the whole tree is alive while it is counted, so no payload address is reused
+        std::unordered_map<const void*, std::uint64_t> seen;
+        const std::uint64_t limit = std::max<std::uint64_t>(kMaxExpansion, std::uint64_t(16) * n_);
+        const std::uint64_t n = expansion(v, seen);
+
+        if (n > limit) {
+            throw Error("yaml: the aliases expand the document to " + std::to_string(n) +
+                        " nodes, more than the " + std::to_string(limit) + " allowed");
+        }
+    }
+
+    static std::uint64_t expansion(const Value& v, std::unordered_map<const void*, std::uint64_t>& seen) {
+        const void* key = v.is_array() ? static_cast<const void*>(&v.array_items())
+                          : v.is_object() ? static_cast<const void*>(&v.members())
+                          : nullptr;
+
+        if (!key) {
+            return 1;
+        }
+
+        const std::unordered_map<const void*, std::uint64_t>::const_iterator it = seen.find(key);
+
+        if (it != seen.end()) {
+            return it->second;
+        }
+
+        std::uint64_t n = 1;
+
+        if (v.is_array()) {
+            for (const Value& x : v.array_items()) {
+                n = sat_add(n, expansion(x, seen));
+            }
+        } else {
+            for (const std::pair<std::string, Value>& m : v.members()) {
+                n = sat_add(n, expansion(m.second, seen));
+            }
+        }
+
+        seen[key] = n;
+        return n;
+    }
+
+    static std::uint64_t sat_add(std::uint64_t a, std::uint64_t b) {
+        return a > UINT64_MAX - b ? UINT64_MAX : a + b;
     }
 
     void remember(const Props& p, const Value& v) {
