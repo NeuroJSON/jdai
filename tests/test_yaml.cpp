@@ -5,9 +5,12 @@
 // round trips, errors, and JData through jdai::save/jdai::load (.yaml).
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "jdai/jdai.hpp"
@@ -169,6 +172,27 @@ TEST(errors) {
     CHECK(throws("a: *missing\n"));               // an unknown alias
     CHECK(throws("? a: 1\n: v\n"));               // a mapping as a key is not read
     CHECK(throws("a: \"\\q\"\n"));                // an unknown escape
+}
+
+TEST(backslash_at_the_end_of_the_input) {
+    // a '\' ending the input inside "...": each text in a buffer of its exact size, so the
+    // sanitizer build sees a read past the end
+    const char* texts[] = {"{\"v\":\"h\\", "a: \"x\\", "\"\\", "a: \"x\\   "};
+
+    for (const char* t : texts) {
+        const std::vector<std::uint8_t> b(t, t + std::strlen(t));
+        LoadOptions o;
+        o.format = Format::YAML;
+        bool threw = false;
+
+        try {
+            load_bytes(b.data(), b.size(), o);
+        } catch (const Error&) {
+            threw = true;
+        }
+
+        CHECK(threw);
+    }
 }
 
 TEST(writer_layout) {

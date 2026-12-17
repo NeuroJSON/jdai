@@ -21303,6 +21303,12 @@ class Parser {
             }
         }
 
+        // a '\' ending the line inside "..." steps k past e: the text after e is not this line's
+        // (and, on the last line, not the input's)
+        if (k > e) {
+            k = e;
+        }
+
         while (k > b && (s_[k - 1] == ' ' || s_[k - 1] == '\t')) {
             --k;
         }
