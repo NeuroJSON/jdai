@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <random>
 
@@ -768,6 +769,43 @@ TEST(decoding_corners) {
     CHECK(dump_json(v) == "[1,2]");
     v = dec("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[0],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,0],\"_ArrayZipData_\":null}");
     CHECK(v.is_ndarray() && v.nd().numel() == 0);
+}
+
+TEST(decoding_corners_char_and_sparse) {
+    // as jdai-rs's test of the same name
+    std::vector<std::uint8_t> hello = {'h', 'e', 'l', 'l', 'o'};
+    Value v = dec("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,5],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,5],\"_ArrayZipData_\":\"" +
+                  zb64("zlib", hello) + "\"}");
+    CHECK(v.is_string() && v.str() == "hello");
+    v = dec("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[2,2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],\"_ArrayZipData_\":\"" +
+            zb64("zlib", {'a', 'b', 'c', 'd'}) + "\"}");
+    CHECK(v.size() == 2);
+    CHECK(dec_throws("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,5],\"_ArrayData_\":[104,105]}"));
+    CHECK(dec_throws("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,2,2],\"_ArrayData_\":[97,98,99,100]}"));
+    CHECK(dec_throws("{\"_ArrayType_\":\"char\",\"_ArraySize_\":[1,6],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,6],\"_ArrayZipData_\":\"" +
+                     zb64("zlib", hello) + "\"}"));
+    // sparse: compressed, the same big-endian, a zip size of the wrong shape, N x 3 data, too few
+    std::vector<std::uint8_t> pay, be;
+    const double xs[] = {1, 2, 1, 3, 5, 6};
+
+    for (double x : xs) {
+        std::uint8_t b[8];
+        std::memcpy(b, &x, 8);
+        pay.insert(pay.end(), b, b + 8);
+        be.insert(be.end(), std::reverse_iterator<std::uint8_t*>(b + 8), std::reverse_iterator<std::uint8_t*>(b));
+    }
+
+    const std::string head = "{\"_ArrayType_\":\"double\",\"_ArraySize_\":[3,3],\"_ArrayIsSparse_\":true,\"_ArrayZipType_\":\"zlib\",";
+    const Value a = dec(head + "\"_ArrayZipSize_\":[3,2],\"_ArrayZipData_\":\"" + zb64("zlib", pay) + "\"}");
+    const Value b = dec(head + "\"_ArrayZipEndian_\":\"big\",\"_ArrayZipSize_\":[3,2],\"_ArrayZipData_\":\"" + zb64("zlib", be) + "\"}");
+    CHECK(a == b);
+    CHECK(dec_throws(head + "\"_ArrayZipSize_\":[6],\"_ArrayZipData_\":\"" + zb64("zlib", pay) + "\"}"));
+    const Value t = dec("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[3,3],\"_ArrayIsSparse_\":true,\"_ArrayData_\":[[1,1,5],[2,3,6]]}");
+    const Value n = dec("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[3,3],\"_ArrayIsSparse_\":true,\"_ArrayData_\":[[1,2],[1,3],[5,6]]}");
+    CHECK(t == n);
+    CHECK(dec_throws("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[3,3],\"_ArrayIsSparse_\":true,\"_ArrayData_\":[[1,2],[1,3]]}"));
+    v = dec("{\"_ArrayType_\":\"int64\",\"_ArraySize_\":[2,2],\"_ArrayOrder_\":\"c\",\"_ArrayData_\":[[9007199254740993,2],[3,4]]}");
+    CHECK(v.is_ndarray());
 }
 
 JDAI_TEST_MAIN
