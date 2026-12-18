@@ -742,4 +742,24 @@ TEST(soa_integer_columns) {
     CHECK(!bjdata_soa_eligible(wide));
 }
 
+TEST(soa_nested_fields) {
+    // as jdai-rs's structure_of_arrays_with_nested_fields
+    const std::string b1 = std::string("[${U\x01" "a[[UU][UU]]}#U\x02") + std::string("\x01\x02\x03\x04\x05\x06\x07\x08", 8);
+    Value v = parse(b1);
+    CHECK(v.size() == 2 && v[1]["a"].is_ndarray() && v[1]["a"].nd().dims == std::vector<std::uint64_t>({2, 2}));
+    CHECK(v[1]["a"].nd().bytes()[0] == 5 && v[1]["a"].nd().bytes()[3] == 8);
+    const std::string b2 = std::string("[${U\x01" "a[U[UU]]}#U\x02") + std::string("\x01\x02\x03\x04\x05\x06", 6);
+    CHECK(parse(b2)[0]["a"].size() == 2);
+    const std::string b3 = std::string("{${U\x01" "a[UU]U\x01" "bT}#U\x02") + std::string("\x01\x02\x03\x04TF", 6);
+    v = parse(b3);
+    CHECK(v.size() == 2 && v[0]["b"].as_bool() && v[0]["a"].nd().bytes()[1] == 3);
+    const std::string b4 = std::string("[${U\x01" "aU}#[$U#U\x02\x02\x02") + std::string("\x01\x02\x03\x04", 4);
+    CHECK(parse(b4).size() == 2);
+    const char* bad[] = {"[${}#U\x01", "[$#U\x01", "[$q#U\x02\x01\x02"};
+
+    for (const char* b : bad) {
+        CHECK_THROWS(parse(std::string(b)));
+    }
+}
+
 JDAI_TEST_MAIN
