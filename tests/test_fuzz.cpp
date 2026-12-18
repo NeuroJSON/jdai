@@ -17,10 +17,21 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dirent.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#else
+    #include <dirent.h>
+#endif
 
 #include "check.hpp"
 #include "jdai/codec.hpp"
@@ -199,6 +210,22 @@ std::vector<Bytes> seeds() {
     const std::string dir = jdtest::refdir() + "led-bjdata/bjdata/";
     std::vector<std::string> names;
 
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    const HANDLE h = FindFirstFileA((dir + "*").c_str(), &fd);
+
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.cFileName[0] != '.') {
+                names.push_back(fd.cFileName);
+            }
+        } while (FindNextFileA(h, &fd));
+
+        FindClose(h);
+    }
+
+#else
+
     if (DIR* d = opendir(dir.c_str())) {
         while (dirent* e = readdir(d)) {
             if (e->d_name[0] != '.') {
@@ -208,6 +235,8 @@ std::vector<Bytes> seeds() {
 
         closedir(d);
     }
+
+#endif
 
     std::sort(names.begin(), names.end());
 
