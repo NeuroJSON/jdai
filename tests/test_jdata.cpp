@@ -649,4 +649,125 @@ TEST(enumerations) {
     CHECK(jdata_decode(e, keep).is_object());
 }
 
+namespace {
+
+std::string zb64(const char* method, const std::vector<std::uint8_t>& b) {
+    const codec::Bytes z = codec::compress(method, b.data(), b.size());
+    const codec::Bytes t = codec::base64_encode(z.data(), z.size(), 0);
+    return std::string(t.begin(), t.end());
+}
+
+std::vector<std::uint8_t> i16(const std::vector<int>& v, bool big) {
+    std::vector<std::uint8_t> b;
+
+    for (int x : v) {
+        const std::uint16_t u = static_cast<std::uint16_t>(static_cast<std::int16_t>(x));
+        b.push_back(static_cast<std::uint8_t>(big ? u >> 8 : u & 0xFF));
+        b.push_back(static_cast<std::uint8_t>(big ? u & 0xFF : u >> 8));
+    }
+
+    return b;
+}
+
+Value dec(const std::string& doc) {
+    JsonReadOptions o;
+    o.integers = true;
+    o.numeric_arrays = true;
+    return jdata_decode(parse_json(doc, o));
+}
+
+bool dec_throws(const std::string& doc) {
+    try {
+        dec(doc);
+    } catch (const std::exception&) {
+        return true;
+    }
+
+    return false;
+}
+
+} // namespace
+
+TEST(decoding_corners) {
+    const std::string h16 = "{\"_ArrayType_\":\"int16\",";
+    // a big-endian payload, real, complex and column-major
+    Value v = dec(h16 + "\"_ArraySize_\":[3],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipEndian_\":\"big\",\"_ArrayZipSize_\":[1,3],\"_ArrayZipData_\":\"" +
+                  zb64("zlib", i16({1, -2, 300}, true)) + "\"}");
+    CHECK(dump_json(v) == "[1,-2,300]");
+    v = dec(h16 + "\"_ArraySize_\":[2],\"_ArrayIsComplex_\":true,\"_ArrayZipType_\":\"zlib\",\"_ArrayZipEndian_\":\"big\",\"_ArrayZipSize_\":[2,2],"
+            "\"_ArrayZipData_\":\"" + zb64("zlib", i16({1, 2, 3, 4}, true)) + "\"}");
+    CHECK(v.nd().complex && v.nd().get(0) == 1 && v.nd().get(1) == 2);
+    v = dec(h16 + "\"_ArraySize_\":[2,2],\"_ArrayOrder_\":\"c\",\"_ArrayZipType_\":\"zlib\",\"_ArrayZipEndian_\":\"big\",\"_ArrayZipSize_\":[1,4],"
+            "\"_ArrayZipData_\":\"" + zb64("zlib", i16({1, 2, 3, 4}, true)) + "\"}");
+    CHECK(v.nd().get(1) == 2);
+    // a compressed logical array: any nonzero byte is true
+    v = dec("{\"_ArrayType_\":\"logical\",\"_ArraySize_\":[4],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],\"_ArrayZipData_\":\"" +
+            zb64("zlib", {0, 7, 1, 255}) + "\"}");
+    CHECK(v.nd().bytes()[0] == 0 && v.nd().bytes()[1] == 1 && v.nd().bytes()[3] == 1);
+    // chunks: a typed (uncompressed) chunk, a constant chunk, a null chunk with a fill value
+    const std::string z78 = zb64("zlib", i16({7, 8}, false));
+    NDArray t = NDArray::make(DType::Int16, {2});
+    t.mutable_data<std::int16_t>()[0] = 500;
+    t.mutable_data<std::int16_t>()[1] = 600;
+    Value a = parse_json("{\"_ArrayType_\":\"int16\",\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4]}");
+    Value zd = Value::array();
+    zd.push_back(Value(t));
+    zd.push_back(Value(z78));
+    a["_ArrayZipData_"] = zd;
+    CHECK(dump_json(jdata_decode(a)) == "[500,600,7,8]");
+    NDArray t3 = NDArray::make(DType::Int16, {3});
+    zd.array_items_mut()[0] = Value(t3);
+    a["_ArrayZipData_"] = zd;
+    bool threw = false;
+
+    try {
+        jdata_decode(a);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+
+    CHECK(threw);
+    v = dec(h16 + "\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],\"_ArrayZipData_\":[9,\"" + z78 + "\"]}");
+    CHECK(dump_json(v) == "[9,9,7,8]");
+    v = dec(h16 + "\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayFillValue_\":-1,\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],"
+            "\"_ArrayZipData_\":[null,\"" + z78 + "\"]}");
+    CHECK(dump_json(v) == "[-1,-1,7,8]");
+    v = dec("{\"_ArrayType_\":\"logical\",\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],"
+            "\"_ArrayZipData_\":[true,\"" + zb64("zlib", {0, 1}) + "\"]}");
+    CHECK(v.nd().bytes()[0] == 1 && v.nd().bytes()[2] == 0 && v.nd().bytes()[3] == 1);
+    // errors: more chunk dimensions than the size, a chunk count that does not match, a
+    // negative shuffle, too few numbers, a payload that is not the size declared, zlib as lz4
+    CHECK(dec_throws(h16 + "\"_ArraySize_\":[4],\"_ArrayChunks_\":[2,1,1],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],\"_ArrayZipData_\":[\"" +
+                     z78 + "\",\"" + z78 + "\"]}"));
+    CHECK(dec_throws(h16 + "\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],\"_ArrayZipData_\":[\"" +
+                     z78 + "\"]}"));
+    CHECK(dec_throws(h16 + "\"_ArraySize_\":[4],\"_ArrayShuffle_\":-1,\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],\"_ArrayZipData_\":\"" + z78 +
+                     "\"}"));
+    CHECK(dec_throws("{\"_ArrayType_\":\"int64\",\"_ArraySize_\":[3],\"_ArrayData_\":[1,2]}"));
+    CHECK(dec_throws("{\"_ArrayType_\":\"uint64\",\"_ArraySize_\":[2,2],\"_ArrayOrder_\":\"c\",\"_ArrayData_\":[1,2,3]}"));
+    CHECK(dec_throws(h16 + "\"_ArraySize_\":[3],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,3],\"_ArrayZipData_\":\"" + z78 + "\"}"));
+    CHECK(dec_throws(h16 + "\"_ArraySize_\":[3],\"_ArrayZipType_\":\"lz4\",\"_ArrayZipSize_\":[1,3],\"_ArrayZipData_\":\"" + z78 + "\"}"));
+    // a shuffled payload (_ArrayShuffle_: the element size), 64-bit integers exactly
+    const std::vector<std::uint8_t> raw = i16({1, 2, 3}, false);
+    std::vector<std::uint8_t> sh(6);
+
+    for (int k = 0; k < 3; ++k) {
+        sh[k] = raw[2 * k];
+        sh[3 + k] = raw[2 * k + 1];
+    }
+
+    v = dec(h16 + "\"_ArraySize_\":[3],\"_ArrayShuffle_\":2,\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,3],\"_ArrayZipData_\":\"" + zb64("zlib", sh) +
+            "\"}");
+    CHECK(dump_json(v) == "[1,2,3]");
+    v = dec("{\"_ArrayType_\":\"uint64\",\"_ArraySize_\":[2,2],\"_ArrayOrder_\":\"c\",\"_ArrayData_\":[18446744073709551615,1,2,3]}");
+    CHECK(v.nd().data<std::uint64_t>()[0] == ~std::uint64_t(0));
+    v = dec("{\"_ArrayType_\":\"int64\",\"_ArraySize_\":[2],\"_ArrayIsComplex_\":true,\"_ArrayData_\":[[-9223372036854775808,1],[2,3]]}");
+    CHECK(v.nd().complex);
+    // a payload given as a list of the bytes, and null for no elements
+    v = dec("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[2],\"_ArrayZipType_\":\"base64\",\"_ArrayZipSize_\":[1,2],\"_ArrayZipData_\":[1,2]}");
+    CHECK(dump_json(v) == "[1,2]");
+    v = dec("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[0],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,0],\"_ArrayZipData_\":null}");
+    CHECK(v.is_ndarray() && v.nd().numel() == 0);
+}
+
 JDAI_TEST_MAIN
