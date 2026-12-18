@@ -1394,4 +1394,36 @@ TEST(chunked_array_without_an_index) {
     std::remove(p.c_str());
 }
 
+TEST(update_repack_and_table_errors) {
+    // as jdai-rs's test of the same name
+    const std::string dir = std::string(JDAI_TEST_OUT) + "/";
+    Value v = Value::object();
+    v["a"] = Value(1);
+    SaveOptions so;
+    so.format = Format::MessagePack;
+    so.mmap = SaveOptions::MmapOn;
+    CHECK_THROWS(save_bytes(v, so));
+    so.format = Format::YAML;
+    CHECK_THROWS(save_bytes(v, so));
+    const std::string mp = dir + "uerr.msgpack", pm = dir + "uerr.pmat", js = dir + "uerr.json";
+    save(mp, v);
+    CHECK_THROWS(update(mp, "a", Value(2)));
+    CHECK_THROWS(repack(mp));
+    CHECK(moved_fraction(mp) == 0);
+    save(pm, v);
+    CHECK(moved_fraction(pm) == 0);
+    CHECK_THROWS(update(pm, "$.nope.deeper", Value(2)));
+    update(pm, "nope", Value(2));         // a new top-level key is added as a member
+    CHECK(load(pm)["nope"].as_int64() == 2);
+    const std::pair<std::uint64_t, std::uint64_t> r = repack(pm);
+    CHECK(r.first > 0 && r.second > 0);
+    save(js, v);
+    CHECK(moved_fraction(js) == 0);
+    CHECK(format_of_bytes(reinterpret_cast<const std::uint8_t*>("[]"), 2) == Format::JSON);
+    CHECK(format_of_bytes(reinterpret_cast<const std::uint8_t*>("  {}"), 4) == Format::JSON);
+    std::remove(mp.c_str());
+    std::remove(pm.c_str());
+    std::remove(js.c_str());
+}
+
 JDAI_TEST_MAIN
