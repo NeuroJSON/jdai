@@ -54,6 +54,13 @@ struct PyExtension {
 
 const int kMaxDepth = 1024;
 
+/** @brief A path argument's text: str, bytes or an os.PathLike (whose __fspath__ may return
+ *  bytes; str() of those gave "b'...'", a path that is not there) */
+std::string path_text(py::handle path) {
+    const py::object p = py::module_::import("os").attr("fspath")(path);
+    return p.cast<std::string>();               // (str: UTF-8; bytes: as they are)
+}
+
 /**
  * @brief The GIL across jdai's stack hops (jdai::on_new_stack: a nested document continues on a
  *  new thread when the calling thread's stack runs low, also inside the readers while this
@@ -1396,7 +1403,7 @@ py::object py_load(py::object path, const std::string& format, bool decode, cons
         return py_loads(data, fmt, decode, order, soa, keys, mmap);
     }
 
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
+    const std::string p = path_text(path);
     LoadOptions o = load_options(format, decode, order, soa, view);
     bool single = false;
     o.keys = key_list(keys, single);
@@ -1483,12 +1490,12 @@ py::object py_update_region_once(py::object path, const std::string& key, py::ob
 
 py::object py_update_region(py::object path, const std::string& key, py::object region, py::object values, bool constants, double repack_share) {
     py::object r = py_update_region_once(path, key, region, values, constants);
-    repack_over(py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>(), repack_share);
+    repack_over(path_text(path), repack_share);
     return r;
 }
 
 py::object py_update_region_once(py::object path, const std::string& key, py::object region, py::object values, bool constants) {
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
+    const std::string p = path_text(path);
     LoadOptions o = load_options("auto", false, "keep", "records", true);
     py::tuple idx = py::isinstance<py::tuple>(region) ? region.cast<py::tuple>() : py::make_tuple(region);
     ChunkedArray ca;
@@ -1595,7 +1602,7 @@ py::object py_update_region_once(py::object path, const std::string& key, py::ob
  *  through the file's JSON-Mmap table, decoding only the tiles of a chunked array the region meets;
  *  other arrays are decoded whole and indexed */
 py::object py_load_region(py::object path, const std::string& key, py::object region, const std::string& order) {
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
+    const std::string p = path_text(path);
     LoadOptions o = load_options("auto", false, order, "records", true);
     o.keys.assign(1, key);
     py::tuple idx = py::isinstance<py::tuple>(region) ? region.cast<py::tuple>() : py::make_tuple(region);
@@ -1690,7 +1697,7 @@ py::object py_load_region(py::object path, const std::string& key, py::object re
 /** @brief The JSON-Mmap table of a file (inline or standalone); scan: one made from its content when
  *  it has none (else None) */
 py::object py_mmap(py::object path, bool scan) {
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
+    const std::string p = path_text(path);
     MmapTable t;
     bool found;
     {
@@ -2364,7 +2371,7 @@ void py_save(py::object obj, py::object path, const std::string& format, bool en
         return;
     }
 
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
+    const std::string p = path_text(path);
     SaveOptions o = save_options(format, encode, JDAI_SAVE_PASS);
 
     if (o.format == Format::Auto) {
@@ -2396,7 +2403,7 @@ void py_save(py::object obj, py::object path, const std::string& format, bool en
 
 void py_update(py::object path, const std::string& key, py::object obj, const std::string& format, bool encode, JDAI_SAVE_ARGS,
                double repack_share) {
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
+    const std::string p = path_text(path);
     SaveOptions o = save_options(format, encode, JDAI_SAVE_PASS);
     FromPython conv;
     Value v = conv(obj);
@@ -2409,8 +2416,8 @@ void py_update(py::object path, const std::string& key, py::object obj, const st
 }
 
 py::tuple py_repack(py::object path, py::object out, std::size_t slack) {
-    const std::string p = py::str(py::module_::import("os").attr("fspath")(path)).cast<std::string>();
-    const std::string q = out.is_none() ? std::string() : py::str(py::module_::import("os").attr("fspath")(out)).cast<std::string>();
+    const std::string p = path_text(path);
+    const std::string q = out.is_none() ? std::string() : path_text(out);
     std::pair<std::uint64_t, std::uint64_t> r;
     {
         py::gil_scoped_release nogil;

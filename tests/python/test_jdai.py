@@ -1247,3 +1247,16 @@ def test_half_complex_arrays():
         assert a.dtype == np.complex64
         assert a.tolist() == jdai.loads(doc % ("double", order), format="json").tolist()
         del junk
+
+
+def test_a_path_like_may_give_bytes(tmp_path):
+    # os.PathLike's __fspath__ may return bytes (str() of them made "b'...'", not the path)
+    p = tmp_path / "x.json"
+    jdai.save({"a": 1}, str(p))
+
+    class BytesPath:
+        def __fspath__(self):
+            return os.fsencode(str(p))
+
+    assert jdai.load(BytesPath()) == {"a": 1}
+    assert jdai.load(os.fsencode(str(p))) == {"a": 1}
