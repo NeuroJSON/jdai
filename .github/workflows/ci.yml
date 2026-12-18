@@ -14,13 +14,18 @@ env:
   JSONLAB_REPO: NeuroJSON/jsonlab
   JSONLAB_REF: 15ef6ef61ce3b2634c0a07f07773ec66d533f1fb
 
+permissions:
+  contents: read
+
 jobs:
   format:
     name: format (astyle / black / mh_style)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.11'
       - name: Install the formatters
@@ -48,7 +53,9 @@ jobs:
           - cc: clang
             cxx: clang++
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
       - name: Python packages
         run: python3 -m pip install --user --break-system-packages pybind11 numpy pytest
       - name: Configure
@@ -70,7 +77,9 @@ jobs:
       matrix:
         gcc: ['4.8', '5']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
       - name: Build and test in ubuntu:18.04
         run: |
           docker run --rm -v "$PWD":/src:ro ubuntu:18.04 bash -ec '
@@ -86,7 +95,9 @@ jobs:
     name: linux (ASan + UBSan)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DJDAI_BUILD_SHARED=OFF
@@ -105,8 +116,10 @@ jobs:
     name: macos (arm64)
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.12'
       - name: Python packages
@@ -124,8 +137,10 @@ jobs:
     name: windows (MSVC)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.12'
       - name: Python packages
@@ -144,9 +159,12 @@ jobs:
     name: octave (jdai vs jsonlab)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
           repository: ${{ env.JSONLAB_REPO }}
           ref: ${{ env.JSONLAB_REF }}
           path: jsonlab
@@ -171,20 +189,23 @@ jobs:
     runs-on: ubuntu-24.04
     if: ${{ !github.event.repository.private }}   # MATLAB's free CI licence covers public repositories
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
           repository: ${{ env.JSONLAB_REPO }}
           ref: ${{ env.JSONLAB_REF }}
           path: jsonlab
-      - uses: matlab-actions/setup-matlab@v2
+      - uses: matlab-actions/setup-matlab@aa8bbc7b76daa63c5d456d1430cbd6cb5b626ab4  # v2
         with:
           release: R2023b
       - name: Build jdai
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJDAI_BUILD_TESTS=OFF -DJDAI_BUILD_TOOLS=OFF -DJDAI_BUILD_SHARED=OFF
           cmake --build build -j4
-      - uses: matlab-actions/run-command@v2
+      - uses: matlab-actions/run-command@37b454c384483087929a3d652be474ba585a9659  # v2
         env:
           # the MEX file is built by the runner's g++; MATLAB's own libstdc++ is older
           LD_PRELOAD: /lib/x86_64-linux-gnu/libstdc++.so.6
