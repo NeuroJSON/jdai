@@ -218,6 +218,120 @@ TEST(backslash_at_the_end_of_the_input) {
     }
 }
 
+TEST(reader_corners) {
+    // every escape of a double-quoted scalar
+    Value v = y("a: \"\\0\\a\\b\\t\\n\\v\\f\\r\\e\\ \\\"\\/\\\\\\N\\_\\L\\P\\x41\\u00e9\\U0001F600\"\n");
+    const std::string e = v["a"].str();
+    CHECK(e[0] == '\0' && e[1] == '\a' && e[2] == '\b' && e[3] == '\t' && e[4] == '\n' && e[5] == '\v' && e[6] == '\f' &&
+          e[7] == '\r' && e[8] == '\x1b' && e[9] == ' ' && e[10] == '"' && e[11] == '/' && e[12] == '\\');
+    CHECK(e.find("\xc2\x85") != std::string::npos && e.find("\xc2\xa0") != std::string::npos && e.find("\xe2\x80\xa8") != std::string::npos &&
+          e.find("\xe2\x80\xa9") != std::string::npos && e.find("A\xc3\xa9\xf0\x9f\x98\x80") != std::string::npos);
+    CHECK(throws("a: \"\\x4\"\n") && throws("a: \"\\u12\"\n") && throws("a: \"abc\\"));
+    // a double-quoted scalar over lines: trailing blanks before a break are dropped
+    CHECK(y("a: \"one   \n  two\"\n")["a"].str() == "one two");
+    // document markers: "--- value", empty documents, "..." with directives after
+    v = y("--- 5\n--- 6\n");
+    CHECK(v.size() == 2 && v[0].as_int64() == 5 && v[1].as_int64() == 6);
+    v = y("---\n---\na: 1\n");
+    CHECK(v.size() == 2 && v[0].is_null() && v[1]["a"].as_int64() == 1);
+    v = y("a: 1\n...\n\n%YAML 1.2\n---\nb: 2\n");
+    CHECK(v.size() == 2 && v[1]["b"].as_int64() == 2);
+    // tags on block nodes and scalars; unknown tags ignored; !!str of a number, a bool, null
+    v = y("a: !!str 12\nb: !!str true\nc: !!str ~\nd: !custom 4\ne: !!int 7\nf: !!str 1.5\n");
+    CHECK(v["a"].str() == "12" && v["b"].str() == "true" && v["c"].str() == "~" && v["d"].as_int64() == 4 && v["e"].as_int64() == 7);
+    v = y("a: !!map\n  x: 1\nb: &q !!seq\n  - 1\nc: *q\n");
+    CHECK(v["a"]["x"].as_int64() == 1 && v["c"][0].as_int64() == 1);
+    v = y("- &an\n  k: 1\n- *an\n");
+    CHECK(v[1]["k"].as_int64() == 1);
+    // "-" alone and nested lists; a list ending a mapping at the key's indentation
+    v = y("-\n  - 1\n  - 2\n-\n- 3\n");
+    CHECK(v[0][1].as_int64() == 2 && v[1].is_null() && v[2].as_int64() == 3);
+    v = y("a:\n- 1\n- 2\nb: 3\n");
+    CHECK(v["a"].size() == 2 && v["b"].as_int64() == 3);
+    v = y("k:\n  -\n    x: 1\n");
+    CHECK(v["k"][0]["x"].as_int64() == 1);
+    // repeated keys: the last one wins, in the first one's place
+    v = y("a: 1\nb: 2\na: 3\n");
+    CHECK(v.size() == 2 && v["a"].as_int64() == 3 && v.members()[0].first == "a");
+    // merge keys: a list of mappings, and the error for a scalar
+    v = y("x: &x {a: 1}\ny: &y {b: 2}\nz:\n  <<: [*x, *y]\n  c: 3\n");
+    CHECK(v["z"]["a"].as_int64() == 1 && v["z"]["b"].as_int64() == 2 && v["z"]["c"].as_int64() == 3);
+    CHECK(throws("x: &x 5\nz:\n  <<: *x\n"));
+    // keys: an alias as a key, an explicit "? " key, a quoted key
+    v = y("k: &k name\n*k : 1\n");
+    CHECK(v["name"].as_int64() == 1);
+    v = y("? a\n: 1\n\"q k\": 2\n'r k': 3\n");
+    CHECK(v["a"].as_int64() == 1 && v["q k"].as_int64() == 2 && v["r k"].as_int64() == 3);
+    // block scalars: explicit indentation, keep and strip, leading blank lines, tab-indented
+    v = y("a: |2\n    two extra\n  base\nb: |+\n  keep\n\nc: >-\n  folded\n  text\n\n  para\nd: |\n\n  after blank\n");
+    CHECK(v["a"].str() == "  two extra\nbase\n" && v["b"].str() == "keep\n\n" && v["c"].str() == "folded text\npara" &&
+          v["d"].str() == "\nafter blank\n");
+    CHECK(throws("a: |x\n  t\n"));
+    v = y("a: |\n\tt1\n\tt2\nb: 1\n");
+    CHECK(v["b"].as_int64() == 1);
+    // flow collections: nested, multi-line, properties inside, empty values, errors
+    v = y("a: [1, [2, 3], {k: v, e: }, &f 4, *f, !!str 5]\nb: {x: [1,\n  2], y: {}}\nc: []\n");
+    CHECK(v["a"][1][1].as_int64() == 3 && v["a"][2]["e"].is_null() && v["a"][4].as_int64() == 4 && v["a"][5].str() == "5");
+    CHECK(v["b"]["x"][1].as_int64() == 2 && v["b"]["y"].size() == 0 && v["c"].size() == 0);
+    v = y("a: {! x: 1}\n");
+    CHECK(v["a"]["x"].as_int64() == 1);
+    CHECK(throws("a: [1, 2] x\n") && throws("a: \"s\" x\n") && throws("a: {k: 1 x: 2}\n") && throws("a: [1, {k: 2]\n"));
+    CHECK(throws("a: {k: 1\n"));
+    // errors in blocks
+    CHECK(throws("a: 1\nplain text\n") && throws("a:\n  b: 1\n c: 2\n"));
+    CHECK(y("- 1\n  - 2\n")[0].str() == "1 - 2");   // a plain scalar continued on the next line
+    // too deep: nested blocks and flow collections past max_depth
+    JsonReadOptions shallow;
+    shallow.max_depth = 4;
+    CHECK_THROWS(parse_yaml("a:\n b:\n  c:\n   d:\n    e:\n     f: 1\n", shallow));
+    CHECK_THROWS(parse_yaml("a: [[[[[[1]]]]]]\n", shallow));
+    // numbers that do not fit an int64 read as doubles; odd forms stay strings
+    v = y("a: 99999999999999999999\nb: 0x\nc: 0o9\nd: +\ne: 1_000\nf: 0xFFFFFFFFFFFFFFFFFF\n");
+    CHECK(v["a"].is_float() && v["b"].is_string() && v["c"].is_string() && v["d"].is_string());
+}
+
+TEST(writer_corners) {
+    // control characters, quotes and backslashes are escaped; the text reads back
+    Members m;
+    m.push_back(std::make_pair(std::string("s"), Value(std::string("q\"b\\t\tr\rb\bf\fz\x01" "e", 14) + std::string(1, '\0'))));
+    m.push_back(std::make_pair(std::string("e"), Value::object()));
+    m.push_back(std::make_pair(std::string("l"), Value::array()));
+    m.push_back(std::make_pair(std::string("n"), Value()));
+    m.push_back(std::make_pair(std::string("b"), Value(false)));
+    m.push_back(std::make_pair(std::string("typed"), Value(std::string("2001-12-14"))));
+    m.push_back(std::make_pair(std::string("merge"), Value(std::string("<<"))));
+    const Value v = Value::object(std::move(m));
+    const std::string t = dump_yaml(v);
+    const Value w = y(t);
+    CHECK(w["s"].str() == v["s"].str() && w["e"].size() == 0 && w["l"].size() == 0 && w["n"].is_null() && w["b"].is_bool());
+    CHECK(w["typed"].str() == "2001-12-14" && w["merge"].str() == "<<");
+    // lists of empty containers and of byte arrays inline; a 3-D array as blocks of rows
+    Value l = Value::array();
+    l.push_back(Value::object());
+    l.push_back(Value::array());
+    NDArray b = NDArray::make(DType::UInt8, {3});
+    b.mutable_data<std::uint8_t>()[0] = 'a';
+    b.mutable_data<std::uint8_t>()[1] = 'b';
+    b.mutable_data<std::uint8_t>()[2] = 'c';
+    l.push_back(Value(b));
+    NDArray c = NDArray::make(DType::Int32, {2, 2, 2});
+
+    for (int k = 0; k < 8; ++k) {
+        c.mutable_data<std::int32_t>()[k] = k;
+    }
+
+    l.push_back(Value(c));
+    l.push_back(Value(std::int64_t(-3)));
+    const std::string lt = dump_yaml(l);
+    const Value lw = y(lt, true);
+    CHECK(lw.size() == 5 && lw[0].size() == 0 && lw[4].as_int64() == -3);
+    // files
+    const std::string path = std::string(JDAI_TEST_OUT) + "/yaml_corners.yaml";
+    save_yaml(path, v);
+    CHECK(load_yaml(path)["n"].is_null());
+    std::remove(path.c_str());
+}
+
 TEST(writer_layout) {
     Members m;
     m.push_back(std::make_pair(std::string("name"), Value("jdai test")));
