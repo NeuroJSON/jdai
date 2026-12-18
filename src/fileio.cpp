@@ -59,7 +59,8 @@ MappedFile map_file(const std::string& path) {
 
     struct stat st;
 
-    if (::fstat(fd, &st) != 0) {
+    if (::fstat(fd, &st) != 0 || S_ISDIR(st.st_mode)) {
+        // (a folder opens, but its size from ftell is huge and it reads nothing)
         ::close(fd);
         io_error("cannot read", path);
     }
