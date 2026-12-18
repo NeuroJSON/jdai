@@ -1232,3 +1232,18 @@ def test_deep_nesting_on_a_small_stack_thread():
     finally:
         threading.stack_size(old)
     assert out == ["ok"]
+
+
+def test_half_complex_arrays():
+    # half-precision complex arrays come back as complex64 with the values of the double ones,
+    # in either order (the widened values overran a float array of n, not 2n, elements)
+    for order in ("c", "r"):
+        doc = (
+            '{"_ArrayType_":"%s","_ArraySize_":[2,3],"_ArrayOrder_":"%s","_ArrayIsComplex_":true,'
+            '"_ArrayData_":[[1,2,3,4,5,6],[7,8,9,10,11,12]]}'
+        )
+        a = jdai.loads(doc % ("half", order), format="json")
+        junk = [bytearray(b"\xaa" * 32) for _ in range(2000)]
+        assert a.dtype == np.complex64
+        assert a.tolist() == jdai.loads(doc % ("double", order), format="json").tolist()
+        del junk

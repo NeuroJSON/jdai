@@ -429,17 +429,26 @@ class ToPython {
         }
 
         if (a.dtype == DType::Half && a.complex) {
-            // numpy has no complex half: widen to complex64
-            py::array_t<float> out(shape);
-            float* d = out.mutable_data();
+            // numpy has no complex half: widen to complex64, in the array's own memory order (a
+            // float array of the shape held n values, not the 2n written: a heap overflow)
+            std::vector<py::ssize_t> cstrides(a.dims.size());
+            py::ssize_t cstep = 8;
+
+            for (std::size_t j = 0; j < a.dims.size(); ++j) {
+                const std::size_t k = a.order == Order::RowMajor ? a.dims.size() - 1 - j : j;
+                cstrides[k] = cstep;
+                cstep *= std::max<py::ssize_t>(shape[k], 1);
+            }
+
+            py::array out(py::dtype("complex64"), shape, cstrides);
+            float* d = static_cast<float*>(out.mutable_data());
             const std::uint16_t* s = a.data<std::uint16_t>();
 
             for (std::size_t k = 0; k < 2 * n; ++k) {
                 d[k] = half_to_float(s[k]);
             }
 
-            py::object c = out.attr("view")("complex64");
-            return a.order == Order::RowMajor ? c : py::object(py::module_::import("numpy").attr("asfortranarray")(c));
+            return std::move(out);
         }
 
         const py::dtype& dt = dtype_of(a.dtype, a.complex);
