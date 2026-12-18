@@ -6,6 +6,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <thread>
+
+#ifndef _WIN32
+    #include <sys/stat.h>
+    #include <unistd.h>
+#endif
 
 #include "check.hpp"
 #include "jdai/jdai.hpp"
@@ -512,6 +519,59 @@ TEST(builder_same_as_value) {
     const std::string tb = read_file(path);
     CHECK(same_both_ways(tb, LoadOptions()));
     std::remove(path.c_str());
+}
+
+TEST(file_io_paths) {
+    const std::string dir = std::string(JDAI_TEST_OUT) + "/";
+    // an empty file is not mapped but read: no document in it
+    const std::string empty = dir + "io_empty.json";
+    {
+        std::FILE* f = std::fopen(empty.c_str(), "wb");
+        std::fclose(f);
+    }
+    CHECK_THROWS(load(empty));
+    std::remove(empty.c_str());
+    // missing files and folders
+    CHECK_THROWS(load(dir + "io_no_such_file.json"));
+    CHECK_THROWS(load(dir + "io_no_such_file.yaml"));
+    CHECK_THROWS(save(Value(1), dir + "io_no_such_dir/x.json"));
+#ifndef _WIN32
+    // a folder: opened, but neither mapped nor read
+    const std::string sub = dir + "io_dir.json";
+    ::mkdir(sub.c_str(), 0700);
+    CHECK_THROWS(load(sub));
+    CHECK_THROWS(load(dir + "io_dir.json/../io_dir.json"));
+    ::rmdir(sub.c_str());
+    // a pipe has no size: read in pieces until its writer closes it
+    const std::string fifo = dir + "io_fifo.json";
+    std::remove(fifo.c_str());
+
+    if (::mkfifo(fifo.c_str(), 0600) == 0) {
+        std::string big = "[";
+
+        for (int k = 0; k < 30000; ++k) {
+            big += std::to_string(k) + (k + 1 < 30000 ? "," : "]");
+        }
+
+        std::thread writer([&]() {
+            std::FILE* f = std::fopen(fifo.c_str(), "wb");
+            std::fwrite(big.data(), 1, big.size(), f);
+            std::fclose(f);
+        });
+        const Value v = load(fifo);
+        writer.join();
+        CHECK(v.size() == 30000 && v[29999].as_int64() == 29999);
+        std::remove(fifo.c_str());
+    }
+
+    // a device that is always full: the write fails
+    if (::access("/dev/full", W_OK) == 0) {
+        SaveOptions so;
+        so.format = Format::JSON;
+        CHECK_THROWS(save(Value(std::string(1 << 17, 'x')), "/dev/full", so));
+    }
+
+#endif
 }
 
 JDAI_TEST_MAIN
