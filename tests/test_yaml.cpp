@@ -332,6 +332,28 @@ TEST(writer_corners) {
     std::remove(path.c_str());
 }
 
+TEST(strings_that_look_typed_round_trip_as_strings) {
+    // as jdai-rs's test of the same name: text YAML 1.1 would read as another type or as
+    // syntax reads back as the same string, alone, as a mapping value and as a list item
+    const char* texts[] = {"0b1010", "0b1_0", "0x1F", "0x_1F", "0o17", "017", "1_000", "+12", "-.5", ".5", "1.", "1e3", "1E+3", "-1e-3",
+                           ".inf", "-.INF", ".NaN", "1:30", "1:30:00", "190:20:30.15", "-1:30", "2001-12-14", "2001-12-14t21:59:43.10-05:00",
+                           "2001-12-14 21:59:43.10 +5", "~", "null", "Null", "Yes", "on", "OFF", "y", "<<", "=", "12e", "0x", "1:", ":1", "- a",
+                           "a: b", "#c", "x #y", "'q'", "\"d\"", "[1]", "{a}", "&a", "*a", "!t", "|", ">", "%d", "@x", "`b", " lead", "trail ", "",
+                           "multi\nline", "tab\there"
+                          };
+
+    for (const char* t : texts) {
+        CHECK(parse_yaml(dump_yaml(Value(std::string(t)))).str() == t);
+        Value o = Value::object();
+        o["k"] = std::string(t);
+        Value l = Value::array();
+        l.push_back(Value(std::string(t)));
+        o["l"] = l;
+        const Value back = parse_yaml(dump_yaml(o));
+        CHECK(back["k"].str() == t && back["l"][0].str() == t);
+    }
+}
+
 TEST(writer_layout) {
     Members m;
     m.push_back(std::make_pair(std::string("name"), Value("jdai test")));
