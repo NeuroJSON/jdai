@@ -211,13 +211,22 @@ mxArray* array_of(const NDArray& a0) {
         return r;
     }
 
-    if (a.dtype == DType::Half && !a.complex) {
+    if (a.dtype == DType::Half) {
+        // widened to single, the real and imaginary planes split as they go (split_complex
+        // copied the 2-byte halves into the 4-byte planes: junk)
         float* f = static_cast<float*>(mxGetData(r));
+        float* fi = a.complex ? static_cast<float*>(mxGetImagData(r)) : nullptr;
+        const std::size_t step = a.complex ? 4 : 2;
 
         for (std::size_t k = 0; k < n; ++k) {
             std::uint16_t h;
-            std::memcpy(&h, a.bytes() + 2 * k, 2);
+            std::memcpy(&h, a.bytes() + step * k, 2);
             f[k] = half_to_float(h);
+
+            if (fi) {
+                std::memcpy(&h, a.bytes() + step * k + 2, 2);
+                fi[k] = half_to_float(h);
+            }
         }
 
         return r;
