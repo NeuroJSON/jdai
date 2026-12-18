@@ -1176,3 +1176,59 @@ def test_values_with_dlpack_only():
 
     assert np.array_equal(jdai.loads(jdai.dumps({"t": OnlyDLPack()}))["t"], x)
     assert np.array_equal(jdai.loads(jdai.dumps({"t": OnDevice()}))["t"], np.arange(3.0))
+
+
+def _same(a, b):
+    # (iterative: Python's own == recurses, and stops at its recursion limit)
+    st = [(a, b)]
+    while st:
+        x, y = st.pop()
+        if isinstance(x, dict):
+            if not isinstance(y, dict) or list(x) != list(y):
+                return False
+            st.extend((x[k], y[k]) for k in x)
+        elif isinstance(x, list):
+            if not isinstance(y, list) or len(x) != len(y):
+                return False
+            st.extend(zip(x, y))
+        elif x != y:
+            return False
+    return True
+
+
+def test_deep_nesting_on_a_small_stack_thread():
+    # 1000 levels (the limit is 1024) convert on a 256 KiB thread: past 32 levels a conversion
+    # continues on a new stack, with the GIL, when the thread's own runs low
+    import threading
+
+    def nested(kind, n):
+        v = [1]
+        for _ in range(n):
+            v = {"a": v} if kind == "dict" else [v]
+        return v
+
+    out = []
+
+    def work():
+        try:
+            for kind in ("dict", "list"):
+                v = nested(kind, 1000)
+                for fmt in ("bjdata", "json", "msgpack", "yaml"):
+                    for enc in (True, False):
+                        w = jdai.loads(jdai.dumps(v, format=fmt, encode=enc), format=fmt)
+                        assert _same(w, v), (kind, fmt, enc)
+                assert _same(jdai.decode(jdai.encode(v)), v)
+            with pytest.raises(ValueError, match="deeper than"):
+                jdai.dumps(nested("list", 1030))  # an error raised on the new stack
+            out.append("ok")
+        except BaseException as e:  # (reported by the test thread)
+            out.append(repr(e))
+
+    old = threading.stack_size(256 << 10)
+    try:
+        t = threading.Thread(target=work)
+        t.start()
+        t.join()
+    finally:
+        threading.stack_size(old)
+    assert out == ["ok"]

@@ -13,6 +13,8 @@ endif()
 pybind11_add_module(jdai_python MODULE jdai_python.cpp)
 set_target_properties(jdai_python PROPERTIES OUTPUT_NAME jdai)
 target_link_libraries(jdai_python PRIVATE jdai_static)
+# the internal threads.hpp (the stack guard of the conversions)
+target_include_directories(jdai_python PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 if(SKBUILD)
     install(TARGETS jdai_python LIBRARY DESTINATION .)

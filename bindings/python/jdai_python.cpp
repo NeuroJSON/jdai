@@ -39,6 +39,7 @@
 
 #include "jdai/jdai.hpp"
 #include "jdai/stream.hpp"
+#include "threads.hpp"                       // jdai's stack guard (internal)
 
 namespace py = pybind11;
 using namespace jdai;
@@ -52,6 +53,40 @@ struct PyExtension {
 };
 
 const int kMaxDepth = 1024;
+
+/**
+ * @brief f() on a new 8 MiB stack, with the GIL handed to it, for a conversion past 32 levels
+ *  when the calling thread's stack runs low: nesting to kMaxDepth converts on a small-stack
+ *  thread (threading.stack_size) as on the main thread. The helper thread takes the GIL with a
+ *  thread state of its own, so it may call the C API; the caller waits without the GIL.
+ */
+template <typename F>
+JDAI_COLD auto py_hop(F& f) -> decltype(f()) {
+    std::unique_ptr<decltype(f())> r;
+    PyObject* et = nullptr, *ev = nullptr, *etb = nullptr;
+    {
+        py::gil_scoped_release nogil;
+        jdai::on_new_stack([&]() {
+            py::gil_scoped_acquire gil;
+            r.reset(new decltype(f())(f()));
+
+            // a Python error left set (a nullptr result) belongs to this thread's state: carried over
+            if (PyErr_Occurred()) {
+                PyErr_Fetch(&et, &ev, &etb);
+            }
+        });
+    }
+
+    if (et) {
+        PyErr_Restore(et, ev, etb);
+    }
+
+    return std::move(*r);
+}
+
+inline bool py_stack_low(int depth) {
+    return depth >= 32 && jdai::stack_low();
+}
 
 // ----------------------------------------------------------------------
 // jdai values to Python
@@ -150,6 +185,13 @@ class ToPython {
 
     /** @brief A new reference (nullptr with a Python error set, or throws) */
     PyObject* convert(const Value& v, int depth) {
+        if (JDAI_UNLIKELY(py_stack_low(depth))) {
+            auto f = [&]() {
+                return convert(v, depth);
+            };
+            return py_hop(f);
+        }
+
         switch (v.kind()) {
             case Value::Null:
                 Py_INCREF(Py_None);
@@ -713,6 +755,13 @@ class FromPython {
     std::vector<py::object> keep;
 
     Value operator()(py::handle o, int depth = 0) {
+        if (JDAI_UNLIKELY(py_stack_low(depth))) {
+            auto f = [&]() {
+                return (*this)(o, depth);
+            };
+            return py_hop(f);
+        }
+
         PyObject* p = o.ptr();
 
         if (p == Py_None) {
@@ -2079,6 +2128,15 @@ class PyBjdataWriter {
     }
 
     void any(PyObject* p, int depth, const std::string* member) {
+        if (JDAI_UNLIKELY(py_stack_low(depth))) {
+            auto f = [&]() {
+                any(p, depth, member);
+                return true;
+            };
+            py_hop(f);
+            return;
+        }
+
         if (p == Py_None) {
             put('Z');
         } else if (p == Py_True) {
