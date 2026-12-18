@@ -21249,7 +21249,6 @@ std::string json_quote(const std::string& s, bool escape_slash) {
 #include <cstring>
 #include <limits>
 #include <map>
-#include <regex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -22997,8 +22996,264 @@ class Parser {
 // Writing
 // ----------------------------------------------------------------------
 
+namespace {
+
+/** @brief The yaml11_typed matcher's cursor over one string (no std::regex: GCC 4.8's throws) */
+struct Scan11 {
+    const std::string& s;
+    std::size_t k;
+
+    bool end() const {
+        return k == s.size();
+    }
+
+    bool is(char c) const {
+        return k < s.size() && s[k] == c;
+    }
+
+    bool digit() const {
+        return k < s.size() && s[k] >= '0' && s[k] <= '9';
+    }
+
+    bool eat(char c) {
+        if (is(c)) {
+            ++k;
+            return true;
+        }
+
+        return false;
+    }
+
+    void sign() {
+        if (is('+') || is('-')) {
+            ++k;
+        }
+    }
+
+    /** @brief [0-9_]* */
+    void digits_() {
+        while (digit() || is('_')) {
+            ++k;
+        }
+    }
+
+    /** @brief A run of digits: its length */
+    std::size_t run() {
+        const std::size_t k0 = k;
+
+        while (digit()) {
+            ++k;
+        }
+
+        return k - k0;
+    }
+
+    /** @brief (:[0-5]?[0-9])+ */
+    bool base60() {
+        bool any = false;
+
+        while (eat(':')) {
+            const std::size_t k0 = k;
+            const std::size_t n = run();
+
+            if (!(n == 1 || (n == 2 && s[k0] <= '5'))) {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
+    /** @brief ([eE][-+][0-9]+)? then the end */
+    bool exponent_end() {
+        if (is('e') || is('E')) {
+            ++k;
+
+            if (!(eat('+') || eat('-')) || run() == 0) {
+                return false;
+            }
+        }
+
+        return end();
+    }
+};
+
+/** @brief Whether s is all of [-+]?0b[0-1_]+, [-+]?0[0-7_]+, [-+]?(?:0|[1-9][0-9_]*), [-+]?0x[0-9a-fA-F_]+ */
+bool yaml11_int(const std::string& s) {
+    Scan11 c = {s, 0};
+    c.sign();
+
+    if (c.eat('0')) {
+        if (c.end()) {
+            return true;
+        }
+
+        const char p = s[c.k];
+        const char* ok = p == 'b' ? "01_" : p == 'x' ? "0123456789abcdefABCDEF_" : nullptr;
+
+        if (ok) {
+            ++c.k;
+        } else {
+            ok = "01234567_";
+        }
+
+        if (c.end()) {
+            return false;
+        }
+
+        for (; !c.end(); ++c.k) {
+            if (!std::strchr(ok, s[c.k])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    if (!c.digit()) {
+        return false;
+    }
+
+    c.digits_();
+    return c.end();
+}
+
+/** @brief Whether s is all of [-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+ (a base-60 integer), or the base-60
+ *  float [-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]* */
+bool yaml11_base60(const std::string& s) {
+    Scan11 c = {s, 0};
+    c.sign();
+
+    if (!c.digit()) {
+        return false;
+    }
+
+    const bool lead0 = s[c.k] == '0';
+    c.digits_();
+
+    if (!c.base60()) {
+        return false;
+    }
+
+    if (c.end()) {
+        return !lead0;
+    }
+
+    if (!c.eat('.')) {
+        return false;
+    }
+
+    c.digits_();
+    return c.end();
+}
+
+/** @brief Whether s is all of [-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?,
+ *  \.[0-9][0-9_]*(?:[eE][-+][0-9]+)?, [-+]?\.(?:inf|Inf|INF) or \.(?:nan|NaN|NAN) */
+bool yaml11_float(const std::string& s) {
+    Scan11 c = {s, 0};
+    const bool signed_ = c.is('+') || c.is('-');
+    c.sign();
+
+    if (c.eat('.')) {
+        const std::string rest = s.substr(c.k);
+
+        if (rest == "inf" || rest == "Inf" || rest == "INF") {
+            return true;
+        }
+
+        if (rest == "nan" || rest == "NaN" || rest == "NAN") {
+            return !signed_;
+        }
+
+        if (signed_ || !c.digit()) {
+            return false;
+        }
+
+        c.digits_();
+        return c.exponent_end();
+    }
+
+    if (!c.digit()) {
+        return false;
+    }
+
+    c.digits_();
+
+    if (!c.eat('.')) {
+        return false;
+    }
+
+    c.digits_();
+    return c.exponent_end();
+}
+
+/** @brief Whether s is all of [0-9]{4}-[0-9][0-9]?-[0-9][0-9]? with an optional time:
+ *  (?:[Tt]|[ \t]+)[0-9][0-9]?:[0-9][0-9]:[0-9][0-9](?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))? */
+bool yaml11_timestamp(const std::string& s) {
+    Scan11 c = {s, 0};
+    std::size_t n;
+
+    if (c.run() != 4 || !c.eat('-') || (n = c.run()) < 1 || n > 2 || !c.eat('-') || (n = c.run()) < 1 || n > 2) {
+        return false;
+    }
+
+    if (c.end()) {
+        return true;
+    }
+
+    if (!c.eat('T') && !c.eat('t')) {
+        if (!c.is(' ') && !c.is('\t')) {
+            return false;
+        }
+
+        while (c.is(' ') || c.is('\t')) {
+            ++c.k;
+        }
+    }
+
+    if ((n = c.run()) < 1 || n > 2 || !c.eat(':') || c.run() != 2 || !c.eat(':') || c.run() != 2) {
+        return false;
+    }
+
+    if (c.eat('.')) {
+        c.run();
+    }
+
+    if (c.end()) {
+        return true;
+    }
+
+    // (spaces only before a zone)
+    while (c.is(' ') || c.is('\t')) {
+        ++c.k;
+    }
+
+    if (c.eat('Z')) {
+        return c.end();
+    }
+
+    if (!c.eat('+') && !c.eat('-')) {
+        return false;
+    }
+
+    if ((n = c.run()) < 1 || n > 2) {
+        return false;
+    }
+
+    if (c.eat(':') && c.run() != 2) {
+        return false;
+    }
+
+    return c.end();
+}
+
+} // namespace
+
 /** @brief Whether YAML 1.1 readers (PyYAML, libyaml's resolvers) take plain s as something other
- *  than a string: booleans, nulls, ints (0b, 0o, 017, 1_000, base 60), floats, timestamps, << and = */
+ *  than a string: booleans, nulls, ints (0b, 0o, 017, 1_000, base 60), floats, timestamps, << and =
+ *  (the regular expression of the resolvers, matched by hand: GCC 4.8's std::regex throws) */
 bool yaml11_typed(const std::string& s) {
     const char c = s[0];
 
@@ -23006,13 +23261,7 @@ bool yaml11_typed(const std::string& s) {
         return false;
     }
 
-    static const std::regex typed(
-        "[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+"
-        "|[-+]?(?:[0-9][0-9_]*)\\.[0-9_]*(?:[eE][-+][0-9]+)?|\\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?"
-        "|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\\.[0-9_]*|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN)"
-        "|[0-9][0-9][0-9][0-9]-[0-9][0-9]?-[0-9][0-9]?(?:(?:[Tt]|[ \\t]+)[0-9][0-9]?:[0-9][0-9]:[0-9][0-9]"
-        "(?:\\.[0-9]*)?(?:[ \\t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?)?|<<|=");
-    return std::regex_match(s, typed);
+    return s == "<<" || s == "=" || yaml11_int(s) || yaml11_base60(s) || yaml11_float(s) || yaml11_timestamp(s);
 }
 
 /** @brief Whether s can be written as a plain scalar: it reads back as the same string (to this
