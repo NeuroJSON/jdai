@@ -227,6 +227,11 @@ std::vector<std::uint64_t> Grid::meeting(const std::vector<std::uint64_t>& lo, c
 void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi,
                      std::uint8_t* out) const {
     const std::size_t nd = full.size();
+
+    if (nd == 0) {
+        return;                             // (no grid has no dimensions; ext[nd - 1] below needs one)
+    }
+
     std::vector<std::uint64_t> o, e;
     tile(c, o, e);
     // the intersection, in tile coordinates and in region coordinates
