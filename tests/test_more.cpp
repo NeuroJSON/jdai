@@ -1284,15 +1284,13 @@ bool g_deep_ok = false;
 void deep_documents() {
     // nested 1000 deep (max_depth is 1024): read, written and read back in every format, decoded,
     // compared and streamed into a builder
-    const std::string obj = [] {
-        std::string s;
+    std::string obj;
 
-        for (int k = 0; k < 1000; ++k) {
-            s += "{\"a\":";
-        }
+    for (int k = 0; k < 1000; ++k) {
+        obj += "{\"a\":";
+    }
 
-        return s + "[1]" + std::string(1000, '}');
-    }();
+    obj += "[1]" + std::string(1000, '}');
     const std::string lst = std::string(1000, '[') + "1" + std::string(1000, ']');
     const Format fs[] = {Format::JSON, Format::BJData, Format::MessagePack, Format::YAML};
     bool ok = true;
