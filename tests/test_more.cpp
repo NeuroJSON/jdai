@@ -1343,4 +1343,55 @@ TEST(deep_documents_on_a_small_stack) {
     CHECK(g_deep_ok);
 }
 
+TEST(chunked_array_without_an_index) {
+    // tiles without an _ArrayChunkIndex_: open finds _ArrayZipData_ by scanning the record's
+    // members (after another one) and a region read skips the tiles before it; every region
+    // equals the same part of the whole array (as jdai-rs's test of the same name)
+    const std::string p = std::string(JDAI_TEST_OUT) + "/noindex.pmat";
+    NDArray a = NDArray::make(DType::Int32, {12, 10});
+
+    for (int k = 0; k < 120; ++k) {
+        a.mutable_data<std::int32_t>()[k] = k * 3 - 7;
+    }
+
+    const char* zips[] = {"zlib", "lz4", "zstd"};
+
+    for (int z = 0; z < 3; ++z) {
+        SaveOptions so;
+        so.jdata.compression = zips[z];
+        so.jdata.compress_min = 0;
+        so.jdata.chunks = {5, 4};
+        so.jdata.chunk_index = z == 2;
+        Value v = Value::object();
+        v["first"] = "before";
+        v["vol"] = Value(a);
+        save(p, v, so);
+        ChunkedArray ca;
+        CHECK(ca.open(p, "vol"));
+        CHECK(ca.indexed() == (z == 2));
+        CHECK(ca.size() == std::vector<std::uint64_t>({12, 10}));
+        const std::uint64_t boxes[][4] = {{0, 0, 12, 10}, {3, 2, 9, 7}, {11, 9, 12, 10}, {5, 4, 10, 8}};
+
+        for (const auto& b : boxes) {
+            const Value r = ca.read({b[0], b[1]}, {b[2], b[3]});
+            const NDArray rr = r.nd().to_order(Order::RowMajor);
+            bool same = true;
+
+            for (std::uint64_t i = b[0]; i < b[2]; ++i) {
+                for (std::uint64_t j = b[1]; j < b[3]; ++j) {
+                    const std::size_t k = static_cast<std::size_t>((i - b[0]) * (b[3] - b[1]) + (j - b[1]));
+                    same = same && rr.data<std::int32_t>()[k] == static_cast<std::int32_t>(i * 10 + j) * 3 - 7;
+                }
+            }
+
+            CHECK(same);
+        }
+
+        CHECK(ca.read({2, 2}, {2, 5}).nd().numel() == 0);
+        CHECK_THROWS(ca.read({0, 0}, {13, 10}));
+    }
+
+    std::remove(p.c_str());
+}
+
 JDAI_TEST_MAIN
