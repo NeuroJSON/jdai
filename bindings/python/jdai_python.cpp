@@ -55,33 +55,68 @@ struct PyExtension {
 const int kMaxDepth = 1024;
 
 /**
- * @brief f() on a new 8 MiB stack, with the GIL handed to it, for a conversion past 32 levels
- *  when the calling thread's stack runs low: nesting to kMaxDepth converts on a small-stack
- *  thread (threading.stack_size) as on the main thread. The helper thread takes the GIL with a
- *  thread state of its own, so it may call the C API; the caller waits without the GIL.
+ * @brief The GIL across jdai's stack hops (jdai::on_new_stack: a nested document continues on a
+ *  new thread when the calling thread's stack runs low, also inside the readers while this
+ *  module's builder makes Python objects): a caller holding the GIL releases it, the new thread
+ *  takes it with a thread state of its own (so it may call the C API), and a Python error left
+ *  set there is carried back. Threads that do not hold the GIL hop as they are.
  */
+struct PyHopState {
+    PyThreadState* caller = nullptr;
+    PyGILState_STATE gil = PyGILState_UNLOCKED;
+    PyObject* et = nullptr, *ev = nullptr, *etb = nullptr;
+};
+
+void* py_hop_leave() {
+    if (!Py_IsInitialized() || !PyGILState_Check()) {
+        return nullptr;
+    }
+
+    PyHopState* s = new PyHopState();
+    s->caller = PyEval_SaveThread();
+    return s;
+}
+
+void* py_hop_enter(void* state) {
+    if (state) {
+        static_cast<PyHopState*>(state)->gil = PyGILState_Ensure();
+    }
+
+    return state;
+}
+
+void py_hop_exit(void*, void* state) {
+    if (state) {
+        PyHopState* s = static_cast<PyHopState*>(state);
+
+        if (PyErr_Occurred()) {
+            PyErr_Fetch(&s->et, &s->ev, &s->etb);
+        }
+
+        PyGILState_Release(s->gil);
+    }
+}
+
+void py_hop_back(void* state) {
+    if (state) {
+        PyHopState* s = static_cast<PyHopState*>(state);
+        PyEval_RestoreThread(s->caller);
+
+        if (s->et) {
+            PyErr_Restore(s->et, s->ev, s->etb);
+        }
+
+        delete s;
+    }
+}
+
+const jdai::StackHopHooks kPyHopHooks = {py_hop_leave, py_hop_enter, py_hop_exit, py_hop_back};
+
+/** @brief f() on a new 8 MiB stack (the GIL handed over by kPyHopHooks): for the conversions'
+ *  own recursion past 32 levels when the thread's stack runs low */
 template <typename F>
 JDAI_COLD auto py_hop(F& f) -> decltype(f()) {
-    std::unique_ptr<decltype(f())> r;
-    PyObject* et = nullptr, *ev = nullptr, *etb = nullptr;
-    {
-        py::gil_scoped_release nogil;
-        jdai::on_new_stack([&]() {
-            py::gil_scoped_acquire gil;
-            r.reset(new decltype(f())(f()));
-
-            // a Python error left set (a nullptr result) belongs to this thread's state: carried over
-            if (PyErr_Occurred()) {
-                PyErr_Fetch(&et, &ev, &etb);
-            }
-        });
-    }
-
-    if (et) {
-        PyErr_Restore(et, ev, etb);
-    }
-
-    return std::move(*r);
+    return jdai::stack_hop(f);
 }
 
 inline bool py_stack_low(int depth) {
@@ -2408,6 +2443,7 @@ py::object py_decode(py::object obj, const std::string& order) {
 PYBIND11_MODULE(jdai, m) {
     m.doc() = "jdai: fast JSON, BJData, UBJSON, MessagePack and YAML I/O with JData annotations (numpy arrays, compression)";
     m.attr("__version__") = version();
+    jdai::set_stack_hop_hooks(&kPyHopHooks);    // the GIL across jdai's stack hops
 
     static py::exception<Error> err(m, "JdaiError", PyExc_ValueError);
     py::register_exception_translator([](std::exception_ptr p) {

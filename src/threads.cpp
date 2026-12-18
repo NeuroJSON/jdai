@@ -84,10 +84,14 @@ std::uintptr_t stack_floor() {
     return lo ? lo + kStackRedZone : 0;
 }
 
+std::atomic<const StackHopHooks*> g_hop_hooks(nullptr);
+
 struct NewStackJob {
     const std::function<void()>* f;
     int share;
     std::exception_ptr error;
+    const StackHopHooks* hooks;
+    void* state;
 };
 
 #if defined(_WIN32)
@@ -98,11 +102,16 @@ struct NewStackJob {
 {
     NewStackJob* j = static_cast<NewStackJob*>(p);
     t_share = j->share;
+    void* entered = j->hooks ? j->hooks->enter(j->state) : nullptr;
 
     try {
         (*j->f)();
     } catch (...) {
         j->error = std::current_exception();
+    }
+
+    if (j->hooks) {
+        j->hooks->exit(entered, j->state);
     }
 
     return 0;
@@ -137,34 +146,48 @@ std::uintptr_t stack_floor_init() {
 
 } // namespace detail
 
+void set_stack_hop_hooks(const StackHopHooks* h) {
+    g_hop_hooks.store(h);
+}
+
 void on_new_stack(const std::function<void()>& f) {
 #ifdef JDAI_STACK_BOUNDS
     NewStackJob j;
     j.f = &f;
     j.share = t_share;
+    j.hooks = g_hop_hooks.load();
+    j.state = j.hooks ? j.hooks->leave() : nullptr;
+    bool started = false;
 #if defined(_WIN32)
     const uintptr_t h = ::_beginthreadex(nullptr, static_cast<unsigned>(kNewStack), new_stack_main, &j, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
 
-    if (!h) {
-        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    if (h) {
+        started = true;
+        ::WaitForSingleObject(reinterpret_cast<HANDLE>(h), INFINITE);
+        ::CloseHandle(reinterpret_cast<HANDLE>(h));
     }
 
-    ::WaitForSingleObject(reinterpret_cast<HANDLE>(h), INFINITE);
-    ::CloseHandle(reinterpret_cast<HANDLE>(h));
 #else
     pthread_attr_t a;
     ::pthread_attr_init(&a);
     ::pthread_attr_setstacksize(&a, kNewStack);
     pthread_t t;
-    const int rc = ::pthread_create(&t, &a, new_stack_main, &j);
-    ::pthread_attr_destroy(&a);
 
-    if (rc != 0) {
-        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    if (::pthread_create(&t, &a, new_stack_main, &j) == 0) {
+        started = true;
+        ::pthread_join(t, nullptr);
     }
 
-    ::pthread_join(t, nullptr);
+    ::pthread_attr_destroy(&a);
 #endif
+
+    if (j.hooks) {
+        j.hooks->back(j.state);
+    }
+
+    if (!started) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
 
     if (j.error) {
         std::rethrow_exception(j.error);

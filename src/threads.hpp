@@ -89,6 +89,23 @@ inline bool stack_low() {
  *  here. The thread keeps the caller's share of jdai::threads(). */
 void on_new_stack(const std::function<void()>& f);
 
+/**
+ * @brief What a host runtime does around each on_new_stack, for a caller whose callbacks need a
+ *  per-thread state (the Python module: the GIL and a thread state, as its builder makes Python
+ *  objects inside the readers): leave() on the calling thread before the new thread starts
+ *  (returns a state), enter(state) and exit(entered, state) on the new thread around the work
+ *  (exit also after an exception), back(state) on the calling thread after it has finished.
+ */
+struct StackHopHooks {
+    void* (*leave)();
+    void* (*enter)(void* state);
+    void (*exit)(void* entered, void* state);
+    void (*back)(void* state);
+};
+
+/** @brief Install hooks for every later on_new_stack in this copy of jdai (nullptr: none) */
+void set_stack_hop_hooks(const StackHopHooks* h);
+
 namespace detail {
 
 template <typename R>
