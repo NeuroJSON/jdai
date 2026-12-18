@@ -86,16 +86,26 @@ MappedFile map_file(const std::string& path) {
         return m;
     }
 
-    ::close(fd);
-#endif
-    // no mapping (Windows, or an empty or special file): read it into a 64-byte aligned buffer, so
-    // the arrays of a file written with WriteOptions::align are aligned in memory as they are in a
-    // (page-aligned) mapping; a std::string's heap block is only 16-byte aligned
+    // no mapping (an empty or special file): read from the descriptor already open; opening the
+    // path again would lose a pipe's data (its writer sees no reader in between: SIGPIPE)
+    std::FILE* f = ::fdopen(fd, "rb");
+
+    if (!f) {
+        ::close(fd);
+        io_error("cannot open", path);
+    }
+
+#else
+    // no mapping (Windows): read it into a 64-byte aligned buffer, so the arrays of a file written
+    // with WriteOptions::align are aligned in memory as they are in a (page-aligned) mapping; a
+    // std::string's heap block is only 16-byte aligned
     std::FILE* f = std::fopen(path.c_str(), "rb");
 
     if (!f) {
         io_error("cannot open", path);
     }
+
+#endif
 
 #ifdef _WIN32
     const long long len = _fseeki64(f, 0, SEEK_END) == 0 ? _ftelli64(f) : -1;
