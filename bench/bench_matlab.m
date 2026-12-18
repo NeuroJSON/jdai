@@ -19,6 +19,9 @@ isoct = exist('OCTAVE_VERSION', 'builtin') ~= 0;
 if exist('jdai_mex', 'file') ~= 3
     error('bench_matlab: jdai is not on the path');
 end
+if ~exist(folder, 'dir')
+    mkdir(folder);
+end
 
 rng_state(1);
 n = 2048;
