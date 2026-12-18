@@ -15,6 +15,9 @@
 #include <unordered_set>
 
 #ifdef _WIN32
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN            // (no rpcndr.h, whose "small" macro breaks a name below)
+    #endif
     #ifndef NOMINMAX
         #define NOMINMAX
     #endif
