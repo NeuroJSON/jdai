@@ -18,6 +18,56 @@ using namespace jdai;
 
 namespace {
 
+/** @brief Element k of a as the number x, in a's type */
+void put(NDArray& a, std::size_t k, double x) {
+    switch (a.dtype) {
+        case DType::Double:
+            a.mutable_data<double>()[k] = x;
+            break;
+
+        case DType::Single:
+            a.mutable_data<float>()[k] = static_cast<float>(x);
+            break;
+
+        case DType::Half:
+            a.mutable_data<std::uint16_t>()[k] = float_to_half(static_cast<float>(x));
+            break;
+
+        case DType::Int8:
+            a.mutable_data<std::int8_t>()[k] = static_cast<std::int8_t>(x);
+            break;
+
+        case DType::Int16:
+            a.mutable_data<std::int16_t>()[k] = static_cast<std::int16_t>(x);
+            break;
+
+        case DType::Int32:
+            a.mutable_data<std::int32_t>()[k] = static_cast<std::int32_t>(x);
+            break;
+
+        case DType::Int64:
+            a.mutable_data<std::int64_t>()[k] = static_cast<std::int64_t>(x);
+            break;
+
+        case DType::UInt16:
+            a.mutable_data<std::uint16_t>()[k] = static_cast<std::uint16_t>(x);
+            break;
+
+        case DType::UInt32:
+            a.mutable_data<std::uint32_t>()[k] = static_cast<std::uint32_t>(x);
+            break;
+
+        case DType::UInt64:
+            a.mutable_data<std::uint64_t>()[k] = static_cast<std::uint64_t>(x);
+            break;
+
+        default:
+            a.mutable_bytes()[k] = static_cast<std::uint8_t>(x);
+            break;
+    }
+}
+
+
 const char* const kCorpus[] = {"int", "uint64", "row", "col", "matrix", "nd", "floats", "single", "special", "logical", "complex", "text",
                                "charmat", "cell", "struct", "soa_col", "soa_row", "soa_dict", "soa_fixed", "soa_offset", "soa_nested",
                                "soa_nd", "map", "compressed", "empty"
@@ -608,6 +658,40 @@ TEST(msgpack_typed_arrays) {
     CHECK(static_cast<std::uint8_t>(packed[0]) == 0xC1 && static_cast<std::uint8_t>(packed[1]) == 0xCA && packed[2] == 2);
     const Value back = parse_msgpack(reinterpret_cast<const std::uint8_t*>(packed.data()), packed.size());
     CHECK(back == Value(x));
+
+    // every element type packed and read back (half as float32; bool, char, byte as uint8)
+    const DType types[] = {DType::Double, DType::UInt8, DType::UInt16, DType::UInt32, DType::UInt64, DType::Int8,
+                           DType::Int16, DType::Int32, DType::Int64, DType::Half, DType::Bool, DType::Byte
+                          };
+
+    for (DType t : types) {
+        NDArray z = NDArray::make(t, {2, 2});
+
+        for (int k = 0; k < 4; ++k) {
+            put(z, k, t == DType::Bool ? k % 2 : k + 1);
+        }
+
+        const std::string zp = dump_msgpack(Value(z), false, true);
+        const Value zb = parse_msgpack(reinterpret_cast<const std::uint8_t*>(zp.data()), zp.size());
+        CHECK(zb.is_ndarray() && zb.nd().numel() == 4);
+
+        for (int k = 0; k < 4; ++k) {
+            CHECK(zb.nd().get(k) == z.get(k));
+        }
+    }
+
+    // D = 0 (one value) of each type; an unknown 0xc1 form; a truncated typed array
+    CHECK(mp("c1ca003fc00000").as_double() == 1.5);
+    CHECK(mp("c1cb00bff8000000000000").as_double() == -1.5);
+    CHECK(mp("c1d000ff").as_int64() == -1 && mp("c1d100fffe").as_int64() == -2 && mp("c1d200fffffffd").as_int64() == -3);
+    CHECK(mp("c1d300fffffffffffffffc").as_int64() == -4 && mp("c1cc0007").as_int64() == 7);
+    CHECK_THROWS(mp("c100"));
+    CHECK_THROWS(mp("c1d1010000000a0001"));
+    // dimensions whose product overflows
+    CHECK_THROWS(mp("c1cb02ffffffffffffffff"));
+    // a typed array of more than 255 dimensions is refused by the writer
+    NDArray many = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(256, 1));
+    CHECK_THROWS(dump_msgpack(Value(many), false, true));
 }
 
 TEST(soa_text_with_nulls) {
