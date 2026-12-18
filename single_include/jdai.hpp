@@ -28978,7 +28978,9 @@ struct Decoder {
         if (cpx) {
             nd::join_complex(buf.data(), buf.data() + static_cast<std::size_t>(rn) * es, r.buf.data, static_cast<std::size_t>(rn), es);
         } else {
-            std::memcpy(r.buf.data, buf.data(), buf.size());
+            if (!buf.empty()) {
+                std::memcpy(r.buf.data, buf.data(), buf.size());
+            }
 
             if (dt == DType::Bool) {
                 for (std::size_t k = 0; k < buf.size(); ++k) {
