@@ -257,4 +257,54 @@ TEST(values) {
     CHECK_THROWS(Value("a").array_items());
 }
 
+TEST(small_api_corners) {
+    // a null becomes a list on push_back and on [i]
+    Value n;
+    n.push_back(Value(1));
+    CHECK(n.is_array() && n.size() == 1);
+    Value m;
+    m[0] = Value(2);
+    CHECK(m.is_array() && m[0].as_int64() == 2);
+    // at(i) past the end throws
+    bool threw = false;
+
+    try {
+        n.at(5);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+
+    CHECK(threw);
+    // an unsigned value of a float type is a float
+    CHECK(Value::uinteger(7, DType::Double).is_float() && Value::uinteger(7, DType::Double).as_double() == 7);
+    // copy on write: an N-D array and an extension shared by two values, one changed
+    NDArray a = NDArray::make(DType::Int32, {2});
+    a.mutable_data<std::int32_t>()[0] = 1;
+    Value v1(a);
+    Value v2 = v1;
+    v2.nd_mut().mutable_data<std::int32_t>()[0] = 9;
+    CHECK(v1.nd().data<std::int32_t>()[0] == 1 && v2.nd().data<std::int32_t>()[0] == 9);
+    Value e1 = Value::extension(3, std::vector<std::uint8_t> {1, 2});
+    Value list = Value::array();
+    list.push_back(e1);
+    Value list2 = list;
+    list2.push_back(Value(1));
+    CHECK(list.size() == 1 && list2.size() == 2 && list2[0] == e1);
+    // an object of many members: its name index found, dropped by members_mut, and rebuilt
+    Value o = Value::object();
+
+    for (int k = 0; k < 20; ++k) {
+        o["k" + std::to_string(k)] = Value(k);
+    }
+
+    CHECK(o["k17"].as_int64() == 17);
+    o.members_mut()[17].first = "renamed";
+    CHECK(o.find("k17") == nullptr && o["renamed"].as_int64() == 17);
+    o.members_mut().pop_back();
+    CHECK(o.find("k19") == nullptr && o["k18"].as_int64() == 18);
+    // the size of a scalar and of an extension; type names
+    CHECK(Value(3.5).size() == 1 && e1.size() == 1);
+    CHECK(std::string(e1.type_name()).size() > 0);
+}
+
 JDAI_TEST_MAIN
