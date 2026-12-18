@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "jdai/bjdata.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -622,6 +623,12 @@ class Parser {
     }
 
     static std::uint64_t expansion(const Value& v, std::unordered_map<const void*, std::uint64_t>& seen) {
+        return stack_guard([&]() {
+            return expansion_here(v, seen);
+        });
+    }
+
+    static std::uint64_t expansion_here(const Value& v, std::unordered_map<const void*, std::uint64_t>& seen) {
         const void* key = v.is_array() ? static_cast<const void*>(&v.array_items())
                           : v.is_object() ? static_cast<const void*>(&v.members())
                           : nullptr;
@@ -725,6 +732,12 @@ class Parser {
      * sequence or an inline value); a missing node (the next line not deeper) is null
      */
     Value block(int parent, int depth) {
+        return stack_guard([&]() {
+            return block_here(parent, depth);
+        });
+    }
+
+    Value block_here(int parent, int depth) {
         if (depth > o_.max_depth) {
             bad(i_, "nested too deeply");
         }
@@ -1563,6 +1576,12 @@ class Parser {
 
     /** @brief A flow node at t[at]: [..], {..}, a quoted or plain scalar, an alias */
     Value flow(const std::string& t, std::size_t& at, std::size_t line, int depth) {
+        return stack_guard([&]() {
+            return flow_here(t, at, line, depth);
+        });
+    }
+
+    Value flow_here(const std::string& t, std::size_t& at, std::size_t line, int depth) {
         if (depth > o_.max_depth) {
             bad(line, "nested too deeply");
         }
@@ -1956,6 +1975,12 @@ class YamlWriter {
 
     /** @brief A scalar, an empty container or a 1-D array on one line */
     std::string inline_text(const Value& v) const {
+        return stack_guard([&]() {
+            return inline_text_here(v);
+        });
+    }
+
+    std::string inline_text_here(const Value& v) const {
         switch (v.kind()) {
             case Value::Null:
                 return "null";
@@ -2033,6 +2058,12 @@ class YamlWriter {
 
     /** @brief After "key:" or "- " at column col: the value, inline or as a block below */
     void value_after(const Value& v, int col, bool in_seq) {
+        stack_guard([&]() {
+            value_after_here(v, col, in_seq);
+        });
+    }
+
+    void value_after_here(const Value& v, int col, bool in_seq) {
         const Kind k = block_kind(v);
 
         if (k == kInline) {

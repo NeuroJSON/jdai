@@ -475,6 +475,12 @@ void walk_stubs(Value& v0, const std::string& base, F lookup) {
         }
 
         void go(Value& v) {
+            stack_guard([&]() {
+                go_here(v);
+            });
+        }
+
+        void go_here(Value& v) {
             std::uint64_t k;
 
             if (v.is_object() && v.size() == 1 && stub_ref(v, k)) {

@@ -112,7 +112,15 @@ void ValueBuilder::value(Value&& v) {
 // emit
 // ----------------------------------------------------------------------
 
+void emit_here(const Value& v, Builder& b);
+
 void emit(const Value& v, Builder& b) {
+    stack_guard([&]() {
+        emit_here(v, b);
+    });
+}
+
+void emit_here(const Value& v, Builder& b) {
     switch (v.kind()) {
         case Value::Null:
             b.null();

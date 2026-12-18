@@ -24,6 +24,7 @@
 #include <limits>
 
 #include "jdai/bjdata.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -292,6 +293,12 @@ struct MpReader {
     }
 
     Value value(std::size_t& p) {
+        return stack_guard([&]() {
+            return value_here(p);
+        });
+    }
+
+    Value value_here(std::size_t& p) {
         need(p, 1);
 
         if (++depth > o.max_depth) {
@@ -693,6 +700,12 @@ struct MpWriter {
     }
 
     void any(const Value& v) {
+        stack_guard([&]() {
+            any_here(v);
+        });
+    }
+
+    void any_here(const Value& v) {
         switch (v.kind()) {
             case Value::Null:
                 out.push_back('\xC0');

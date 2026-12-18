@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -19,6 +21,24 @@
     #include <emscripten/threading.h>
 #endif
 
+#if defined(_WIN32)
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+    #include <process.h>
+    #define JDAI_STACK_BOUNDS 1
+#elif (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && !defined(__EMSCRIPTEN__)
+    #include <pthread.h>
+    #if defined(__FreeBSD__)
+        #include <pthread_np.h>
+    #endif
+    #define JDAI_STACK_BOUNDS 1
+#endif
+
 namespace jdai {
 
 namespace {
@@ -26,7 +46,134 @@ namespace {
 std::atomic<int> g_threads(0);
 thread_local int t_share = 0;               // inside a parallel job: this thread's share
 
+#ifdef JDAI_STACK_BOUNDS
+const std::size_t kStackRedZone = std::size_t(128) << 10;   // stack_low below this much left
+const std::size_t kNewStack = std::size_t(8) << 20;         // the stack on_new_stack gives
+
+/** @brief The lowest address the calling thread may use before stack_low says so (0: unknown) */
+std::uintptr_t stack_floor() {
+    std::uintptr_t lo = 0;
+#if defined(_WIN32)
+    ULONG_PTR l = 0, h = 0;
+    ::GetCurrentThreadStackLimits(&l, &h);
+    lo = static_cast<std::uintptr_t>(l);
+#elif defined(__APPLE__)
+    const std::uintptr_t top = reinterpret_cast<std::uintptr_t>(::pthread_get_stackaddr_np(::pthread_self()));
+    lo = top - ::pthread_get_stacksize_np(::pthread_self());
+#else
+    pthread_attr_t a;
+#if defined(__FreeBSD__)
+    ::pthread_attr_init(&a);
+
+    if (::pthread_attr_get_np(::pthread_self(), &a) == 0) {
+#else
+
+    if (::pthread_getattr_np(::pthread_self(), &a) == 0) {
+#endif
+        void* addr = nullptr;
+        std::size_t size = 0;
+
+        if (::pthread_attr_getstack(&a, &addr, &size) == 0) {
+            lo = reinterpret_cast<std::uintptr_t>(addr);
+        }
+
+        ::pthread_attr_destroy(&a);
+    }
+
+#endif
+    return lo ? lo + kStackRedZone : 0;
+}
+
+struct NewStackJob {
+    const std::function<void()>* f;
+    int share;
+    std::exception_ptr error;
+};
+
+#if defined(_WIN32)
+    unsigned __stdcall new_stack_main(void* p)
+#else
+    void* new_stack_main(void* p)
+#endif
+{
+    NewStackJob* j = static_cast<NewStackJob*>(p);
+    t_share = j->share;
+
+    try {
+        (*j->f)();
+    } catch (...) {
+        j->error = std::current_exception();
+    }
+
+    return 0;
+}
+
+#endif
+
 } // namespace
+
+namespace detail {
+
+JDAI_TLS std::uintptr_t t_stack_floor = 0;
+
+#if !defined(__GNUC__) && !defined(__clang__) && !defined(_MSC_VER)
+std::uintptr_t frame_address() {
+    // (an address in this frame, on compilers without a frame-address builtin)
+    volatile char here = 0;
+    const std::uintptr_t a = reinterpret_cast<std::uintptr_t>(&here);
+    return a;
+}
+#endif
+
+std::uintptr_t stack_floor_init() {
+#ifdef JDAI_STACK_BOUNDS
+    const std::uintptr_t f = stack_floor();
+    t_stack_floor = f ? f : 1;
+#else
+    t_stack_floor = 1;
+#endif
+    return t_stack_floor;
+}
+
+} // namespace detail
+
+void on_new_stack(const std::function<void()>& f) {
+#ifdef JDAI_STACK_BOUNDS
+    NewStackJob j;
+    j.f = &f;
+    j.share = t_share;
+#if defined(_WIN32)
+    const uintptr_t h = ::_beginthreadex(nullptr, static_cast<unsigned>(kNewStack), new_stack_main, &j, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+
+    if (!h) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
+
+    ::WaitForSingleObject(reinterpret_cast<HANDLE>(h), INFINITE);
+    ::CloseHandle(reinterpret_cast<HANDLE>(h));
+#else
+    pthread_attr_t a;
+    ::pthread_attr_init(&a);
+    ::pthread_attr_setstacksize(&a, kNewStack);
+    pthread_t t;
+    const int rc = ::pthread_create(&t, &a, new_stack_main, &j);
+    ::pthread_attr_destroy(&a);
+
+    if (rc != 0) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
+
+    ::pthread_join(t, nullptr);
+#endif
+
+    if (j.error) {
+        std::rethrow_exception(j.error);
+    }
+
+#else
+    f();
+#endif
+}
 
 int threads() {
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)

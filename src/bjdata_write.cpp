@@ -26,6 +26,7 @@
 #include "jdai/stream.hpp"
 #include "mmap_internal.hpp"
 #include "ndops.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -634,6 +635,21 @@ struct BjWriter {
         std::vector<std::string> dict;
         char idxtype = 'U';
         std::vector<SoaField> sub;
+
+        SoaField() {}
+        SoaField(const SoaField&) = default;
+        SoaField(SoaField&&) = default;
+        SoaField& operator=(const SoaField&) = default;
+        SoaField& operator=(SoaField&&) = default;
+
+        /** @brief A nested schema freed on a new stack when this one runs low */
+        ~SoaField() {
+            if (JDAI_UNLIKELY(!sub.empty() && stack_low())) {
+                stack_hop([&]() {
+                    std::vector<SoaField>().swap(sub);
+                });
+            }
+        }
     };
 
     /**
@@ -695,6 +711,12 @@ struct BjWriter {
     }
 
     static std::size_t field_bytes(const SoaField& f) {
+        return stack_guard([&]() {
+            return field_bytes_here(f);
+        });
+    }
+
+    static std::size_t field_bytes_here(const SoaField& f) {
         switch (f.kind) {
             case SoaField::Logical:
                 return 1;
@@ -757,6 +779,12 @@ struct BjWriter {
 
     /** @brief Field kinds for columns of values (one column per key); false if they do not qualify */
     bool soa_fields(const std::vector<std::vector<const Value*>>& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
+        return stack_guard([&]() {
+            return soa_fields_here(cols, names, out);
+        });
+    }
+
+    bool soa_fields_here(const std::vector<std::vector<const Value*>>& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
         out.clear();
 
         for (std::size_t f = 0; f < names.size(); ++f) {
@@ -905,6 +933,12 @@ struct BjWriter {
     }
 
     void schema(const std::vector<SoaField>& fs, std::string& s) {
+        stack_guard([&]() {
+            schema_here(fs, s);
+        });
+    }
+
+    void schema_here(const std::vector<SoaField>& fs, std::string& s) {
         s.push_back('{');
 
         for (std::size_t k = 0; k < fs.size(); ++k) {
@@ -1004,8 +1038,14 @@ struct BjWriter {
     }
 
     /** @brief Per-field column bytes; offset tables go to deferred in field order */
-    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row,
-                 std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
+    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row, std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
+        stack_guard([&]() {
+            columns_here(fs, cs, row, parts, deferred);
+        });
+    }
+
+    void columns_here(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row,
+                      std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
         for (std::size_t f = 0; f < fs.size(); ++f) {
             const SoaField& fd = fs[f];
             const std::vector<const Value*>& col = cs[f];
@@ -1163,6 +1203,12 @@ struct BjWriter {
     }
 
     static bool collect(const Value& v, const std::vector<std::uint64_t>& dims, std::size_t level, std::vector<const Value*>& recs) {
+        return stack_guard([&]() {
+            return collect_here(v, dims, level, recs);
+        });
+    }
+
+    static bool collect_here(const Value& v, const std::vector<std::uint64_t>& dims, std::size_t level, std::vector<const Value*>& recs) {
         if (level == dims.size()) {
             if (!v.is_object()) {
                 return false;
@@ -1541,6 +1587,12 @@ struct BjWriter {
     }
 
     void any(const Value& v) {
+        stack_guard([&]() {
+            any_here(v);
+        });
+    }
+
+    void any_here(const Value& v) {
         switch (v.kind()) {
             case Value::Null:
                 put('Z');

@@ -29,6 +29,7 @@
 #include "jdai/mmap.hpp"
 #include "mmap_internal.hpp"
 #include "ryu/ryu.h"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -384,6 +385,12 @@ struct JsonReader {
     }
 
     Value value(std::size_t& p) {
+        return stack_guard([&]() {
+            return value_here(p);
+        });
+    }
+
+    Value value_here(std::size_t& p) {
         p = skip(p);
 
         if (p >= n) {
@@ -460,6 +467,12 @@ struct JsonReader {
     }
 
     void emit(std::size_t& p, Builder& b) {
+        stack_guard([&]() {
+            emit_here(p, b);
+        });
+    }
+
+    void emit_here(std::size_t& p, Builder& b) {
         p = skip(p);
 
         if (p >= n) {
@@ -1087,6 +1100,12 @@ struct JsonWriter {
     }
 
     void any(const Value& v, int level) {
+        stack_guard([&]() {
+            any_here(v, level);
+        });
+    }
+
+    void any_here(const Value& v, int level) {
         switch (v.kind()) {
             case Value::Null:
                 out += "null";

@@ -14,6 +14,7 @@
 #include "jdai/jdai.hpp"
 #include "jdai/mmap.hpp"
 #include "mmap_internal.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -709,7 +710,15 @@ bool fast_table(const std::uint8_t* p, std::size_t n, bool json, std::size_t& at
 }
 
 /** @brief A table among the members of an object, up to depth levels down */
+bool embedded_table_here(const Value& v, int depth, MmapTable& t);
+
 bool embedded_table(const Value& v, int depth, MmapTable& t) {
+    return stack_guard([&]() {
+        return embedded_table_here(v, depth, t);
+    });
+}
+
+bool embedded_table_here(const Value& v, int depth, MmapTable& t) {
     if (!v.is_object()) {
         return false;
     }

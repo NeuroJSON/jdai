@@ -14,6 +14,16 @@
 #include <map>
 #include <unordered_set>
 
+#ifdef _WIN32
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+    #include <process.h>
+#else
+    #include <pthread.h>
+#endif
+
 #include "check.hpp"
 #include "jdai/jdai.h"
 #include "jdai/jdai.hpp"
@@ -1215,6 +1225,121 @@ TEST(json_and_msgpack_corners) {
     const std::string deep(2000, '\x91');
     CHECK_THROWS(parse_msgpack(reinterpret_cast<const std::uint8_t*>(deep.data()), deep.size()));
     CHECK_THROWS(parse_msgpack(reinterpret_cast<const std::uint8_t*>(""), 0));
+}
+
+namespace {
+
+struct SmallStackJob {
+    void (*f)();
+    bool threw;
+};
+
+#ifdef _WIN32
+    unsigned __stdcall small_stack_main(void* p)
+#else
+    void* small_stack_main(void* p)
+#endif
+{
+    SmallStackJob* j = static_cast<SmallStackJob*>(p);
+
+    try {
+        j->f();
+    } catch (...) {
+        j->threw = true;
+    }
+
+    return 0;
+}
+
+/** @brief Run f on a thread with a 256 KiB stack (macOS gives secondary threads 512 KiB) */
+bool on_small_stack(void (*f)()) {
+    SmallStackJob j = {f, false};
+#ifdef _WIN32
+    const uintptr_t h = _beginthreadex(nullptr, 256 << 10, small_stack_main, &j, 0x00010000 /* STACK_SIZE_PARAM_IS_A_RESERVATION */, nullptr);
+
+    if (!h) {
+        return false;
+    }
+
+    WaitForSingleObject(reinterpret_cast<HANDLE>(h), 0xFFFFFFFF);
+    CloseHandle(reinterpret_cast<HANDLE>(h));
+#else
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 256 << 10);
+    pthread_t t;
+
+    if (pthread_create(&t, &a, small_stack_main, &j) != 0) {
+        return false;
+    }
+
+    pthread_join(t, nullptr);
+    pthread_attr_destroy(&a);
+#endif
+    return !j.threw;
+}
+
+bool g_deep_ok = false;
+
+void deep_documents() {
+    // nested 1000 deep (max_depth is 1024): read, written and read back in every format, decoded,
+    // compared and streamed into a builder
+    const std::string obj = [] {
+        std::string s;
+
+        for (int k = 0; k < 1000; ++k) {
+            s += "{\"a\":";
+        }
+
+        return s + "[1]" + std::string(1000, '}');
+    }();
+    const std::string lst = std::string(1000, '[') + "1" + std::string(1000, ']');
+    const Format fs[] = {Format::JSON, Format::BJData, Format::MessagePack, Format::YAML};
+    bool ok = true;
+
+    for (const std::string& text : {
+                obj, lst
+            }) {
+        LoadOptions lo;
+        lo.format = Format::JSON;
+        const Value v = load_bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), lo);
+
+        for (Format f : fs) {
+            SaveOptions so;
+            so.format = f;
+            const std::string b = save_bytes(v, so);
+            LoadOptions l2;
+            l2.format = f;
+            const Value w = load_bytes(reinterpret_cast<const std::uint8_t*>(b.data()), b.size(), l2);
+            ok = ok && w == v;
+            ValueBuilder vb;
+            load_bytes(reinterpret_cast<const std::uint8_t*>(b.data()), b.size(), vb, l2);
+            ok = ok && vb.roots().size() == 1 && vb.roots()[0] == v;
+        }
+
+        ok = ok && jdata_decode(jdata_encode(v)) == v;
+    }
+
+    // a structure-of-arrays schema nested 1000 deep
+    std::string d = "[$";
+
+    for (int i = 0; i < 1000; ++i) {
+        d += std::string("{U\x01" "a", 4);
+    }
+
+    d += "U" + std::string(1000, '}') + std::string("#U\x01\x07", 4);
+    const Value s = parse_bjdata(reinterpret_cast<const std::uint8_t*>(d.data()), d.size());
+    ok = ok && s.is_array() && s.size() == 1;
+    g_deep_ok = ok;
+}
+
+} // namespace
+
+TEST(deep_documents_on_a_small_stack) {
+    // each level of the readers, writers and walks continues on a new stack when the thread's
+    // own runs low, so a 256 KiB thread reads what the main thread reads
+    CHECK(on_small_stack(deep_documents));
+    CHECK(g_deep_ok);
 }
 
 JDAI_TEST_MAIN

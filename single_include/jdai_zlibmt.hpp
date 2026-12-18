@@ -256,9 +256,11 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -272,7 +274,13 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#ifdef _MSC_VER
+    #include <intrin.h>
+#endif
 #include <functional>
+#include <memory>
+#include <utility>
 
 namespace jdai {
 
@@ -295,11 +303,130 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
  */
 void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
+#if defined(__GNUC__) || defined(__clang__)
+    #define JDAI_COLD __attribute__((noinline, cold))
+    #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#elif defined(_MSC_VER)
+    #define JDAI_COLD __declspec(noinline)
+    #define JDAI_UNLIKELY(x) (x)
+#else
+    #define JDAI_COLD
+    #define JDAI_UNLIKELY(x) (x)
+#endif
+
+// the stack floor is read on every guarded call: a plain TLS word (no C++ thread_local init
+// wrapper; the initial-exec model, one load, also in a shared library), and the frame address
+// rather than a local's (which would add a stack-protector canary to every caller)
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__ELF__)
+    #define JDAI_TLS __thread __attribute__((tls_model("initial-exec")))
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(__GNUC__) || defined(__clang__)
+    #define JDAI_TLS __thread
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(_MSC_VER)
+    #define JDAI_TLS __declspec(thread)
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress())
+#else
+    #define JDAI_TLS thread_local
+    #define JDAI_FRAME_ADDRESS() jdai::detail::frame_address()
+#endif
+
+namespace detail {
+
+/** @brief The lowest address the calling thread's stack may reach before stack_low says so; 0
+ *  until stack_floor_init has set it (1 where the bounds are unknown: never low) */
+extern JDAI_TLS std::uintptr_t t_stack_floor;
+std::uintptr_t stack_floor_init();
+std::uintptr_t frame_address();
+
+} // namespace detail
+
+/** @brief Whether the calling thread has less than 128 KiB of stack left (always false where its
+ *  stack bounds are unknown) */
+inline bool stack_low() {
+    std::uintptr_t f = detail::t_stack_floor;
+
+    if (JDAI_UNLIKELY(!f)) {
+        f = detail::stack_floor_init();
+    }
+
+    return JDAI_FRAME_ADDRESS() < f;
+}
+
+/** @brief Run f on a new thread with an 8 MiB stack and wait for it; its exception is rethrown
+ *  here. The thread keeps the caller's share of jdai::threads(). */
+void on_new_stack(const std::function<void()>& f);
+
+namespace detail {
+
+template <typename R>
+struct NewStack {
+    template <typename F>
+    JDAI_COLD static R run(F& f) {
+        std::unique_ptr<R> r;
+        on_new_stack([&]() {
+            r.reset(new R(f()));
+        });
+        return std::move(*r);
+    }
+};
+
+template <>
+struct NewStack<void> {
+    template <typename F>
+    JDAI_COLD static void run(F& f) {
+        on_new_stack([&]() {
+            f();
+        });
+    }
+};
+
+} // namespace detail
+
+/** @brief f() on a new 8 MiB stack (out of line: the callers' hot paths stay small) */
+template <typename F>
+JDAI_COLD auto stack_hop(F&& f) -> decltype(f()) {
+    return detail::NewStack<decltype(f())>::run(f);
+}
+
+/**
+ * @brief f(), on a new 8 MiB stack when the calling thread's is nearly used up: wrapped around
+ *  each level of a recursive reader, writer or walk, a document nested to max_depth reads on a
+ *  small-stack thread (512 KiB on macOS secondary threads, 128 KiB with musl) as it does on the
+ *  main thread, rather than overflowing it. Otherwise it costs a comparison.
+ */
+template <typename F>
+auto stack_guard(F&& f) -> decltype(f()) {
+    if (JDAI_UNLIKELY(stack_low())) {
+        return detail::NewStack<decltype(f())>::run(f);
+    }
+
+    return f();
+}
+
 } // namespace jdai
 
 
 #if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
     #include <emscripten/threading.h>
+#endif
+
+#if defined(_WIN32)
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+    #include <process.h>
+    #define JDAI_STACK_BOUNDS 1
+#elif (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && !defined(__EMSCRIPTEN__)
+    #include <pthread.h>
+    #if defined(__FreeBSD__)
+        #include <pthread_np.h>
+    #endif
+    #define JDAI_STACK_BOUNDS 1
 #endif
 
 namespace jdai {
@@ -309,7 +436,134 @@ namespace {
 std::atomic<int> g_threads(0);
 thread_local int t_share = 0;               // inside a parallel job: this thread's share
 
+#ifdef JDAI_STACK_BOUNDS
+const std::size_t kStackRedZone = std::size_t(128) << 10;   // stack_low below this much left
+const std::size_t kNewStack = std::size_t(8) << 20;         // the stack on_new_stack gives
+
+/** @brief The lowest address the calling thread may use before stack_low says so (0: unknown) */
+std::uintptr_t stack_floor() {
+    std::uintptr_t lo = 0;
+#if defined(_WIN32)
+    ULONG_PTR l = 0, h = 0;
+    ::GetCurrentThreadStackLimits(&l, &h);
+    lo = static_cast<std::uintptr_t>(l);
+#elif defined(__APPLE__)
+    const std::uintptr_t top = reinterpret_cast<std::uintptr_t>(::pthread_get_stackaddr_np(::pthread_self()));
+    lo = top - ::pthread_get_stacksize_np(::pthread_self());
+#else
+    pthread_attr_t a;
+#if defined(__FreeBSD__)
+    ::pthread_attr_init(&a);
+
+    if (::pthread_attr_get_np(::pthread_self(), &a) == 0) {
+#else
+
+    if (::pthread_getattr_np(::pthread_self(), &a) == 0) {
+#endif
+        void* addr = nullptr;
+        std::size_t size = 0;
+
+        if (::pthread_attr_getstack(&a, &addr, &size) == 0) {
+            lo = reinterpret_cast<std::uintptr_t>(addr);
+        }
+
+        ::pthread_attr_destroy(&a);
+    }
+
+#endif
+    return lo ? lo + kStackRedZone : 0;
+}
+
+struct NewStackJob {
+    const std::function<void()>* f;
+    int share;
+    std::exception_ptr error;
+};
+
+#if defined(_WIN32)
+    unsigned __stdcall new_stack_main(void* p)
+#else
+    void* new_stack_main(void* p)
+#endif
+{
+    NewStackJob* j = static_cast<NewStackJob*>(p);
+    t_share = j->share;
+
+    try {
+        (*j->f)();
+    } catch (...) {
+        j->error = std::current_exception();
+    }
+
+    return 0;
+}
+
+#endif
+
 } // namespace
+
+namespace detail {
+
+JDAI_TLS std::uintptr_t t_stack_floor = 0;
+
+#if !defined(__GNUC__) && !defined(__clang__) && !defined(_MSC_VER)
+std::uintptr_t frame_address() {
+    // (an address in this frame, on compilers without a frame-address builtin)
+    volatile char here = 0;
+    const std::uintptr_t a = reinterpret_cast<std::uintptr_t>(&here);
+    return a;
+}
+#endif
+
+std::uintptr_t stack_floor_init() {
+#ifdef JDAI_STACK_BOUNDS
+    const std::uintptr_t f = stack_floor();
+    t_stack_floor = f ? f : 1;
+#else
+    t_stack_floor = 1;
+#endif
+    return t_stack_floor;
+}
+
+} // namespace detail
+
+void on_new_stack(const std::function<void()>& f) {
+#ifdef JDAI_STACK_BOUNDS
+    NewStackJob j;
+    j.f = &f;
+    j.share = t_share;
+#if defined(_WIN32)
+    const uintptr_t h = ::_beginthreadex(nullptr, static_cast<unsigned>(kNewStack), new_stack_main, &j, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+
+    if (!h) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
+
+    ::WaitForSingleObject(reinterpret_cast<HANDLE>(h), INFINITE);
+    ::CloseHandle(reinterpret_cast<HANDLE>(h));
+#else
+    pthread_attr_t a;
+    ::pthread_attr_init(&a);
+    ::pthread_attr_setstacksize(&a, kNewStack);
+    pthread_t t;
+    const int rc = ::pthread_create(&t, &a, new_stack_main, &j);
+    ::pthread_attr_destroy(&a);
+
+    if (rc != 0) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
+
+    ::pthread_join(t, nullptr);
+#endif
+
+    if (j.error) {
+        std::rethrow_exception(j.error);
+    }
+
+#else
+    f();
+#endif
+}
 
 int threads() {
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)

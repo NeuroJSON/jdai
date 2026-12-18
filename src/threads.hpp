@@ -6,7 +6,13 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#ifdef _MSC_VER
+    #include <intrin.h>
+#endif
 #include <functional>
+#include <memory>
+#include <utility>
 
 namespace jdai {
 
@@ -28,5 +34,106 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
  * loop, so a synchronous call that kept starting threads would run out of them.
  */
 void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
+
+#if defined(__GNUC__) || defined(__clang__)
+    #define JDAI_COLD __attribute__((noinline, cold))
+    #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#elif defined(_MSC_VER)
+    #define JDAI_COLD __declspec(noinline)
+    #define JDAI_UNLIKELY(x) (x)
+#else
+    #define JDAI_COLD
+    #define JDAI_UNLIKELY(x) (x)
+#endif
+
+// the stack floor is read on every guarded call: a plain TLS word (no C++ thread_local init
+// wrapper; the initial-exec model, one load, also in a shared library), and the frame address
+// rather than a local's (which would add a stack-protector canary to every caller)
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__ELF__)
+    #define JDAI_TLS __thread __attribute__((tls_model("initial-exec")))
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(__GNUC__) || defined(__clang__)
+    #define JDAI_TLS __thread
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(_MSC_VER)
+    #define JDAI_TLS __declspec(thread)
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress())
+#else
+    #define JDAI_TLS thread_local
+    #define JDAI_FRAME_ADDRESS() jdai::detail::frame_address()
+#endif
+
+namespace detail {
+
+/** @brief The lowest address the calling thread's stack may reach before stack_low says so; 0
+ *  until stack_floor_init has set it (1 where the bounds are unknown: never low) */
+extern JDAI_TLS std::uintptr_t t_stack_floor;
+std::uintptr_t stack_floor_init();
+std::uintptr_t frame_address();
+
+} // namespace detail
+
+/** @brief Whether the calling thread has less than 128 KiB of stack left (always false where its
+ *  stack bounds are unknown) */
+inline bool stack_low() {
+    std::uintptr_t f = detail::t_stack_floor;
+
+    if (JDAI_UNLIKELY(!f)) {
+        f = detail::stack_floor_init();
+    }
+
+    return JDAI_FRAME_ADDRESS() < f;
+}
+
+/** @brief Run f on a new thread with an 8 MiB stack and wait for it; its exception is rethrown
+ *  here. The thread keeps the caller's share of jdai::threads(). */
+void on_new_stack(const std::function<void()>& f);
+
+namespace detail {
+
+template <typename R>
+struct NewStack {
+    template <typename F>
+    JDAI_COLD static R run(F& f) {
+        std::unique_ptr<R> r;
+        on_new_stack([&]() {
+            r.reset(new R(f()));
+        });
+        return std::move(*r);
+    }
+};
+
+template <>
+struct NewStack<void> {
+    template <typename F>
+    JDAI_COLD static void run(F& f) {
+        on_new_stack([&]() {
+            f();
+        });
+    }
+};
+
+} // namespace detail
+
+/** @brief f() on a new 8 MiB stack (out of line: the callers' hot paths stay small) */
+template <typename F>
+JDAI_COLD auto stack_hop(F&& f) -> decltype(f()) {
+    return detail::NewStack<decltype(f())>::run(f);
+}
+
+/**
+ * @brief f(), on a new 8 MiB stack when the calling thread's is nearly used up: wrapped around
+ *  each level of a recursive reader, writer or walk, a document nested to max_depth reads on a
+ *  small-stack thread (512 KiB on macOS secondary threads, 128 KiB with musl) as it does on the
+ *  main thread, rather than overflowing it. Otherwise it costs a comparison.
+ */
+template <typename F>
+auto stack_guard(F&& f) -> decltype(f()) {
+    if (JDAI_UNLIKELY(stack_low())) {
+        return detail::NewStack<decltype(f())>::run(f);
+    }
+
+    return f();
+}
 
 } // namespace jdai

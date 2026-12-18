@@ -468,6 +468,19 @@ struct StrP {
 
 struct ArrP {
     std::vector<Value> a;
+
+    ArrP() {}
+    ArrP(const ArrP& o) : a(o.a) {}
+
+    /** @brief Its items freed on a new stack when this one runs low: freeing a nested tree
+     *  recurses once per level, as reading it does */
+    ~ArrP() {
+        if (JDAI_UNLIKELY(!a.empty() && stack_low())) {
+            stack_hop([&]() {
+                std::vector<Value>().swap(a);
+            });
+        }
+    }
 };
 
 /** @brief An object's members, and for one of kIndexMin or more members an index of their names:
@@ -486,6 +499,15 @@ struct ObjP {
 
     ObjP() {}
     ObjP(const ObjP& o) : m(o.m) {}
+
+    /** @brief Its members freed on a new stack when this one runs low (as ArrP's items) */
+    ~ObjP() {
+        if (JDAI_UNLIKELY(!m.empty() && stack_low())) {
+            stack_hop([&]() {
+                Members().swap(m);
+            });
+        }
+    }
 
     void drop() {
         std::lock_guard<std::mutex> g(lock);
@@ -1308,11 +1330,15 @@ bool Value::operator==(const Value& o) const {
         case BigNum:
             return PS(p_) == PS(o.p_);
 
-        case Array:
-            return PA(p_) == PA(o.p_);
+        case Array:     // (nested values compared on a new stack when this one runs low)
+            return stack_guard([&]() {
+                return PA(p_) == PA(o.p_);
+            });
 
         case Object:
-            return PM(p_) == PM(o.p_);
+            return stack_guard([&]() {
+                return PM(p_) == PM(o.p_);
+            });
 
         case Ext:
             return PE(p_).type == PE(o.p_).type && PE(p_).bytes == PE(o.p_).bytes;

@@ -5948,9 +5948,11 @@ char* f2s(float f) {
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -5964,7 +5966,13 @@ char* f2s(float f) {
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#ifdef _MSC_VER
+    #include <intrin.h>
+#endif
 #include <functional>
+#include <memory>
+#include <utility>
 
 namespace jdai {
 
@@ -5987,11 +5995,130 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
  */
 void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
+#if defined(__GNUC__) || defined(__clang__)
+    #define JDAI_COLD __attribute__((noinline, cold))
+    #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#elif defined(_MSC_VER)
+    #define JDAI_COLD __declspec(noinline)
+    #define JDAI_UNLIKELY(x) (x)
+#else
+    #define JDAI_COLD
+    #define JDAI_UNLIKELY(x) (x)
+#endif
+
+// the stack floor is read on every guarded call: a plain TLS word (no C++ thread_local init
+// wrapper; the initial-exec model, one load, also in a shared library), and the frame address
+// rather than a local's (which would add a stack-protector canary to every caller)
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__ELF__)
+    #define JDAI_TLS __thread __attribute__((tls_model("initial-exec")))
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(__GNUC__) || defined(__clang__)
+    #define JDAI_TLS __thread
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(_MSC_VER)
+    #define JDAI_TLS __declspec(thread)
+    #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress())
+#else
+    #define JDAI_TLS thread_local
+    #define JDAI_FRAME_ADDRESS() jdai::detail::frame_address()
+#endif
+
+namespace detail {
+
+/** @brief The lowest address the calling thread's stack may reach before stack_low says so; 0
+ *  until stack_floor_init has set it (1 where the bounds are unknown: never low) */
+extern JDAI_TLS std::uintptr_t t_stack_floor;
+std::uintptr_t stack_floor_init();
+std::uintptr_t frame_address();
+
+} // namespace detail
+
+/** @brief Whether the calling thread has less than 128 KiB of stack left (always false where its
+ *  stack bounds are unknown) */
+inline bool stack_low() {
+    std::uintptr_t f = detail::t_stack_floor;
+
+    if (JDAI_UNLIKELY(!f)) {
+        f = detail::stack_floor_init();
+    }
+
+    return JDAI_FRAME_ADDRESS() < f;
+}
+
+/** @brief Run f on a new thread with an 8 MiB stack and wait for it; its exception is rethrown
+ *  here. The thread keeps the caller's share of jdai::threads(). */
+void on_new_stack(const std::function<void()>& f);
+
+namespace detail {
+
+template <typename R>
+struct NewStack {
+    template <typename F>
+    JDAI_COLD static R run(F& f) {
+        std::unique_ptr<R> r;
+        on_new_stack([&]() {
+            r.reset(new R(f()));
+        });
+        return std::move(*r);
+    }
+};
+
+template <>
+struct NewStack<void> {
+    template <typename F>
+    JDAI_COLD static void run(F& f) {
+        on_new_stack([&]() {
+            f();
+        });
+    }
+};
+
+} // namespace detail
+
+/** @brief f() on a new 8 MiB stack (out of line: the callers' hot paths stay small) */
+template <typename F>
+JDAI_COLD auto stack_hop(F&& f) -> decltype(f()) {
+    return detail::NewStack<decltype(f())>::run(f);
+}
+
+/**
+ * @brief f(), on a new 8 MiB stack when the calling thread's is nearly used up: wrapped around
+ *  each level of a recursive reader, writer or walk, a document nested to max_depth reads on a
+ *  small-stack thread (512 KiB on macOS secondary threads, 128 KiB with musl) as it does on the
+ *  main thread, rather than overflowing it. Otherwise it costs a comparison.
+ */
+template <typename F>
+auto stack_guard(F&& f) -> decltype(f()) {
+    if (JDAI_UNLIKELY(stack_low())) {
+        return detail::NewStack<decltype(f())>::run(f);
+    }
+
+    return f();
+}
+
 } // namespace jdai
 
 
 #if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
     #include <emscripten/threading.h>
+#endif
+
+#if defined(_WIN32)
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+    #include <process.h>
+    #define JDAI_STACK_BOUNDS 1
+#elif (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && !defined(__EMSCRIPTEN__)
+    #include <pthread.h>
+    #if defined(__FreeBSD__)
+        #include <pthread_np.h>
+    #endif
+    #define JDAI_STACK_BOUNDS 1
 #endif
 
 namespace jdai {
@@ -6001,7 +6128,134 @@ namespace {
 std::atomic<int> g_threads(0);
 thread_local int t_share = 0;               // inside a parallel job: this thread's share
 
+#ifdef JDAI_STACK_BOUNDS
+const std::size_t kStackRedZone = std::size_t(128) << 10;   // stack_low below this much left
+const std::size_t kNewStack = std::size_t(8) << 20;         // the stack on_new_stack gives
+
+/** @brief The lowest address the calling thread may use before stack_low says so (0: unknown) */
+std::uintptr_t stack_floor() {
+    std::uintptr_t lo = 0;
+#if defined(_WIN32)
+    ULONG_PTR l = 0, h = 0;
+    ::GetCurrentThreadStackLimits(&l, &h);
+    lo = static_cast<std::uintptr_t>(l);
+#elif defined(__APPLE__)
+    const std::uintptr_t top = reinterpret_cast<std::uintptr_t>(::pthread_get_stackaddr_np(::pthread_self()));
+    lo = top - ::pthread_get_stacksize_np(::pthread_self());
+#else
+    pthread_attr_t a;
+#if defined(__FreeBSD__)
+    ::pthread_attr_init(&a);
+
+    if (::pthread_attr_get_np(::pthread_self(), &a) == 0) {
+#else
+
+    if (::pthread_getattr_np(::pthread_self(), &a) == 0) {
+#endif
+        void* addr = nullptr;
+        std::size_t size = 0;
+
+        if (::pthread_attr_getstack(&a, &addr, &size) == 0) {
+            lo = reinterpret_cast<std::uintptr_t>(addr);
+        }
+
+        ::pthread_attr_destroy(&a);
+    }
+
+#endif
+    return lo ? lo + kStackRedZone : 0;
+}
+
+struct NewStackJob {
+    const std::function<void()>* f;
+    int share;
+    std::exception_ptr error;
+};
+
+#if defined(_WIN32)
+    unsigned __stdcall new_stack_main(void* p)
+#else
+    void* new_stack_main(void* p)
+#endif
+{
+    NewStackJob* j = static_cast<NewStackJob*>(p);
+    t_share = j->share;
+
+    try {
+        (*j->f)();
+    } catch (...) {
+        j->error = std::current_exception();
+    }
+
+    return 0;
+}
+
+#endif
+
 } // namespace
+
+namespace detail {
+
+JDAI_TLS std::uintptr_t t_stack_floor = 0;
+
+#if !defined(__GNUC__) && !defined(__clang__) && !defined(_MSC_VER)
+std::uintptr_t frame_address() {
+    // (an address in this frame, on compilers without a frame-address builtin)
+    volatile char here = 0;
+    const std::uintptr_t a = reinterpret_cast<std::uintptr_t>(&here);
+    return a;
+}
+#endif
+
+std::uintptr_t stack_floor_init() {
+#ifdef JDAI_STACK_BOUNDS
+    const std::uintptr_t f = stack_floor();
+    t_stack_floor = f ? f : 1;
+#else
+    t_stack_floor = 1;
+#endif
+    return t_stack_floor;
+}
+
+} // namespace detail
+
+void on_new_stack(const std::function<void()>& f) {
+#ifdef JDAI_STACK_BOUNDS
+    NewStackJob j;
+    j.f = &f;
+    j.share = t_share;
+#if defined(_WIN32)
+    const uintptr_t h = ::_beginthreadex(nullptr, static_cast<unsigned>(kNewStack), new_stack_main, &j, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+
+    if (!h) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
+
+    ::WaitForSingleObject(reinterpret_cast<HANDLE>(h), INFINITE);
+    ::CloseHandle(reinterpret_cast<HANDLE>(h));
+#else
+    pthread_attr_t a;
+    ::pthread_attr_init(&a);
+    ::pthread_attr_setstacksize(&a, kNewStack);
+    pthread_t t;
+    const int rc = ::pthread_create(&t, &a, new_stack_main, &j);
+    ::pthread_attr_destroy(&a);
+
+    if (rc != 0) {
+        throw std::runtime_error("jdai: cannot start a thread for a deeply nested document");
+    }
+
+    ::pthread_join(t, nullptr);
+#endif
+
+    if (j.error) {
+        std::rethrow_exception(j.error);
+    }
+
+#else
+    f();
+#endif
+}
 
 int threads() {
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
@@ -13517,6 +13771,19 @@ struct StrP {
 
 struct ArrP {
     std::vector<Value> a;
+
+    ArrP() {}
+    ArrP(const ArrP& o) : a(o.a) {}
+
+    /** @brief Its items freed on a new stack when this one runs low: freeing a nested tree
+     *  recurses once per level, as reading it does */
+    ~ArrP() {
+        if (JDAI_UNLIKELY(!a.empty() && stack_low())) {
+            stack_hop([&]() {
+                std::vector<Value>().swap(a);
+            });
+        }
+    }
 };
 
 /** @brief An object's members, and for one of kIndexMin or more members an index of their names:
@@ -13535,6 +13802,15 @@ struct ObjP {
 
     ObjP() {}
     ObjP(const ObjP& o) : m(o.m) {}
+
+    /** @brief Its members freed on a new stack when this one runs low (as ArrP's items) */
+    ~ObjP() {
+        if (JDAI_UNLIKELY(!m.empty() && stack_low())) {
+            stack_hop([&]() {
+                Members().swap(m);
+            });
+        }
+    }
 
     void drop() {
         std::lock_guard<std::mutex> g(lock);
@@ -14357,11 +14633,15 @@ bool Value::operator==(const Value& o) const {
         case BigNum:
             return PS(p_) == PS(o.p_);
 
-        case Array:
-            return PA(p_) == PA(o.p_);
+        case Array:     // (nested values compared on a new stack when this one runs low)
+            return stack_guard([&]() {
+                return PA(p_) == PA(o.p_);
+            });
 
         case Object:
-            return PM(p_) == PM(o.p_);
+            return stack_guard([&]() {
+                return PM(p_) == PM(o.p_);
+            });
 
         case Ext:
             return PE(p_).type == PE(o.p_).type && PE(p_).bytes == PE(o.p_).bytes;
@@ -15043,6 +15323,11 @@ std::vector<std::uint64_t> Grid::meeting(const std::vector<std::uint64_t>& lo, c
 void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi,
                      std::uint8_t* out) const {
     const std::size_t nd = full.size();
+
+    if (nd == 0) {
+        return;                             // (no grid has no dimensions; ext[nd - 1] below needs one)
+    }
+
     std::vector<std::uint64_t> o, e;
     tile(c, o, e);
     // the intersection, in tile coordinates and in region coordinates
@@ -15220,7 +15505,15 @@ void ValueBuilder::value(Value&& v) {
 // emit
 // ----------------------------------------------------------------------
 
+void emit_here(const Value& v, Builder& b);
+
 void emit(const Value& v, Builder& b) {
+    stack_guard([&]() {
+        emit_here(v, b);
+    });
+}
+
+void emit_here(const Value& v, Builder& b) {
     switch (v.kind()) {
         case Value::Null:
             b.null();
@@ -19941,6 +20234,12 @@ struct JsonReader {
     }
 
     Value value(std::size_t& p) {
+        return stack_guard([&]() {
+            return value_here(p);
+        });
+    }
+
+    Value value_here(std::size_t& p) {
         p = skip(p);
 
         if (p >= n) {
@@ -20017,6 +20316,12 @@ struct JsonReader {
     }
 
     void emit(std::size_t& p, Builder& b) {
+        stack_guard([&]() {
+            emit_here(p, b);
+        });
+    }
+
+    void emit_here(std::size_t& p, Builder& b) {
         p = skip(p);
 
         if (p >= n) {
@@ -20644,6 +20949,12 @@ struct JsonWriter {
     }
 
     void any(const Value& v, int level) {
+        stack_guard([&]() {
+            any_here(v, level);
+        });
+    }
+
+    void any_here(const Value& v, int level) {
         switch (v.kind()) {
             case Value::Null:
                 out += "null";
@@ -21496,6 +21807,12 @@ class Parser {
     }
 
     static std::uint64_t expansion(const Value& v, std::unordered_map<const void*, std::uint64_t>& seen) {
+        return stack_guard([&]() {
+            return expansion_here(v, seen);
+        });
+    }
+
+    static std::uint64_t expansion_here(const Value& v, std::unordered_map<const void*, std::uint64_t>& seen) {
         const void* key = v.is_array() ? static_cast<const void*>(&v.array_items())
                           : v.is_object() ? static_cast<const void*>(&v.members())
                           : nullptr;
@@ -21599,6 +21916,12 @@ class Parser {
      * sequence or an inline value); a missing node (the next line not deeper) is null
      */
     Value block(int parent, int depth) {
+        return stack_guard([&]() {
+            return block_here(parent, depth);
+        });
+    }
+
+    Value block_here(int parent, int depth) {
         if (depth > o_.max_depth) {
             bad(i_, "nested too deeply");
         }
@@ -22437,6 +22760,12 @@ class Parser {
 
     /** @brief A flow node at t[at]: [..], {..}, a quoted or plain scalar, an alias */
     Value flow(const std::string& t, std::size_t& at, std::size_t line, int depth) {
+        return stack_guard([&]() {
+            return flow_here(t, at, line, depth);
+        });
+    }
+
+    Value flow_here(const std::string& t, std::size_t& at, std::size_t line, int depth) {
         if (depth > o_.max_depth) {
             bad(line, "nested too deeply");
         }
@@ -22830,6 +23159,12 @@ class YamlWriter {
 
     /** @brief A scalar, an empty container or a 1-D array on one line */
     std::string inline_text(const Value& v) const {
+        return stack_guard([&]() {
+            return inline_text_here(v);
+        });
+    }
+
+    std::string inline_text_here(const Value& v) const {
         switch (v.kind()) {
             case Value::Null:
                 return "null";
@@ -22907,6 +23242,12 @@ class YamlWriter {
 
     /** @brief After "key:" or "- " at column col: the value, inline or as a block below */
     void value_after(const Value& v, int col, bool in_seq) {
+        stack_guard([&]() {
+            value_after_here(v, col, in_seq);
+        });
+    }
+
+    void value_after_here(const Value& v, int col, bool in_seq) {
         const Kind k = block_kind(v);
 
         if (k == kInline) {
@@ -23132,6 +23473,21 @@ struct Field {
     // where record e's bytes are: col + e * stride (set per payload; not for '{' or '[')
     const std::uint8_t* col = nullptr;
     std::size_t stride = 0;
+
+    Field() {}
+    Field(const Field&) = default;
+    Field(Field&&) = default;
+    Field& operator=(const Field&) = default;
+    Field& operator=(Field&&) = default;
+
+    /** @brief A nested schema freed on a new stack when this one runs low */
+    ~Field() {
+        if (JDAI_UNLIKELY(!sub.empty() && stack_low())) {
+            stack_hop([&]() {
+                std::vector<Field>().swap(sub);
+            });
+        }
+    }
 };
 
 struct BjReader {
@@ -23423,6 +23779,12 @@ struct BjReader {
     }
 
     Value value() {
+        return stack_guard([&]() {
+            return value_here();
+        });
+    }
+
+    Value value_here() {
         skip_noop();
 
         if (++depth > o.max_depth) {
@@ -23453,6 +23815,12 @@ struct BjReader {
     }
 
     void emit(Builder& b) {
+        stack_guard([&]() {
+            emit_here(b);
+        });
+    }
+
+    void emit_here(Builder& b) {
         skip_noop();
 
         if (++depth > o.max_depth) {
@@ -23942,6 +24310,12 @@ struct BjReader {
     /** @brief One type-spec of a schema (after its name, if any); nested object and array
      *  fields count toward max_depth as nested containers do */
     void type_spec(Field& f) {
+        stack_guard([&]() {
+            type_spec_here(f);
+        });
+    }
+
+    void type_spec_here(Field& f) {
         if (++depth > o.max_depth) {
             bad("the schema is nested too deeply");
         }
@@ -24054,6 +24428,12 @@ struct BjReader {
     }
 
     void collect_offsets(std::vector<Field>& fs) {
+        stack_guard([&]() {
+            collect_offsets_here(fs);
+        });
+    }
+
+    void collect_offsets_here(std::vector<Field>& fs) {
         for (std::size_t k = 0; k < fs.size(); ++k) {
             if (fs[k].kind == 'O') {
                 offset_fields.push_back(&fs[k]);
@@ -24075,6 +24455,12 @@ struct BjReader {
 
     /** @brief The value of field f for the record whose field bytes start at q */
     Value field_value(const Field& f, const std::uint8_t* q, const std::vector<TextTable>& tables, std::uint64_t count) const {
+        return stack_guard([&]() {
+            return field_value_here(f, q, tables, count);
+        });
+    }
+
+    Value field_value_here(const Field& f, const std::uint8_t* q, const std::vector<TextTable>& tables, std::uint64_t count) const {
         switch (f.kind) {
             case 'f':
                 return number_at(dtype_marker(f.dt), q);
@@ -24123,6 +24509,12 @@ struct BjReader {
     /** @brief An array field of one element type throughout, in a rectangular shape: its leaf
      *  elements (row-major) and its dims; false for a ragged or mixed-type one */
     static bool uniform(const Field& f, DType& dt, bool& bools, std::vector<std::uint64_t>& shape, std::vector<const Field*>& leaves) {
+        return stack_guard([&]() {
+            return uniform_here(f, dt, bools, shape, leaves);
+        });
+    }
+
+    static bool uniform_here(const Field& f, DType& dt, bool& bools, std::vector<std::uint64_t>& shape, std::vector<const Field*>& leaves) {
         shape.assign(1, f.sub.size());
         leaves.clear();
         std::vector<std::uint64_t> inner;
@@ -24179,6 +24571,12 @@ struct BjReader {
     /** @brief Field f of record e: a leaf from its column; a nested object or array from the
      *  columns of its members or elements (spec: every leaf is a column of its own) */
     Value record_value(const Field& f, std::uint64_t e, const std::vector<TextTable>& tables, std::uint64_t count) const {
+        return stack_guard([&]() {
+            return record_value_here(f, e, tables, count);
+        });
+    }
+
+    Value record_value_here(const Field& f, std::uint64_t e, const std::vector<TextTable>& tables, std::uint64_t count) const {
         if (f.kind == '{') {
             Members m;
             m.reserve(f.sub.size());
@@ -24233,8 +24631,14 @@ struct BjReader {
 
     /** @brief Where each field's bytes lie: interleaved records (rec bytes apart) or columns, one
      *  one per leaf (a member of a nested object, an element of an array field), in schema order */
-    static void place(std::vector<Field>& fs, const std::uint8_t* base, std::size_t rec, bool columnar, std::uint64_t count,
-                      std::size_t& inrec, std::size_t& colstart) {
+    static void place(std::vector<Field>& fs, const std::uint8_t* base, std::size_t rec, bool columnar, std::uint64_t count, std::size_t& inrec, std::size_t& colstart) {
+        stack_guard([&]() {
+            place_here(fs, base, rec, columnar, count, inrec, colstart);
+        });
+    }
+
+    static void place_here(std::vector<Field>& fs, const std::uint8_t* base, std::size_t rec, bool columnar, std::uint64_t count,
+                           std::size_t& inrec, std::size_t& colstart) {
         for (std::size_t k = 0; k < fs.size(); ++k) {
             Field& f = fs[k];
 
@@ -24253,8 +24657,14 @@ struct BjReader {
     }
 
     /** @brief A column (soa_columns): the field's values for all records */
-    Value field_column(const Field& f, std::uint64_t count, const std::vector<std::uint64_t>& dims, Order order,
-                       const std::vector<TextTable>& tables) const {
+    Value field_column(const Field& f, std::uint64_t count, const std::vector<std::uint64_t>& dims, Order order, const std::vector<TextTable>& tables) const {
+        return stack_guard([&]() {
+            return field_column_here(f, count, dims, order, tables);
+        });
+    }
+
+    Value field_column_here(const Field& f, std::uint64_t count, const std::vector<std::uint64_t>& dims, Order order,
+                            const std::vector<TextTable>& tables) const {
         if (f.kind == '{') {
             Members m;
 
@@ -25235,6 +25645,21 @@ struct BjWriter {
         std::vector<std::string> dict;
         char idxtype = 'U';
         std::vector<SoaField> sub;
+
+        SoaField() {}
+        SoaField(const SoaField&) = default;
+        SoaField(SoaField&&) = default;
+        SoaField& operator=(const SoaField&) = default;
+        SoaField& operator=(SoaField&&) = default;
+
+        /** @brief A nested schema freed on a new stack when this one runs low */
+        ~SoaField() {
+            if (JDAI_UNLIKELY(!sub.empty() && stack_low())) {
+                stack_hop([&]() {
+                    std::vector<SoaField>().swap(sub);
+                });
+            }
+        }
     };
 
     /**
@@ -25296,6 +25721,12 @@ struct BjWriter {
     }
 
     static std::size_t field_bytes(const SoaField& f) {
+        return stack_guard([&]() {
+            return field_bytes_here(f);
+        });
+    }
+
+    static std::size_t field_bytes_here(const SoaField& f) {
         switch (f.kind) {
             case SoaField::Logical:
                 return 1;
@@ -25358,6 +25789,12 @@ struct BjWriter {
 
     /** @brief Field kinds for columns of values (one column per key); false if they do not qualify */
     bool soa_fields(const std::vector<std::vector<const Value*>>& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
+        return stack_guard([&]() {
+            return soa_fields_here(cols, names, out);
+        });
+    }
+
+    bool soa_fields_here(const std::vector<std::vector<const Value*>>& cols, const std::vector<std::string>& names, std::vector<SoaField>& out) const {
         out.clear();
 
         for (std::size_t f = 0; f < names.size(); ++f) {
@@ -25506,6 +25943,12 @@ struct BjWriter {
     }
 
     void schema(const std::vector<SoaField>& fs, std::string& s) {
+        stack_guard([&]() {
+            schema_here(fs, s);
+        });
+    }
+
+    void schema_here(const std::vector<SoaField>& fs, std::string& s) {
         s.push_back('{');
 
         for (std::size_t k = 0; k < fs.size(); ++k) {
@@ -25605,8 +26048,14 @@ struct BjWriter {
     }
 
     /** @brief Per-field column bytes; offset tables go to deferred in field order */
-    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row,
-                 std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
+    void columns(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row, std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
+        stack_guard([&]() {
+            columns_here(fs, cs, row, parts, deferred);
+        });
+    }
+
+    void columns_here(const std::vector<SoaField>& fs, const std::vector<std::vector<const Value*>>& cs, bool row,
+                      std::vector<std::string>& parts, std::vector<std::string>& deferred) const {
         for (std::size_t f = 0; f < fs.size(); ++f) {
             const SoaField& fd = fs[f];
             const std::vector<const Value*>& col = cs[f];
@@ -25764,6 +26213,12 @@ struct BjWriter {
     }
 
     static bool collect(const Value& v, const std::vector<std::uint64_t>& dims, std::size_t level, std::vector<const Value*>& recs) {
+        return stack_guard([&]() {
+            return collect_here(v, dims, level, recs);
+        });
+    }
+
+    static bool collect_here(const Value& v, const std::vector<std::uint64_t>& dims, std::size_t level, std::vector<const Value*>& recs) {
         if (level == dims.size()) {
             if (!v.is_object()) {
                 return false;
@@ -26142,6 +26597,12 @@ struct BjWriter {
     }
 
     void any(const Value& v) {
+        stack_guard([&]() {
+            any_here(v);
+        });
+    }
+
+    void any_here(const Value& v) {
         switch (v.kind()) {
             case Value::Null:
                 put('Z');
@@ -26705,6 +27166,12 @@ struct MpReader {
     }
 
     Value value(std::size_t& p) {
+        return stack_guard([&]() {
+            return value_here(p);
+        });
+    }
+
+    Value value_here(std::size_t& p) {
         need(p, 1);
 
         if (++depth > o.max_depth) {
@@ -27106,6 +27573,12 @@ struct MpWriter {
     }
 
     void any(const Value& v) {
+        stack_guard([&]() {
+            any_here(v);
+        });
+    }
+
+    void any_here(const Value& v) {
         switch (v.kind()) {
             case Value::Null:
                 out.push_back('\xC0');
@@ -27329,6 +27802,12 @@ std::uint64_t number_count(const Value& v) {
     }
 
     if (v.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            return stack_hop([&]() {
+                return number_count(v);
+            });
+        }
+
         std::uint64_t n = 0;
 
         for (const Value& x : v.array_items()) {
@@ -27353,6 +27832,12 @@ std::uint64_t payload_bound(const Value& z) {
     }
 
     if (z.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            return stack_hop([&]() {
+                return payload_bound(z);
+            });
+        }
+
         std::uint64_t n = 0;
 
         for (const Value& x : z.array_items()) {
@@ -27456,6 +27941,13 @@ void numbers(const Value& v, std::vector<double>& out) {
             out.push_back(one.get(0));
         }
     } else if (v.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            stack_hop([&]() {
+                numbers(v, out);
+            });
+            return;
+        }
+
         for (std::size_t k = 0; k < v.size(); ++k) {
             numbers(v.array_items()[k], out);
         }
@@ -27481,6 +27973,13 @@ void exact_ints(const Value& v, bool sign, std::vector<std::uint64_t>& out) {
             out.push_back(src_signed && v.as_int64() < 0 ? 0 : v.as_uint64());
         }
     } else if (v.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            stack_hop([&]() {
+                exact_ints(v, sign, out);
+            });
+            return;
+        }
+
         for (std::size_t k = 0; k < v.size(); ++k) {
             exact_ints(v.array_items()[k], sign, out);
         }
@@ -27941,16 +28440,30 @@ struct Decoder {
     }
 
     /** @brief The annotated nodes of a tree, in the order any() visits them */
-    static void collect(const Value& v, std::vector<const Value*>& jobs) {
-        if (job_node(v)) {
-            jobs.push_back(&v);
-        } else if (v.is_object()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.members()[k].second, jobs);
+    static void collect(const Value& root, std::vector<const Value*>& jobs) {
+        // depth first and in order, on a stack of its own: a tree of any depth, no call per node
+        if (job_node(root)) {
+            jobs.push_back(&root);
+            return;
+        }
+
+        std::vector<std::pair<const Value*, std::size_t>> st(1, std::make_pair(&root, std::size_t(0)));
+
+        while (!st.empty()) {
+            const Value& v = *st.back().first;
+            const std::size_t k = st.back().second++;
+
+            if (k >= (v.is_object() || v.is_array() ? v.size() : 0)) {
+                st.pop_back();
+                continue;
             }
-        } else if (v.is_array()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.array_items()[k], jobs);
+
+            const Value& x = v.is_object() ? v.members()[k].second : v.array_items()[k];
+
+            if (job_node(x)) {
+                jobs.push_back(&x);
+            } else if (x.is_object() || x.is_array()) {
+                st.push_back(std::make_pair(&x, std::size_t(0)));
             }
         }
     }
@@ -28539,6 +29052,12 @@ struct Decoder {
 
     /** @brief Decode v; changed tells whether the result differs from v */
     Value any(const Value& v, bool& changed) const {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return any(v, changed);
+            });
+        }
+
         changed = false;
 
         if (v.is_string()) {
@@ -28712,6 +29231,12 @@ struct Decoder {
     }
 
     static Value nest(const std::vector<Value>& flat, const std::vector<std::uint64_t>& dims, std::size_t d, std::size_t& at) {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return nest(flat, dims, d, at);
+            });
+        }
+
         std::vector<Value> items;
 
         for (std::uint64_t i = 0; i < dims[d]; ++i) {
@@ -29095,20 +29620,30 @@ struct Encoder {
     mutable std::size_t next_pre = 0;
 
     /** @brief The arrays of a tree that need an annotation, in the order any() visits them */
-    void collect(const Value& v, std::vector<const NDArray*>& jobs) const {
-        if (v.is_ndarray()) {
-            if (needs(v.nd())) {
-                jobs.push_back(&v.nd());
-            }
-        } else if (v.is_array()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.array_items()[k], jobs);
-            }
-        } else if (v.is_object()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                if (!byte_stream(v.members(), k)) {
-                    collect(v.members()[k].second, jobs);
+    void collect(const Value& root, std::vector<const NDArray*>& jobs) const {
+        // depth first and in order, on a stack of its own: a tree of any depth, no call per node
+        std::vector<std::pair<const Value*, std::size_t>> st(1, std::make_pair(&root, std::size_t(0)));
+
+        while (!st.empty()) {
+            const Value& v = *st.back().first;
+
+            if (v.is_ndarray()) {
+                if (needs(v.nd())) {
+                    jobs.push_back(&v.nd());
                 }
+
+                st.pop_back();
+                continue;
+            }
+
+            const std::size_t k = st.back().second++;
+
+            if (k >= (v.is_object() || v.is_array() ? v.size() : 0)) {
+                st.pop_back();
+            } else if (v.is_array()) {
+                st.push_back(std::make_pair(&v.array_items()[k], std::size_t(0)));
+            } else if (!byte_stream(v.members(), k)) {
+                st.push_back(std::make_pair(&v.members()[k].second, std::size_t(0)));
             }
         }
     }
@@ -29190,6 +29725,12 @@ struct Encoder {
     /** @brief Whether encoding leaves v as it is: no array to annotate, no list of strings long
      *  enough to be an enumeration (a walk without copies) */
     bool plain(const Value& v) const {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return plain(v);
+            });
+        }
+
         if (v.is_ndarray()) {
             return !needs(v.nd());
         }
@@ -29232,6 +29773,12 @@ struct Encoder {
     }
 
     Value any(const Value& v) const {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return any(v);
+            });
+        }
+
         if (v.is_ndarray()) {
             if (!needs(v.nd())) {
                 return v;
@@ -29520,7 +30067,15 @@ bool plain_array(const NDArray& a) {
 }
 
 /** @brief Whether v holds an N-D array that dump() writes as plain lists */
+bool has_plain_array_here(const Value& v);
+
 bool has_plain_array(const Value& v) {
+    return stack_guard([&]() {
+        return has_plain_array_here(v);
+    });
+}
+
+bool has_plain_array_here(const Value& v) {
     if (v.is_ndarray()) {
         return plain_array(v.nd());
     }
@@ -29543,7 +30098,15 @@ bool has_plain_array(const Value& v) {
 }
 
 /** @brief v with the arrays dump() writes as plain lists turned into lists of numbers */
+Value plain_lists_here(const Value& v);
+
 Value plain_lists(const Value& v) {
+    return stack_guard([&]() {
+        return plain_lists_here(v);
+    });
+}
+
+Value plain_lists_here(const Value& v) {
     if (v.is_ndarray()) {
         const NDArray& a = v.nd();
 
@@ -30727,7 +31290,15 @@ bool fast_table(const std::uint8_t* p, std::size_t n, bool json, std::size_t& at
 }
 
 /** @brief A table among the members of an object, up to depth levels down */
+bool embedded_table_here(const Value& v, int depth, MmapTable& t);
+
 bool embedded_table(const Value& v, int depth, MmapTable& t) {
+    return stack_guard([&]() {
+        return embedded_table_here(v, depth, t);
+    });
+}
+
+bool embedded_table_here(const Value& v, int depth, MmapTable& t) {
     if (!v.is_object()) {
         return false;
     }
@@ -31356,6 +31927,12 @@ void walk_stubs(Value& v0, const std::string& base, F lookup) {
         }
 
         void go(Value& v) {
+            stack_guard([&]() {
+                go_here(v);
+            });
+        }
+
+        void go_here(Value& v) {
             std::uint64_t k;
 
             if (v.is_object() && v.size() == 1 && stub_ref(v, k)) {

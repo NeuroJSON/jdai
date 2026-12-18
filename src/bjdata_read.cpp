@@ -70,6 +70,21 @@ struct Field {
     // where record e's bytes are: col + e * stride (set per payload; not for '{' or '[')
     const std::uint8_t* col = nullptr;
     std::size_t stride = 0;
+
+    Field() {}
+    Field(const Field&) = default;
+    Field(Field&&) = default;
+    Field& operator=(const Field&) = default;
+    Field& operator=(Field&&) = default;
+
+    /** @brief A nested schema freed on a new stack when this one runs low */
+    ~Field() {
+        if (JDAI_UNLIKELY(!sub.empty() && stack_low())) {
+            stack_hop([&]() {
+                std::vector<Field>().swap(sub);
+            });
+        }
+    }
 };
 
 struct BjReader {
@@ -361,6 +376,12 @@ struct BjReader {
     }
 
     Value value() {
+        return stack_guard([&]() {
+            return value_here();
+        });
+    }
+
+    Value value_here() {
         skip_noop();
 
         if (++depth > o.max_depth) {
@@ -391,6 +412,12 @@ struct BjReader {
     }
 
     void emit(Builder& b) {
+        stack_guard([&]() {
+            emit_here(b);
+        });
+    }
+
+    void emit_here(Builder& b) {
         skip_noop();
 
         if (++depth > o.max_depth) {
@@ -880,6 +907,12 @@ struct BjReader {
     /** @brief One type-spec of a schema (after its name, if any); nested object and array
      *  fields count toward max_depth as nested containers do */
     void type_spec(Field& f) {
+        stack_guard([&]() {
+            type_spec_here(f);
+        });
+    }
+
+    void type_spec_here(Field& f) {
         if (++depth > o.max_depth) {
             bad("the schema is nested too deeply");
         }
@@ -992,6 +1025,12 @@ struct BjReader {
     }
 
     void collect_offsets(std::vector<Field>& fs) {
+        stack_guard([&]() {
+            collect_offsets_here(fs);
+        });
+    }
+
+    void collect_offsets_here(std::vector<Field>& fs) {
         for (std::size_t k = 0; k < fs.size(); ++k) {
             if (fs[k].kind == 'O') {
                 offset_fields.push_back(&fs[k]);
@@ -1013,6 +1052,12 @@ struct BjReader {
 
     /** @brief The value of field f for the record whose field bytes start at q */
     Value field_value(const Field& f, const std::uint8_t* q, const std::vector<TextTable>& tables, std::uint64_t count) const {
+        return stack_guard([&]() {
+            return field_value_here(f, q, tables, count);
+        });
+    }
+
+    Value field_value_here(const Field& f, const std::uint8_t* q, const std::vector<TextTable>& tables, std::uint64_t count) const {
         switch (f.kind) {
             case 'f':
                 return number_at(dtype_marker(f.dt), q);
@@ -1061,6 +1106,12 @@ struct BjReader {
     /** @brief An array field of one element type throughout, in a rectangular shape: its leaf
      *  elements (row-major) and its dims; false for a ragged or mixed-type one */
     static bool uniform(const Field& f, DType& dt, bool& bools, std::vector<std::uint64_t>& shape, std::vector<const Field*>& leaves) {
+        return stack_guard([&]() {
+            return uniform_here(f, dt, bools, shape, leaves);
+        });
+    }
+
+    static bool uniform_here(const Field& f, DType& dt, bool& bools, std::vector<std::uint64_t>& shape, std::vector<const Field*>& leaves) {
         shape.assign(1, f.sub.size());
         leaves.clear();
         std::vector<std::uint64_t> inner;
@@ -1117,6 +1168,12 @@ struct BjReader {
     /** @brief Field f of record e: a leaf from its column; a nested object or array from the
      *  columns of its members or elements (spec: every leaf is a column of its own) */
     Value record_value(const Field& f, std::uint64_t e, const std::vector<TextTable>& tables, std::uint64_t count) const {
+        return stack_guard([&]() {
+            return record_value_here(f, e, tables, count);
+        });
+    }
+
+    Value record_value_here(const Field& f, std::uint64_t e, const std::vector<TextTable>& tables, std::uint64_t count) const {
         if (f.kind == '{') {
             Members m;
             m.reserve(f.sub.size());
@@ -1171,8 +1228,14 @@ struct BjReader {
 
     /** @brief Where each field's bytes lie: interleaved records (rec bytes apart) or columns, one
      *  one per leaf (a member of a nested object, an element of an array field), in schema order */
-    static void place(std::vector<Field>& fs, const std::uint8_t* base, std::size_t rec, bool columnar, std::uint64_t count,
-                      std::size_t& inrec, std::size_t& colstart) {
+    static void place(std::vector<Field>& fs, const std::uint8_t* base, std::size_t rec, bool columnar, std::uint64_t count, std::size_t& inrec, std::size_t& colstart) {
+        stack_guard([&]() {
+            place_here(fs, base, rec, columnar, count, inrec, colstart);
+        });
+    }
+
+    static void place_here(std::vector<Field>& fs, const std::uint8_t* base, std::size_t rec, bool columnar, std::uint64_t count,
+                           std::size_t& inrec, std::size_t& colstart) {
         for (std::size_t k = 0; k < fs.size(); ++k) {
             Field& f = fs[k];
 
@@ -1191,8 +1254,14 @@ struct BjReader {
     }
 
     /** @brief A column (soa_columns): the field's values for all records */
-    Value field_column(const Field& f, std::uint64_t count, const std::vector<std::uint64_t>& dims, Order order,
-                       const std::vector<TextTable>& tables) const {
+    Value field_column(const Field& f, std::uint64_t count, const std::vector<std::uint64_t>& dims, Order order, const std::vector<TextTable>& tables) const {
+        return stack_guard([&]() {
+            return field_column_here(f, count, dims, order, tables);
+        });
+    }
+
+    Value field_column_here(const Field& f, std::uint64_t count, const std::vector<std::uint64_t>& dims, Order order,
+                            const std::vector<TextTable>& tables) const {
         if (f.kind == '{') {
             Members m;
 

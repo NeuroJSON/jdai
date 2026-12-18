@@ -11,6 +11,7 @@
 
 #include "jdai/jdai.hpp"
 #include "jdai/mmap.hpp"
+#include "threads.hpp"
 
 namespace jdai {
 
@@ -57,7 +58,15 @@ bool plain_array(const NDArray& a) {
 }
 
 /** @brief Whether v holds an N-D array that dump() writes as plain lists */
+bool has_plain_array_here(const Value& v);
+
 bool has_plain_array(const Value& v) {
+    return stack_guard([&]() {
+        return has_plain_array_here(v);
+    });
+}
+
+bool has_plain_array_here(const Value& v) {
     if (v.is_ndarray()) {
         return plain_array(v.nd());
     }
@@ -80,7 +89,15 @@ bool has_plain_array(const Value& v) {
 }
 
 /** @brief v with the arrays dump() writes as plain lists turned into lists of numbers */
+Value plain_lists_here(const Value& v);
+
 Value plain_lists(const Value& v) {
+    return stack_guard([&]() {
+        return plain_lists_here(v);
+    });
+}
+
+Value plain_lists_here(const Value& v) {
     if (v.is_ndarray()) {
         const NDArray& a = v.nd();
 

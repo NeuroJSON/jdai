@@ -135,6 +135,12 @@ std::uint64_t number_count(const Value& v) {
     }
 
     if (v.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            return stack_hop([&]() {
+                return number_count(v);
+            });
+        }
+
         std::uint64_t n = 0;
 
         for (const Value& x : v.array_items()) {
@@ -159,6 +165,12 @@ std::uint64_t payload_bound(const Value& z) {
     }
 
     if (z.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            return stack_hop([&]() {
+                return payload_bound(z);
+            });
+        }
+
         std::uint64_t n = 0;
 
         for (const Value& x : z.array_items()) {
@@ -262,6 +274,13 @@ void numbers(const Value& v, std::vector<double>& out) {
             out.push_back(one.get(0));
         }
     } else if (v.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            stack_hop([&]() {
+                numbers(v, out);
+            });
+            return;
+        }
+
         for (std::size_t k = 0; k < v.size(); ++k) {
             numbers(v.array_items()[k], out);
         }
@@ -287,6 +306,13 @@ void exact_ints(const Value& v, bool sign, std::vector<std::uint64_t>& out) {
             out.push_back(src_signed && v.as_int64() < 0 ? 0 : v.as_uint64());
         }
     } else if (v.is_array()) {
+        if (JDAI_UNLIKELY(stack_low())) {   // (a list: on a new stack when this one runs low)
+            stack_hop([&]() {
+                exact_ints(v, sign, out);
+            });
+            return;
+        }
+
         for (std::size_t k = 0; k < v.size(); ++k) {
             exact_ints(v.array_items()[k], sign, out);
         }
@@ -747,16 +773,30 @@ struct Decoder {
     }
 
     /** @brief The annotated nodes of a tree, in the order any() visits them */
-    static void collect(const Value& v, std::vector<const Value*>& jobs) {
-        if (job_node(v)) {
-            jobs.push_back(&v);
-        } else if (v.is_object()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.members()[k].second, jobs);
+    static void collect(const Value& root, std::vector<const Value*>& jobs) {
+        // depth first and in order, on a stack of its own: a tree of any depth, no call per node
+        if (job_node(root)) {
+            jobs.push_back(&root);
+            return;
+        }
+
+        std::vector<std::pair<const Value*, std::size_t>> st(1, std::make_pair(&root, std::size_t(0)));
+
+        while (!st.empty()) {
+            const Value& v = *st.back().first;
+            const std::size_t k = st.back().second++;
+
+            if (k >= (v.is_object() || v.is_array() ? v.size() : 0)) {
+                st.pop_back();
+                continue;
             }
-        } else if (v.is_array()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.array_items()[k], jobs);
+
+            const Value& x = v.is_object() ? v.members()[k].second : v.array_items()[k];
+
+            if (job_node(x)) {
+                jobs.push_back(&x);
+            } else if (x.is_object() || x.is_array()) {
+                st.push_back(std::make_pair(&x, std::size_t(0)));
             }
         }
     }
@@ -1345,6 +1385,12 @@ struct Decoder {
 
     /** @brief Decode v; changed tells whether the result differs from v */
     Value any(const Value& v, bool& changed) const {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return any(v, changed);
+            });
+        }
+
         changed = false;
 
         if (v.is_string()) {
@@ -1518,6 +1564,12 @@ struct Decoder {
     }
 
     static Value nest(const std::vector<Value>& flat, const std::vector<std::uint64_t>& dims, std::size_t d, std::size_t& at) {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return nest(flat, dims, d, at);
+            });
+        }
+
         std::vector<Value> items;
 
         for (std::uint64_t i = 0; i < dims[d]; ++i) {
@@ -1901,20 +1953,30 @@ struct Encoder {
     mutable std::size_t next_pre = 0;
 
     /** @brief The arrays of a tree that need an annotation, in the order any() visits them */
-    void collect(const Value& v, std::vector<const NDArray*>& jobs) const {
-        if (v.is_ndarray()) {
-            if (needs(v.nd())) {
-                jobs.push_back(&v.nd());
-            }
-        } else if (v.is_array()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                collect(v.array_items()[k], jobs);
-            }
-        } else if (v.is_object()) {
-            for (std::size_t k = 0; k < v.size(); ++k) {
-                if (!byte_stream(v.members(), k)) {
-                    collect(v.members()[k].second, jobs);
+    void collect(const Value& root, std::vector<const NDArray*>& jobs) const {
+        // depth first and in order, on a stack of its own: a tree of any depth, no call per node
+        std::vector<std::pair<const Value*, std::size_t>> st(1, std::make_pair(&root, std::size_t(0)));
+
+        while (!st.empty()) {
+            const Value& v = *st.back().first;
+
+            if (v.is_ndarray()) {
+                if (needs(v.nd())) {
+                    jobs.push_back(&v.nd());
                 }
+
+                st.pop_back();
+                continue;
+            }
+
+            const std::size_t k = st.back().second++;
+
+            if (k >= (v.is_object() || v.is_array() ? v.size() : 0)) {
+                st.pop_back();
+            } else if (v.is_array()) {
+                st.push_back(std::make_pair(&v.array_items()[k], std::size_t(0)));
+            } else if (!byte_stream(v.members(), k)) {
+                st.push_back(std::make_pair(&v.members()[k].second, std::size_t(0)));
             }
         }
     }
@@ -1996,6 +2058,12 @@ struct Encoder {
     /** @brief Whether encoding leaves v as it is: no array to annotate, no list of strings long
      *  enough to be an enumeration (a walk without copies) */
     bool plain(const Value& v) const {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return plain(v);
+            });
+        }
+
         if (v.is_ndarray()) {
             return !needs(v.nd());
         }
@@ -2038,6 +2106,12 @@ struct Encoder {
     }
 
     Value any(const Value& v) const {
+        if (JDAI_UNLIKELY(stack_low())) {   // on a new stack when this one runs low
+            return stack_hop([&]() {
+                return any(v);
+            });
+        }
+
         if (v.is_ndarray()) {
             if (!needs(v.nd())) {
                 return v;
