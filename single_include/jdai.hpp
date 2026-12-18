@@ -27215,10 +27215,13 @@ std::string dump_msgpack(const Value& v, bool doubles_as_int, bool packed) {
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <string>
 #include <unordered_map>
 
 
@@ -27310,6 +27313,131 @@ std::vector<std::string> methods_of(const std::string& m) {
 
     return r;
 }
+
+std::uint64_t sat_add(std::uint64_t a, std::uint64_t b) {
+    return a > UINT64_MAX - b ? UINT64_MAX : a + b;
+}
+
+std::uint64_t sat_mul(std::uint64_t a, std::uint64_t b) {
+    return b && a > UINT64_MAX / b ? UINT64_MAX : a * b;
+}
+
+/** @brief How many numbers numbers() would give for v, without making them */
+std::uint64_t number_count(const Value& v) {
+    if (v.is_ndarray()) {
+        return sat_mul(v.nd().numel(), v.nd().complex ? 2 : 1);
+    }
+
+    if (v.is_array()) {
+        std::uint64_t n = 0;
+
+        for (const Value& x : v.array_items()) {
+            n = sat_add(n, number_count(x));
+        }
+
+        return n;
+    }
+
+    return v.is_null() || v.is_object() ? 0 : 1;
+}
+
+/** @brief At least the bytes of the payload(s) in _ArrayZipData_: a string's text (Base64 text
+ *  is longer than its bytes), an NDArray's bytes, 8 per number; a list of chunks, their sum */
+std::uint64_t payload_bound(const Value& z) {
+    if (z.is_ndarray()) {
+        return z.nd().nbytes();
+    }
+
+    if (z.is_string()) {
+        return z.str().size();
+    }
+
+    if (z.is_array()) {
+        std::uint64_t n = 0;
+
+        for (const Value& x : z.array_items()) {
+            n = sat_add(n, payload_bound(x));
+        }
+
+        return n;
+    }
+
+    return z.is_null() || z.is_object() ? 0 : 8;
+}
+
+/** @brief The most a codec's output can exceed its input (deflate's 1032:1, LZ4's 255:1; zstd
+ *  and LZMA have no such bound but are held to generous ones), or 0 for no check */
+std::uint64_t codec_ratio(const std::string& method) {
+    if (method == "zlib" || method == "gzip" || method == "deflate") {
+        return 1032;
+    }
+
+    if (method == "lz4" || method == "lz4hc") {
+        return 255;
+    }
+
+    if (method == "zstd") {
+        return 65536;
+    }
+
+    if (method == "lzma" || method == "xz" || method == "lzip") {
+        return std::uint64_t(1) << 20;
+    }
+
+    return method == "base64" ? 1 : 0;
+}
+
+/**
+ * @brief An error, before the array is allocated, when its declared size is more than its data
+ *  can fill: fewer numbers in _ArrayData_ than the elements declared, or more bytes than the
+ *  compressed payload can expand to (plus 1 MiB). Without it a few bytes of text claiming a
+ *  4 GB array allocate (and touch) 4 GB before the mismatch is found.
+ */
+void plausible_size(std::size_t total, std::uint64_t count, DType dt, const Value* data, const Value* zd, const std::string& method) {
+    if (zd) {
+        const std::uint64_t ratio = codec_ratio(method);
+
+        if (!ratio) {
+            return;
+        }
+
+        const std::uint64_t n = payload_bound(*zd);
+
+        if (total > sat_add(sat_mul(n, ratio), std::uint64_t(1) << 20)) {
+            bad("a compressed array declares " + std::to_string(total) + " bytes, more than its " + std::to_string(n) + "-byte " + method +
+                " payload can hold");
+        }
+    } else if (data && dt != DType::Char && number_count(*data) < count) {
+        // (char data may be text: one string for many code units)
+        bad("array data have the wrong number of elements");
+    }
+}
+
+/** @brief Whether a payload may stop short of the size it declares by more than deflate's ratio
+ *  (zstd, LZMA): its array is then allocated untouched, so memory is used only as it is filled */
+bool loose_size(std::size_t total, const Value* zd, const std::string& method) {
+    return zd && method != "zlib" && method != "gzip" && method != "deflate" && method != "lz4" && method != "lz4hc" && method != "base64" &&
+           total > sat_mul(payload_bound(*zd), 1032);
+}
+
+/** @brief Memory left untouched until it is written (the default allocator touches large arrays'
+ *  pages up front, on threads, to fill them faster) */
+class UntouchedAllocator : public Allocator {
+  public:
+    Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
+        Buffer b;
+        std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(nbytes + 64));
+
+        if (!raw) {
+            throw std::bad_alloc();
+        }
+
+        b.owner = std::shared_ptr<void>(raw, std::free);
+        b.data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
+        b.size = nbytes;
+        return b;
+    }
+};
 
 /** @brief Numbers of a list, an NDArray or a scalar, in memory (row-major) order */
 void numbers(const Value& v, std::vector<double>& out) {
@@ -28118,14 +28246,18 @@ struct Decoder {
         const std::size_t es = dtype_size(st);
         const std::uint64_t count = numel * (cpx ? 2 : 1);
         const std::size_t total = static_cast<std::size_t>(count) * es;
+        plausible_size(total, count, dt, data, zd, method);
+        const bool loose = !o.allocator && loose_size(total, zd, method);
+        UntouchedAllocator untouched;
 
         if (dt == DType::Char) {
             return chars(a, size, order, data, zd, method, zipsize, big, out);
         }
 
         if (!cpx && direct(order, size)) {
-            // straight into the result's memory
-            NDArray r = NDArray::make(dt, size, order, false, o.allocator);
+            // straight into the result's memory; faulted in as it is written when the payload
+            // might not fill it (see loose_size)
+            NDArray r = NDArray::make(dt, size, order, false, loose ? &untouched : o.allocator);
 
             if (zd) {
                 inflated(a, *zd, method, r.buf.data, total, es, zipsize, &size, order == Order::ColMajor, 1, st);
@@ -28160,26 +28292,30 @@ struct Decoder {
             return true;
         }
 
-        // through a buffer: complex planes, or a transpose to come
-        codec::Bytes pre(total);
+        // through a buffer: complex planes, or a transpose to come (untouched as above)
+        const Buffer pre = loose ? untouched.allocate(st, size, order, cpx, total) : allocate_bytes(total);
+
+        if (!loose && total) {
+            std::memset(pre.data, 0, total);
+        }
 
         if (zd) {
-            inflated(a, *zd, method, pre.data(), total, es, zipsize, &size, order == Order::ColMajor, cpx ? 2 : 1, st);
+            inflated(a, *zd, method, pre.data, total, es, zipsize, &size, order == Order::ColMajor, cpx ? 2 : 1, st);
 
             if (big) {
-                swap_elements(pre.data(), static_cast<std::size_t>(count), es);
+                swap_elements(pre.data, static_cast<std::size_t>(count), es);
             }
         } else {
-            raw_data(*data, st, count, pre.data());
+            raw_data(*data, st, count, pre.data);
         }
 
         NDArray r = NDArray::make(dt, size, order, cpx, nullptr);
 
         if (cpx) {
             // row-major [2, N]: all real parts, then all imaginary parts
-            nd::join_complex(pre.data(), pre.data() + total / 2, r.buf.data, static_cast<std::size_t>(numel), es);
+            nd::join_complex(pre.data, pre.data + total / 2, r.buf.data, static_cast<std::size_t>(numel), es);
         } else {
-            std::memcpy(r.buf.data, pre.data(), total);
+            std::memcpy(r.buf.data, pre.data, total);
 
             if (dt == DType::Bool) {
                 for (std::size_t k = 0; k < total; ++k) {

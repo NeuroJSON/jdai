@@ -293,6 +293,58 @@ TEST(chunked_tiles) {
     CHECK(jdata_decode(parse_json(dump_json(doc))) == Value(a));
 }
 
+TEST(declared_size_checked_before_allocating) {
+    const auto msg = [](const std::string & json) {
+        try {
+            jdata_decode(parse_json(json));
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+
+        return std::string("no error");
+    };
+    // four numbers for 191 million doubles; 12 bytes of zlib for 4 GB: errors before the 1.5 GB
+    // and 4 GB arrays are allocated
+    CHECK(msg("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[95516161,2],\"_ArrayData_\":[1,2,3,4]}").find("wrong number of elements") !=
+          std::string::npos);
+    CHECK(msg("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[4000000000],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4000000000],"
+              "\"_ArrayZipData_\":\"eJwDAAAAAAE=\"}").find("more than its") != std::string::npos);
+    // a zstd payload that stops short is an error (its array is allocated untouched)
+    const std::vector<std::uint8_t> z8(4096, 0);
+    const codec::Bytes zs = codec::compress("zstd", z8.data(), z8.size());
+    const codec::Bytes zb = codec::base64_encode(zs.data(), zs.size());
+    CHECK(msg("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[400000000],\"_ArrayZipType_\":\"zstd\",\"_ArrayZipSize_\":[1,400000000],"
+              "\"_ArrayZipData_\":\"" + std::string(zb.begin(), zb.end()) + "\"}") != "no error");
+    // highly compressible data still read: 32 MiB of zeros in four zlib chunks of 8 MiB (each
+    // payload a few KB, bounded by the chunks' sum) and as one zstd payload
+    const std::uint64_t n = std::uint64_t(32) << 20, c = n / 4;
+    const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(c), 0);
+    const codec::Bytes zc = codec::compress("zlib", zeros.data(), zeros.size());
+    const codec::Bytes bc = codec::base64_encode(zc.data(), zc.size());
+    Value tiles = Value::array();
+
+    for (int k = 0; k < 4; ++k) {
+        tiles.push_back(std::string(bc.begin(), bc.end()));
+    }
+
+    Value doc;
+    doc["_ArrayType_"] = "uint8";
+    doc["_ArraySize_"] = parse_json("[" + std::to_string(n) + "]");
+    doc["_ArrayChunks_"] = parse_json("[" + std::to_string(c) + "]");
+    doc["_ArrayZipType_"] = "zlib";
+    doc["_ArrayZipSize_"] = parse_json("[1, " + std::to_string(n) + "]");
+    doc["_ArrayZipData_"] = tiles;
+    const Value v = jdata_decode(parse_json(dump_json(doc)));
+    CHECK(v.is_ndarray() && v.nd().numel() == n && v.nd().bytes()[n - 1] == 0);
+    const std::vector<std::uint8_t> big(static_cast<std::size_t>(n), 0);
+    const codec::Bytes zz = codec::compress("zstd", big.data(), big.size());
+    const codec::Bytes bz = codec::base64_encode(zz.data(), zz.size());
+    const Value w = jdata_decode(parse_json("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[" + std::to_string(n) +
+                                            "],\"_ArrayZipType_\":\"zstd\",\"_ArrayZipSize_\":[1," + std::to_string(n) + "],\"_ArrayZipData_\":\"" +
+                                            std::string(bz.begin(), bz.end()) + "\"}"));
+    CHECK(w.is_ndarray() && w.nd().numel() == n && w.nd().bytes()[n / 2] == 0);
+}
+
 TEST(auto_chunks) {
     typedef std::vector<std::uint64_t> U;
     // one payload: 1-D, or under 2 MiB
