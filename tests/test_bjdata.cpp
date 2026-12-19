@@ -725,7 +725,7 @@ TEST(soa_text_dictionary_bounds) {
 
         return Value::array(std::move(r));
     };
-    auto dictionary = [](const Value& v, double threshold) {
+    auto dictionary = [](const Value & v, double threshold) {
         WriteOptions w;
         w.soa_threshold = threshold;
         const std::string b = dump_bjdata(v, w);

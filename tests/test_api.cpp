@@ -44,7 +44,9 @@ TEST(names) {
 
 TEST(sniffing_nan_text) {
     // NaN and Infinity, which JSON writers emit, start with the BJData markers N and I
-    for (const char* t : {"[NaN, 1]", "[Infinity]", "[[NaN]]", "NaN", "{\"a\":NaN}", "[NaN]", "[1,NaN]", "[NaN\n]"}) {
+    for (const char* t : {
+                "[NaN, 1]", "[Infinity]", "[[NaN]]", "NaN", "{\"a\":NaN}", "[NaN]", "[1,NaN]", "[NaN\n]"
+            }) {
         CHECK(sniff(t) == Format::JSON);
     }
 

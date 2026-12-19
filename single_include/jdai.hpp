@@ -31885,7 +31885,9 @@ Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
 
     // NaN and Infinity, which JSON writers emit: the BJData markers N (no-op) and I (int16) could
     // start them, but no BJData value goes on with those letters
-    for (const char* w : {"NaN", "Infinity"}) {
+    for (const char* w : {
+                "NaN", "Infinity"
+            }) {
         const std::size_t e = k + std::strlen(w);
 
         if (e <= n && std::memcmp(p + k, w, e - k) == 0 && (e == n || ws(p[e]) || p[e] == ',' || p[e] == ']' || p[e] == '}')) {
