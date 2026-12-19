@@ -18,6 +18,8 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <unordered_set>
 
 #include "fileio.hpp"
 #include "jdai/bjdata.hpp"
@@ -802,7 +804,12 @@ struct BjWriter {
             if (!first || first->is_string()) {
                 // text: a text field has no form for null (it would read back as ""), so a column
                 // holding one keeps the records as objects
-                std::vector<std::string> uniq;
+                std::vector<std::string> uniq;      // the distinct values, in order (the dictionary)
+                std::unordered_set<std::string> seen;
+                // past this many distinct values a dictionary is ruled out (the ratio, or the
+                // 16-bit index), so counting can stop
+                const double ratio_max = o.soa_threshold * static_cast<double>(col.size());
+                const std::size_t dict_max = ratio_max >= 65535.0 ? 65535 : ratio_max > 0 ? static_cast<std::size_t>(ratio_max) : 0;
                 std::uint64_t maxlen = 0, total = 0;
 
                 for (std::size_t r = 0; r < col.size(); ++r) {
@@ -814,7 +821,7 @@ struct BjWriter {
                     maxlen = std::max<std::uint64_t>(maxlen, s.size());
                     total += s.size();
 
-                    if (uniq.size() <= 65536 && std::find(uniq.begin(), uniq.end(), s) == uniq.end()) {
+                    if (uniq.size() <= dict_max && seen.insert(s).second) {
                         uniq.push_back(s);
                     }
                 }

@@ -709,6 +709,43 @@ TEST(soa_text_with_nulls) {
     }
 }
 
+TEST(soa_text_dictionary_bounds) {
+    // a text column becomes a dictionary ([$S# in the schema) when its distinct values are at
+    // most soa_threshold of the records and fit a 16-bit index; the writer stops counting past
+    // that bound
+    auto records = [](std::size_t n, std::size_t distinct) {
+        std::vector<Value> r;
+        r.reserve(n);
+
+        for (std::size_t i = 0; i < n; ++i) {
+            std::string s = std::to_string(i % distinct);
+            s.resize(8, 'x');
+            r.push_back(Value::object({{"name", s}}));
+        }
+
+        return Value::array(std::move(r));
+    };
+    auto dictionary = [](const Value& v, double threshold) {
+        WriteOptions w;
+        w.soa_threshold = threshold;
+        const std::string b = dump_bjdata(v, w);
+        CHECK(parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size()) == v);
+        const std::size_t schema_end = b.find('}');
+        return b.compare(0, 3, "{${") == 0 && b.find("[$S#") < schema_end;
+    };
+
+    // 10 records: 5 distinct names (half) are a dictionary, 6 are not
+    CHECK(dictionary(records(10, 5), 0.5));
+    CHECK(!dictionary(records(10, 6), 0.5));
+
+    // the 16-bit index: 65535 distinct values can be a dictionary, 65536 cannot
+    CHECK(dictionary(records(65535, 65535), 1.0));
+    CHECK(!dictionary(records(65536, 65536), 1.0));
+
+    // many distinct values round trip, without a search per record
+    CHECK(!dictionary(records(200000, 100000), 0.5));
+}
+
 TEST(soa_integer_columns) {
     // integers of different types in one field (as Python and JSON give the smallest type that holds
     // each): the column takes the smallest type that holds them all
