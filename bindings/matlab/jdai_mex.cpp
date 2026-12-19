@@ -64,6 +64,17 @@ struct Unsupported {
     throw Unsupported{what};
 }
 
+/** @brief A usage or input error, raised with its id by mexFunction (mexErrMsgIdAndTxt inside its
+ *  try would be caught there as a std::exception, in Octave, and lose the id) */
+struct Usage {
+    const char* id;
+    std::string what;
+};
+
+[[noreturn]] void usage(const char* id, const std::string& what) {
+    throw Usage{id, what};
+}
+
 // ----------------------------------------------------------------------
 // Options from a MATLAB struct (jsonlab's lower-cased option names, case-insensitive)
 // ----------------------------------------------------------------------
@@ -2462,7 +2473,7 @@ std::string input_bytes(const mxArray* in) {
     }
 
     if (!mxIsChar(in)) {
-        mexErrMsgIdAndTxt("jdai:input", "the input must be a file name, or the data as char or uint8");
+        usage("jdai:input", "the input must be a file name, or the data as char or uint8");
     }
 
     const std::size_t n = mxGetNumberOfElements(in);
@@ -3526,7 +3537,7 @@ class Saver {
 
 void save_binary(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai.savebj(rootname, obj, opt)");
+        usage("jdai:usage", "jdai.savebj(rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -3581,6 +3592,7 @@ void save_binary(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], con
 /** @brief A printf format of one conversion, as savejson's FloatFormat/IntFormat */
 struct NumFormat {
     std::string fmt;                        // the whole format, for snprintf
+    std::string llfmt;                      // %d/%i as %lld/%lli, for the long long it is given
     std::string pre, post, flags;           // around the conversion; its flags and width
     char conv = 'g';
 
@@ -3619,6 +3631,7 @@ struct NumFormat {
         }
 
         conv = f[e];
+        llfmt = f.substr(0, e) + "ll" + f.substr(e);
         pre = f.substr(0, at);
         post = f.substr(e + 1);
 
@@ -3664,7 +3677,7 @@ struct NumFormat {
                 unsupported("%d formats of fractions");
             }
 
-            n = std::snprintf(buf, sizeof(buf), fmt.c_str(), static_cast<long long>(v));
+            n = std::snprintf(buf, sizeof(buf), llfmt.c_str(), static_cast<long long>(v));
         } else {
             n = std::snprintf(buf, sizeof(buf), fmt.c_str(), v);
         }
@@ -4996,7 +5009,7 @@ class JsonSaver {
 
 void save_json(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai.savejson(rootname, obj, opt)");
+        usage("jdai:usage", "jdai.savejson(rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -5976,7 +5989,7 @@ class MsgpackSaver {
 /** @brief savemsgpack: as savemsgpack.m writes it */
 void save_msgpack(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai.savemsgpack(rootname, obj, opt)");
+        usage("jdai:usage", "jdai.savemsgpack(rootname, obj, opt)");
     }
 
     char* rn = mxIsChar(prhs[1]) ? mxArrayToString(prhs[1]) : nullptr;
@@ -6856,7 +6869,7 @@ bool needs_encode(const mxArray* v) {
 /** @brief saveyaml: jdataencode (as saveyaml.m calls it), then saveyaml.m's writer */
 void save_yaml(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[], const Opts& o) {
     if (nrhs < 3) {
-        mexErrMsgIdAndTxt("jdai:usage", "jdai.saveyaml(rootname, obj, opt)");
+        usage("jdai:usage", "jdai.saveyaml(rootname, obj, opt)");
     }
 
     if (o.get("Encoding")) {
@@ -6981,7 +6994,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             plhs[0] = mxCreateDoubleScalar(threads());
         } else if (op == "loadjson") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai.loadjson(input, opt): no input");
+                usage("jdai:usage", "jdai.loadjson(input, opt): no input");
             }
 
             load_json(nlhs, plhs, prhs[1], o);
@@ -6995,13 +7008,13 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             save_msgpack(nlhs, plhs, nrhs, prhs, so);
         } else if (op == "loadmsgpack") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai.loadmsgpack(input, opt): no input");
+                usage("jdai:usage", "jdai.loadmsgpack(input, opt): no input");
             }
 
             load_msgpack(nlhs, plhs, prhs[1], o);
         } else if (op == "loadyaml") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai.loadyaml(input, opt): no input");
+                usage("jdai:usage", "jdai.loadyaml(input, opt): no input");
             }
 
             load_yaml(nlhs, plhs, prhs[1], o);
@@ -7018,13 +7031,13 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             // zmat method name ('zlib', 'gzip', 'zstd', ...): jsonlab's zlibencode/zlibdecode,
             // gzipencode/gzipdecode use it before ZMat; zlib and gzip run on jdai's threads
             if (nrhs < 3 || !mxIsChar(prhs[2])) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai_mex('%s', bytes, method[, level])", op.c_str());
+                usage("jdai:usage", "jdai_mex('" + op + "', bytes, method[, level])");
             }
 
             const mxArray* in = prhs[1];
 
             if (mxIsComplex(in) || mxIsSparse(in) || !(mxIsNumeric(in) || mxIsLogical(in) || mxIsChar(in))) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai_mex('%s'): input must be a real, full numeric, logical or char array", op.c_str());
+                usage("jdai:usage", "jdai_mex('" + op + "'): input must be a real, full numeric, logical or char array");
             }
 
             char* m = mxArrayToString(prhs[2]);
@@ -7042,13 +7055,15 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
             }
         } else if (op == "loadbj" || op == "loadubjson") {
             if (nrhs < 2) {
-                mexErrMsgIdAndTxt("jdai:usage", "jdai.%s(input, opt): no input", op.c_str());
+                usage("jdai:usage", "jdai." + op + "(input, opt): no input");
             }
 
             load_binary(nlhs, plhs, prhs[1], o, op == "loadubjson");
         } else {
-            mexErrMsgIdAndTxt("jdai:usage", "jdai: unknown command '%s'", op.c_str());
+            usage("jdai:usage", "jdai: unknown command '" + op + "'");
         }
+    } catch (const Usage& u) {
+        mexErrMsgIdAndTxt(u.id, "%s", u.what.c_str());
     } catch (const Unsupported& u) {
         mexErrMsgIdAndTxt("jdai:unsupported", "jdai: %s are handled by the .m implementation", u.what.c_str());
     } catch (const std::exception& e) {
