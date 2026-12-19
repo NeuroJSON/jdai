@@ -6580,6 +6580,10 @@ class YamlSaver {
     std::string field_value(const mxArray* v, int level, bool& complex) {
         complex = false;
 
+        if (!v) {
+            return "null";                  // an unset field of a struct array: [] in MATLAB
+        }
+
         if (mxIsEmpty(v)) {
             return mxIsCell(v) ? "[]" : mxIsStruct(v) ? "{}" : mxIsChar(v) ? "\"\"" : "null";
         }
