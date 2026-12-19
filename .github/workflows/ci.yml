@@ -182,7 +182,7 @@ jobs:
       - name: jdai against jsonlab's .m readers and writers
         run: >
           octave --no-gui --eval "try, pkg load zmat; end; addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
-          test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack'); test_jdai('loadyaml'); test_jdai('saveyaml')"
+          test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack'); test_jdai('loadyaml'); test_jdai('saveyaml'); test_jdai('corners')"
 
   matlab:
     name: matlab (jdai vs jsonlab)
@@ -213,4 +213,4 @@ jobs:
           command: >
             cd('bindings/matlab'); make_jdai('../../build/libjdai.a'); cd('../..');
             addpath('jsonlab'); addpath('bindings/matlab'); warning('off', 'all');
-            test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack'); test_jdai('loadyaml'); test_jdai('saveyaml');
+            test_jdai('loadbj'); test_jdai('loadjson'); test_jdai('savebj'); test_jdai('savejson'); test_jdai('mmap'); test_jdai('loadmsgpack'); test_jdai('savemsgpack'); test_jdai('loadyaml'); test_jdai('saveyaml'); test_jdai('corners');

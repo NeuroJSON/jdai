@@ -4,6 +4,7 @@ function test_jdai(mode, filter)
     %   test_jdai                       % loadbj cases; jsonlab must be on the path
     %   test_jdai('loadjson')           % loadjson cases (also 'savebj', 'savejson', 'mmap',
     %                                     'loadmsgpack', 'savemsgpack', 'loadyaml', 'saveyaml')
+    %   test_jdai('corners')            % options, files, joins, extensions and errors
     %   test_jdai(mode, 'full')         % also the large files (> 200 KB; slow in the .m reference)
     %   test_jdai(mode, 'pattern')      % only the cases whose name contains pattern
     %
@@ -65,6 +66,11 @@ function test_jdai(mode, filter)
 
     if strcmp(mode, 'saveyaml')
         test_save(@saveyaml, 'saveyaml', @loadyaml, filter);
+        return
+    end
+
+    if strcmp(mode, 'corners')
+        test_corners();
         return
     end
 
@@ -139,7 +145,9 @@ function run_cases(cases, loadfun, op)
     % deliberately does not imitate
     known = {'compressed.json', 'a payload given as a list of bytes is not in the spec (jdai reads it leniently)'; ...
              'structnd ArrayToStruct', 'nested lists of annotated objects: jdatadecode.m struct-array corner'; ...
-             'deep ArrayToStruct', 'nested lists of annotated objects: jdatadecode.m struct-array corner'};
+             'deep ArrayToStruct', 'nested lists of annotated objects: jdatadecode.m struct-array corner'; ...
+             'corner [{},{}]', 'empty objects: loadjson.m joins the []s into a 2x0x0 double, jdai keeps a cell'; ...
+             'corner [[{"_ArrayType_"', 'lists of one complex each: loadjson.m gives a 2x1 cell, jdai 1x2'};
 
     for k = 1:numel(cases)
         name = cases{k}{1};
@@ -312,11 +320,6 @@ function test_save(savefun, op, loadfun, filter)
                     a = loadfun(char(ref), 'Backend', 'm');
                     b = loadfun(char(got), 'Backend', 'm');
                 catch err
-                    if strncmp(name, 'emptystruct', 11)
-                        nknown = nknown + 1;
-                        fprintf('known %s: savebj.m writes nothing for an empty struct\n', name);
-                        continue
-                    end
                     nfail = nfail + 1;
                     fprintf('FAIL %s: reading back: %s\n', name, err.message);
                     continue
@@ -337,9 +340,6 @@ function test_save(savefun, op, loadfun, filter)
                 elseif strcmp(op, 'savebj') && strncmp(name, 'unicode', 7) && ~exist('OCTAVE_VERSION', 'builtin')
                     nknown = nknown + 1;
                     fprintf('known %s: savebj.m keeps only the low byte of non-ASCII characters\n', name);
-                elseif any(strncmp(name, {'emptystruct'}, 11))
-                    nknown = nknown + 1;
-                    fprintf('known %s: savebj.m writes nothing for an empty struct (or drops its name)\n', name);
                 elseif loose_equal(b, orig) && ~loose_equal(a, orig)
                     nok = nok + 1;
                     fprintf('note %s: only jdai''s output reads back as the saved value\n', name);
@@ -771,4 +771,210 @@ function test_mmap(root, jl, filter)
     if nfail
         error('test_jdai: %d tables differ', nfail);
     end
+end
+
+function test_corners()
+    % corners the corpus does not reach: joins of lists, extensions, options left to the .m code,
+    % output files, number-like text in YAML, usage errors
+    nfail = 0;
+    nok = 0;
+
+    % readers, against the .m readers (run_cases: the same value, or both refuse)
+    big = repmat('k', 1, 70);
+    cpx = '{"_ArrayType_":"double","_ArraySize_":[1,1],"_ArrayIsComplex_":true,"_ArrayData_":[[%d],[%d]]}';
+    cpxs = strrep(cpx, 'double', 'single');
+    json = {'[{"a":1,"b":2},{"a":3,"b":4}]', '[[{"a":1}],[{"a":2}]]', '[[{"a":1},{"a":2}],[{"a":3},{"a":4}]]', ...
+            '[{"a":1},{"b":2}]', '[{"a":1},2]', '[[1,2],[3,4]]', '[[true,false],[false,true]]', ...
+            '[["ab","cd"],["ef","gh"]]', '[[1,2],[3]]', '[[[1,2],[3,4]],[[5,6],[7,8]]]', '[[1],[2],[3]]', ...
+            ['[' sprintf(cpx, 1, 2) ',' sprintf(cpx, 3, 4) ']'], ...
+            ['[' sprintf(cpxs, 1, 2) ',' sprintf(cpxs, 3, 4) ']'], ...
+            ['[' sprintf(cpx, 1, 2) ',5]'], ['[[' sprintf(cpx, 1, 2) '],[' sprintf(cpx, 3, 4) ']]'], ...
+            '{"s":"\ud83d\ude00 \u00e9"}', '{"a":1}{"b":2}', '[1,2]\n[3,4]', ['{"' big '":1}'], ...
+            '[{"a":[1,2]},{"a":[3,4]}]', '[{"a":"x"},{"a":"y"}]', '[{"a":{"b":1}},{"a":{"b":2}}]', ...
+            '[[],[]]', '[{},{}]', '[null,null]', '[[null],[1]]', '{"a":[[1,2],[3,4]],"b":[]}', ...
+            '[9223372036854775807,-1]', '[18446744073709551615,1]', '[[9223372036854775807,1],[2,3]]', ...
+            '[-9223372036854775808,18446744073709551615]', '[[18446744073709551615],[1]]', ...
+            ['{"_ArrayType_":"double","_ArraySize_":[2,2],"_ArrayIsSparse_":true,' ...
+             '"_ArrayData_":[[1,1,2],[1,1,2],[5,6,7]]}'], ...
+            ['{"_ArrayType_":"logical","_ArraySize_":[2,2],"_ArrayIsSparse_":true,' ...
+             '"_ArrayData_":[[1,1,2],[1,1,2],[1,1,1]]}']};
+    cases = {};
+    for k = 1:numel(json)
+        t = strrep(json{k}, '\n', sprintf('\n'));
+        cases{end + 1} = {sprintf('corner %s', json{k}), t, {}, []};
+    end
+    cases{end + 1} = {'corner SimplifyCell=0', '[[1,2],[3,4]]', {'SimplifyCell', 0}, []};
+    cases{end + 1} = {'corner FastArrayParser=0', '[[1,2],[3,4]]', {'FastArrayParser', 0}, []};
+    cases{end + 1} = {'corner UseMap=1', '{"a":1}', {'UseMap', 1}, []};
+    cases{end + 1} = {'corner ParseStringArray=1', '["a","b"]', {'ParseStringArray', 1}, []};
+    if ~exist('OCTAVE_VERSION', 'builtin')
+        % MATLAB: text given as UTF-16 chars, with a surrogate pair
+        cases{end + 1} = {'corner utf-16 input', ['{"s":"caf' char(233) ' ' char([55357 56832]) '"}'], {}, []};
+    end
+    run_cases(cases, @loadjson, 'loadjson');
+
+    e9 = sprintf('EU\\x09U\\x10%s', repmat('\x00', 1, 7));
+    bj = {'[EU\x08U\x08\x00\x00\x80\x3f\x00\x00\x00\x40]', ...
+          '[EU\x09U\x10\x00\x00\x00\x00\x00\x00\xf0\x3f\x00\x00\x00\x00\x00\x00\x00\x40]', ...
+          '{U\x01aEU\x09U\x10\x00\x00\x00\x00\x00\x00\xf0\x3f\x00\x00\x00\x00\x00\x00\x00\x40}', ...
+          '[EU\x05U\x02\x01\x02]', ['{U\x46' big 'U\x01}'], ...
+          '{U\x0b_ByteStream_HU\x03abc}', '[[$D#U\x01\x00\x00\x00\x00\x00\x00\xf0\x3f][U\x02]]', ...
+          '[$h#U\x02\x00\x3c\x00\x40]', '[h\x00\x3ch\x00\x40]', ...
+          '[${U\x02idUU\x01m[[UUU][UUU]]}#U\x02\x01\x0b\x0c\x0d\x0e\x0f\x10\x02\x15\x16\x17\x18\x19\x1a', ...
+          '{${U\x02idUU\x01m[[UUU][UUU]]}#U\x02\x01\x02\x0b\x15\x0c\x16\x0d\x17\x0e\x18\x0f\x19\x10\x1a', ...
+          '[${U\x02idUU\x01m[UU]}#U\x02\x01\x05\x06\x02\x07\x08'};
+    cases = {};
+    for k = 1:numel(bj)
+        cases{end + 1} = {sprintf('corner %s', bj{k}), char(sprintf(strrep(bj{k}, '%', '%%'))), {}, []};
+    end
+    cases{end + 1} = {'corner UseMap=1', char(sprintf('{U\\x01aU\\x01}')), {'UseMap', 1}, []};
+    cases{end + 1} = {'corner FormatVersion=1', char(sprintf('[U\\x01]')), {'FormatVersion', 1}, []};
+    run_cases(cases, @loadbj, 'loadbj');
+    e9 = [];                                %#ok
+
+    cases = {{'corner msgpack UseMap=1', char([129 161 97 1]), {'UseMap', 1}, []}};
+    run_cases(cases, @loadmsgpack, 'loadmsgpack');
+
+    % writers, against the .m writers: the same text or bytes
+    s2 = struct('a', {1, 2; 3, 4});
+    s3 = repmat(struct('a', 1), [2 1 3]);
+    s4 = repmat(struct('a', 1), [1 1 3]);
+    grown = struct('a', 1);
+    grown(3).b = 2;                         % unset fields: NULL in the MEX API
+    looks = {'0x1F', '1.5', '.5', '1e5', '1e', '1e+', '+3', '-2.', '1_000', '0o17', '12:30', 'Inf', 'nan', ...
+             '.inf', '-.nan', 'true', 'no', '~', 'null', '-', '0x', '0xg', '1.', '-.5e-3', 'e5', ''};
+    vals = {{'looks like numbers', looks}, ...
+            {'looks like numbers struct', cell2struct(looks(1:5), {'a', 'b', 'c', 'd', 'e'}, 2)}, ...
+            {'inf and nan', [Inf -Inf NaN 1]}, {'matrix', [1 2 3; 4 5 6]}, {'matrix in cell', {[1 2; 3 4], 'x'}}, ...
+            {'struct 2x2', s2}, {'struct 2x1x3', s3}, {'struct 1x1x3', s4}, {'long text', repmat('a', 1, 200)}, ...
+            {'text 40', repmat('b', 1, 40)}, {'sparse', sparse([1 0; 0 2])}, {'complex', [1 + 2i, 3]}, ...
+            {'empty cell', {}}, {'empty struct', struct([])}, {'cell of empties', {[], '', {}}}, ...
+            {'logical matrix', [true false; false true]}, {'int matrix', int16([1 2; 3 4])}, ...
+            {'map', containers.Map({'a', 'b'}, {1, 'x'})}, {'map numeric keys', containers.Map([1 2], {'x', 'y'})}, ...
+            {'integers', {200, -100, 1000, 70000, -40000, 5e9, -5e9, 127, -32, -33, 255, 65535, 65536}}, ...
+            {'annotated', struct('x0x5F_ArrayType_', 'uint8', 'x0x5F_ArraySize_', [1 3], ...
+                                 'x0x5F_ArrayData_', uint8([1 2 3]))}, ...
+            {'control chars', char([97 8 98 12 99 9 100 13 10 101 0 102 1 103])}, {'grown struct', grown}, ...
+            {'matrix in struct', struct('m', [1 2; 3 4], 'v', [1 2 3])}, {'fractions', [0.5 1.25 -3]}, ...
+            {'label image', uint8(magic(6) > 18) + 1}};
+    if ~exist('OCTAVE_VERSION', 'builtin')
+        % MATLAB's chars are UTF-16: accents, CJK and a pair of surrogates (U+1F600); and strings
+        u = ['caf' char(233) ' ' char(20013) ' ' char([55357 56832])];
+        vals = [vals, {{'utf-16 text', u}, {'utf-16 in struct', struct('k', u, 'c', {{u, 'x'}})}, ...
+                       {'string', string('abc')}, {'string array', string({'a', 'bc'})}}];
+    end
+    writers = {{@savejson, 'savejson', {{}, {'Compact', 1}, {'FloatFormat', '%.3f'}, {'ArrayToStruct', 1}, ...
+                                        {'FloatFormat', '%d'}}}, ...
+               {@saveyaml, 'saveyaml', {{}, {'FlowStyle', 1}, {'MultiDocument', 1}, {'Encoding', 'utf-8'}}}, ...
+               {@savemsgpack, 'savemsgpack', {{}, {'PackedArray', 1}, {'Compression', 'labelac'}, {'KeepType', 1}}}, ...
+               {@savebj, 'savebj', {{}, {'SoAFormat', 'row'}}}};
+    for w = 1:numel(writers)
+        jdaifun = str2func(['jdai.' writers{w}{2}]);
+        for k = 1:numel(vals)
+            for o = 1:numel(writers{w}{3})
+                opt = writers{w}{3}{o};
+                name = sprintf('corner %s %s %s', writers{w}{2}, vals{k}{1}, opt_text(opt));
+                try
+                    ref = writers{w}{1}('', vals{k}{2}, opt{:}, 'Backend', 'm');
+                catch
+                    continue
+                end
+                try
+                    got = jdaifun('', vals{k}{2}, varargin2struct(opt{:}));
+                catch err
+                    if ~strcmp(err.identifier, 'jdai:unsupported')
+                        fprintf('FAIL %s: jdai errors: %s\n', name, err.message);
+                        nfail = nfail + 1;
+                    end
+                    continue
+                end
+                if isequal(char(ref), char(got)) || ...
+                        (strcmp(writers{w}{2}, 'savejson') && same_but_zipdata(char(ref), char(got)))
+                    nok = nok + 1;
+                elseif strncmp(name, 'corner savejson annotated ArrayToStruct', 39)
+                    fprintf('known %s: savejson.m annotates the arrays inside an annotation too\n', name);
+                else
+                    fprintf('FAIL %s: the output differs from the .m writer''s\n', name);
+                    nfail = nfail + 1;
+                end
+            end
+        end
+    end
+
+    % output files: the same file as the .m writer's (and Append adds to it)
+    f1 = [tempname '.out'];
+    f2 = [tempname '.out'];
+    files = {{@savejson, 'savejson', {}}, {@savejson, 'savejson', {'Append', 1}}, {@saveyaml, 'saveyaml', {}}, ...
+             {@savemsgpack, 'savemsgpack', {}}, {@savebj, 'savebj', {}}};
+    for k = 1:numel(files)
+        jdaifun = str2func(['jdai.' files{k}{2}]);
+        opt = files{k}{3};
+        for pass = 1:2
+            files{k}{1}('x', [1 2 3], 'FileName', f1, opt{:}, 'Backend', 'm');
+            jdaifun('x', [1 2 3], varargin2struct('FileName', f2, opt{:}));
+        end
+        name = sprintf('corner %s FileName %s', files{k}{2}, opt_text(opt));
+        if isequal(read_bytes(f1), read_bytes(f2))
+            nok = nok + 1;
+        else
+            fprintf('FAIL %s: the files differ\n', name);
+            nfail = nfail + 1;
+        end
+        delete(f1);
+        delete(f2);
+    end
+
+    % version and threads
+    v = jdai.version();
+    n0 = jdai.threads();
+    jdai.threads(2);
+    n2 = jdai.threads();
+    jdai.threads(n0);
+    if ischar(v) && ~isempty(v) && n2 == 2
+        nok = nok + 1;
+    else
+        fprintf('FAIL corner version/threads: version ''%s'', threads(2) gives %d\n', v, n2);
+        nfail = nfail + 1;
+    end
+
+    % errors: usage, and inputs jdai refuses
+    errs = {{'no command', @() jdai_mex(), 'jdai:usage'}, {'unknown command', @() jdai_mex('nosuch'), 'jdai:usage'}, ...
+            {'loadjson no input', @() jdai_mex('loadjson'), 'jdai:usage'}, ...
+            {'loadmsgpack no input', @() jdai_mex('loadmsgpack'), 'jdai:usage'}, ...
+            {'loadyaml no input', @() jdai_mex('loadyaml'), 'jdai:usage'}, ...
+            {'loadbj no input', @() jdai_mex('loadbj'), 'jdai:usage'}, ...
+            {'savebj usage', @() jdai_mex('savebj', ''), 'jdai:usage'}, ...
+            {'savejson usage', @() jdai_mex('savejson', ''), 'jdai:usage'}, ...
+            {'savemsgpack usage', @() jdai_mex('savemsgpack', ''), 'jdai:usage'}, ...
+            {'saveyaml usage', @() jdai_mex('saveyaml', ''), 'jdai:usage'}, ...
+            {'zip usage', @() jdai_mex('zip', uint8(1)), 'jdai:usage'}, ...
+            {'zip input', @() jdai_mex('zip', {1}, 'zlib'), 'jdai:usage'}, ...
+            {'loadbj input', @() jdai_mex('loadbj', {1}, struct()), 'jdai:input'}, ...
+            {'zip method', @() jdai.zip(uint8(1:10), 'nosuch'), ''}};
+    for k = 1:numel(errs)
+        try
+            errs{k}{2}();
+            fprintf('FAIL corner %s: no error\n', errs{k}{1});
+            nfail = nfail + 1;
+        catch err
+            if isempty(errs{k}{3}) || strcmp(err.identifier, errs{k}{3})
+                nok = nok + 1;
+            else
+                fprintf('FAIL corner %s: error %s (%s), expected %s\n', errs{k}{1}, err.identifier, ...
+                        err.message, errs{k}{3});
+                nfail = nfail + 1;
+            end
+        end
+    end
+
+    fprintf('jdai corners: %d as the .m code, %d differ\n', nok, nfail);
+    if nfail
+        error('test_jdai: %d corner cases differ', nfail);
+    end
+end
+
+function b = read_bytes(f)
+    fid = fopen(f, 'rb');
+    b = fread(fid, inf, 'uint8=>uint8')';
+    fclose(fid);
 end
