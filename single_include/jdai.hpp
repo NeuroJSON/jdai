@@ -31757,6 +31757,7 @@ bool read_mmap(const std::string& path, MmapTable& t, std::size_t* docbase) {
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 
 
 namespace jdai {
@@ -31874,6 +31875,16 @@ bool yaml_text(const std::uint8_t* p, std::size_t n, std::size_t k) {
  *  p[k] (a bracket, or a scalar's first byte) */
 Format sniff(const std::uint8_t* p, std::size_t n, std::size_t k, int depth) {
     const std::uint8_t c = p[k];
+
+    // NaN and Infinity, which JSON writers emit: the BJData markers N (no-op) and I (int16) could
+    // start them, but no BJData value goes on with those letters
+    for (const char* w : {"NaN", "Infinity"}) {
+        const std::size_t e = k + std::strlen(w);
+
+        if (e <= n && std::memcmp(p + k, w, e - k) == 0 && (e == n || ws(p[e]) || p[e] == ',' || p[e] == ']' || p[e] == '}')) {
+            return Format::JSON;
+        }
+    }
 
     if (c == '"' || c == '-' || (c >= '0' && c <= '9') || c == 't' || c == 'f' || c == 'n') {
         return Format::JSON;

@@ -42,6 +42,20 @@ TEST(names) {
     CHECK(std::string(format_name(Format::MessagePack)) == "msgpack");
 }
 
+TEST(sniffing_nan_text) {
+    // NaN and Infinity, which JSON writers emit, start with the BJData markers N and I
+    for (const char* t : {"[NaN, 1]", "[Infinity]", "[[NaN]]", "NaN", "{\"a\":NaN}", "[NaN]", "[1,NaN]", "[NaN\n]"}) {
+        CHECK(sniff(t) == Format::JSON);
+    }
+
+    Value v = load_bytes(reinterpret_cast<const std::uint8_t*>("[NaN, 1, Infinity]"), 18);
+    CHECK(std::isnan(v[0].get<double>()) && v[1].get<double>() == 1 && std::isinf(v[2].get<double>()));
+
+    // BJData that starts with the no-op marker or the int16 marker stays BJData
+    CHECK(sniff(std::string("[NU\x01]", 5)) == Format::BJData);
+    CHECK(sniff(std::string("[I\x01\x00]", 5)) == Format::BJData);
+}
+
 TEST(sniffing_yaml) {
     // YAML by its bytes: directives, document markers, comments, block lists, block mappings,
     // flow collections of plain scalars; with a byte-order mark, text (JSON or YAML)
