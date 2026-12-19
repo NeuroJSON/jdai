@@ -3374,7 +3374,7 @@ class Saver {
         const std::vector<std::uint64_t> d = dims_of(v);
 
         if (len == 0) {
-            return Value();
+            return Value::array();          // an empty struct array: [], as savebj.m (and savejson) write it
         }
 
         if (fv_ >= 4 && len > 1) {
