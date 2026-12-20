@@ -151,6 +151,14 @@ void each_in_plane(std::int64_t t, std::int64_t nx, std::int64_t ny, std::int64_
     }
 }
 
+#if defined(_MSC_VER)
+    #define JDAI_LAC_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+    #define JDAI_LAC_NOINLINE __attribute__((noinline))
+#else
+    #define JDAI_LAC_NOINLINE
+#endif
+
 const std::uint32_t kDenseSymbols = 256;     ///< larger alphabets keep a context's counts sparse
 
 /**
@@ -355,7 +363,7 @@ struct Model {
         dirty[c] = 0;
 
         if (large) {
-            big[c] = rows[c].table(k, total[c]);
+            big[c] = table_large(c);
             return;
         }
 
@@ -387,6 +395,33 @@ struct Model {
         big[c] = b;                         // (the largest count also has the largest frequency)
     }
 
+    /** @brief table() and add() of a large alphabet: out of line, so that the dense ones, run for
+     *         almost every array, stay small enough to be inlined into the coding loops (with
+     *         them inline, Emscripten stopped inlining table() and add(): labelac decoding was 32%
+     *         slower in WebAssembly) */
+    JDAI_LAC_NOINLINE std::uint32_t table_large(std::uint32_t c) {
+        return rows[c].table(k, total[c]);
+    }
+
+    JDAI_LAC_NOINLINE void add_large(std::uint32_t c, std::uint32_t s) {
+        rows[c].add(s, kInc);
+    }
+
+    JDAI_LAC_NOINLINE void settle_large(std::uint32_t c) {
+        Row& r = rows[c];
+
+        while (total[c] > kLimit && total[c] != k) {   // (k = 65536: until every count is 1)
+            std::uint64_t tot = k - r.sym.size();
+
+            for (std::size_t i = 0; i < r.cnt.size(); ++i) {
+                r.cnt[i] = (r.cnt[i] + 1) >> 1;
+                tot += r.cnt[i];
+            }
+
+            total[c] = tot;
+        }
+    }
+
     /** @brief Symbol s's frequency and start in context c's table */
     void fs(std::uint32_t c, std::uint32_t s, std::uint32_t& f, std::uint32_t& st) const {
         if (large) {
@@ -399,7 +434,7 @@ struct Model {
 
     void add(std::uint32_t c, std::uint32_t s, std::uint64_t plane) {
         if (large) {
-            rows[c].add(s, kInc);
+            add_large(c, s);
         } else {
             counts[static_cast<std::size_t>(c) * k + s] += kInc;
         }
@@ -419,19 +454,7 @@ struct Model {
             dirty[c] = 1;
 
             if (large) {
-                Row& r = rows[c];
-
-                while (total[c] > kLimit && total[c] != k) {   // (k = 65536: until every count is 1)
-                    std::uint64_t tot = k - r.sym.size();
-
-                    for (std::size_t i = 0; i < r.cnt.size(); ++i) {
-                        r.cnt[i] = (r.cnt[i] + 1) >> 1;
-                        tot += r.cnt[i];
-                    }
-
-                    total[c] = tot;
-                }
-
+                settle_large(c);
                 continue;
             }
 
@@ -714,9 +737,11 @@ struct Reader {
 
 };
 
-/** @brief The decoder's pass: the symbols of the elements that skip(i, x, y, z) keeps, into sym */
-template <typename Skip>
-void decode_pass(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t K, Skip skip, Reader& r) {
+/** @brief The decoder's pass: the symbols of the elements that skip(i, x, y, z) keeps, into sym.
+ *         Large: K > kDenseSymbols (Model::large), a template argument so that the dense loop
+ *         carries no test of it per element */
+template <bool Large, typename Skip>
+void decode_pass_k(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t K, Skip skip, Reader& r) {
     Model m(K);
     std::vector<std::uint32_t> ctx;          // the plane's contexts and elements, in coding order
     std::vector<std::size_t> where;
@@ -745,7 +770,7 @@ void decode_pass(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t 
             std::uint32_t s = m.big[c];     // nearly always the one inside a region
             std::uint32_t fs, ss;
 
-            if (m.large) {
+            if (Large) {
                 const Row& row = m.rows[c];
                 row.fs(s, fs, ss);
 
@@ -794,6 +819,15 @@ void decode_pass(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t 
 
     r.at = at;
     r.lane = lane;
+}
+
+template <typename Skip>
+void decode_pass(std::vector<std::uint32_t>& sym, const Shape& g, std::uint32_t K, Skip skip, Reader& r) {
+    if (K > kDenseSymbols) {
+        decode_pass_k<true>(sym, g, K, skip, r);
+    } else {
+        decode_pass_k<false>(sym, g, K, skip, r);
+    }
 }
 
 /** @brief Each symbol's value, as T (es bytes; little-endian hosts) */
