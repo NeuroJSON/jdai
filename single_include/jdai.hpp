@@ -25816,6 +25816,13 @@ struct BjWriter {
             return true;
         }
 
+        if (a.dtype == DType::UInt8) {
+            // already the smallest type: no scan (it took 10 ns an element, 0.3 s for the 32 MB
+            // of compressed bytes in an _ArrayZipData_)
+            out = a;
+            return true;
+        }
+
         bool lo_neg = false, hi_neg = false;
         std::uint64_t lo_mag = 0, hi_mag = 0;
         bool first = true;
