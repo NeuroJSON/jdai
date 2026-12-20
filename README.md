@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.2.2 (Master Qui-Gon Jinn)
+- **Version:** 0.2.2 (Master Qui-Gon Jinn, Update 2)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -35,7 +35,7 @@
 
 ## What's New
 
-### jdai 0.2.2 (Master Qui-Gon Jinn)
+### jdai 0.2.2 (Master Qui-Gon Jinn, Update 2)
 
 A bug-fix release of 0.2.1, from a memory-safety sweep and from tests shared with jdai-rs;
 upgrading is recommended for all users.
