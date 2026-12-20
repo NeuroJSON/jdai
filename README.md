@@ -60,6 +60,8 @@ upgrading is recommended for all users.
   faster (2048x2048 doubles: 0.40 to 0.11 s).
 - **Speed and compilers** — writing structure-of-arrays text columns with many distinct values is
   about 100 times faster; the YAML writer no longer throws on GCC 4.8, whose `<regex>` is broken.
+- **WebAssembly** — `bindings/wasm/build.sh` builds again, and labelac and slabelac decode as fast
+  as in 0.2.0 (0.2.1 made them 32% and 14% slower in WebAssembly).
 
 ### jdai 0.2.1 (Master Qui-Gon Jinn)
 
