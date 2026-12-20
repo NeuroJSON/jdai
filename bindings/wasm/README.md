@@ -1,8 +1,8 @@
 # jdai in WebAssembly (proof of concept)
 
-jdai compiled with Emscripten. It loads, saves and converts JSON, BJData, UBJSON, MessagePack and
-YAML with JData annotations, in browsers and Node.js. Its output is byte for byte what native jdai
-writes. This build adds three things jda (pure JavaScript) lacks:
+jdai compiled with Emscripten. It loads, saves and converts JSON, BJData, UBJSON and MessagePack,
+and loads YAML, with JData annotations, in browsers and Node.js. Its output is byte for byte what
+native jdai writes. This build adds three things jda (pure JavaScript) lacks:
 
 - **Every jdai codec:** zlib, gzip, lz4, lz4hc, zstd, lzma, lzip and xz, and the experimental
   labelac and slabelac for label arrays.
@@ -38,9 +38,12 @@ sh bindings/wasm/build.sh docker      # or with em++ on the PATH: sh bindings/wa
 | `WRITERS=off` | Read-only. Only the loading, inspecting and decompressing functions are exported, so the linker drops the writers, the JData encoder and the compressors | `-ro` |
 | `OPT=-Oz` | Optimizes for size instead of speed (the default is `-O3`) | (none) |
 
-A left-out codec or format throws, for example "lz4 is not in this build of jdai (built with zlib, gzip and zstd only)". In a read-only build, `save`, `dumps`, `convert` and `compress` throw, `jd.readOnly` is true, and `load`, `open` and `decompress` work as in the full build.
+A left-out codec or format throws, for example "lz4 is not in this build of jdai (built with zlib,
+gzip and zstd only)". In a read-only build, `save`, `dumps`, `convert` and `compress` throw,
+`jd.readOnly` is true, and `load`, `open` and `decompress` work as in the full build.
 
-The output of a smaller build is the same as the full build's, byte for byte (read-only builds: what they decode). The `.wasm` sizes, plain and gzipped:
+The output of a smaller build is the same as the full build's, byte for byte (read-only builds: what
+they decode). The `.wasm` sizes, plain and gzipped:
 
 | Build | One thread | Threads |
 |---|---:|---:|
@@ -55,9 +58,11 @@ The output of a smaller build is the same as the full build's, byte for byte (re
 | `-min-lean`, `OPT=-Oz` | 338 kB / 153 kB | |
 | `-min-lean-ro`, `OPT=-Oz` | 219 kB / 100 kB | |
 
-Leaving codecs, formats or writers out costs no speed. `-Oz` makes saving 1.3–1.5× slower, and loading zstd and parsing JSON about 1.4× slower; loading zlib is unchanged.
+Leaving codecs, formats or writers out costs no speed. `-Oz` makes saving 1.3–1.5× slower, and
+loading zstd and parsing JSON about 1.4× slower; loading zlib is unchanged.
 
-To use a smaller build, pass its factory: `jdai.init({ module: require('./jdai-min-lean.js') })`, or `module: createJdai` after loading it with `<script>`.
+To use a smaller build, pass its factory: `jdai.init({ module: require('./jdai-min-lean.js') })`, or
+`module: createJdai` after loading it with `<script>`.
 
 ## Use
 
@@ -85,10 +90,12 @@ In Node.js, `require('./dist/jdai-api.js')` finds the builds next to it.
 | Call | What it does |
 |---|---|
 | `jdai.init({threads, locateFile})` | Loads a build. `threads: true` picks the pthreads build, and a number also sets the thread count |
-| `jd.load(bytes, {format, decode, order, soa})` | Parses and JData-decodes bytes, giving JavaScript values (N-D arrays become `jd.NDArray`, sparse arrays `{sparse, size, i, j, re, im}`) |
-| `jd.save(value, {format, compression, level, shuffle, compressMin, compact, soa, indent})` | Serializes a value. Typed arrays, `jd.NDArray`s and BigInts keep their types |
+| `jd.load(bytes, {format, decode, order, numericArrays, soa})` | Parses and JData-decodes bytes, giving JavaScript values (N-D arrays become `jd.NDArray`, sparse arrays `{sparse, size, i, j, re, im}`) |
+| `jd.save(value, {format, compression, level, shuffle, compressMin, compact, keepOrder, soa, indent, floatDigits, encode})` | Serializes a value. Typed arrays, `jd.NDArray`s and BigInts keep their types |
+| `jd.dumps(value, {...save options})` | JSON text of a value (a string) |
 | `jd.convert(bytes, {from, ...save options})` | Re-encodes from one format or codec to another inside WebAssembly |
 | `jd.compress(method, bytes, level)`, `jd.decompress(method, bytes, size)` | Raw codecs |
+| `jd.threads(n)`, `jd.version`, `jd.readOnly` | The thread count of jdai's parallel work (set when `n` is given), jdai's version, and whether this is a read-only build |
 | `jd.open(src)` → `{table, keys(), paths(), locate(path), get(path), chunked(path, opts)}` | Partial reads through a JSON-Mmap table. `src` is a File, a Blob, a URL, or `{size(), read(offset, length)}`. A file without a table is read whole on the first `get` |
 | `f.chunked(path, {cacheBytes, pool})` → `{shape, region(lo, hi), slice(axis, i), prefetch(lo, hi), stats}` | A chunked array (`_ArrayChunks_` with an `_ArrayChunkIndex_`) read tile by tile: a region or slice fetches and decodes only the tiles it meets, and keeps them |
 | `jdai.pool({script, wasm, workers})` → `{size, decode(...), close()}` | Workers that each load their own copy of a build (`script`: its `.js` URL in a browser; in Node.js, a path, `jdai.js` by default) and decode tiles in parallel: pass it as `chunked(path, { pool })`. Needs no cross-origin isolation, so it gives the one-thread build threads on any page (up to 8 workers by default) |
@@ -108,7 +115,8 @@ node test/serve.js 8765 /wasm=dist /fix=/dev/shm/jdai-wasm-test /jda=.../jsdata/
 - the zlib, gzip, zmat, xz-utils and zstd reference streams in `tests/reference`;
 - 351 conversions that must match native `jdaiconv` byte for byte;
 - every codec, chunked arrays, and JSON-Mmap partial reads;
-- `chunked()` regions and slices of zstd, labelac and slabelac tiles, on the main thread and in a `jdai.pool()`;
+- `chunked()` regions and slices of zstd, labelac and slabelac tiles, on the main thread and in a
+  `jdai.pool()`;
 - JavaScript values that must survive a round trip in all four formats.
 
 `browser.html` repeats the main checks in a browser, over HTTP Range requests and `Blob.slice`.
@@ -156,5 +164,6 @@ labels in 24×32×32 tiles, slices in tiles not yet decoded), the slowest of the
   build works on the main thread, but a long call there blocks the page; prefer a Worker.
 - **Files:** no file system is built in (`-sFILESYSTEM=0`), so the path-based functions of
   `jdai.h` (`jdai_load_file`, `jdai_save_file`) fail. Use bytes, or `open()` for partial reads.
-- **Not exported yet:** the YAML reader/writer and chunked writing (`_ArrayChunks_`) are in the
-  .wasm but not in `jdai-api.js`'s options yet.
+- **Not exported yet:** YAML is read when the format is sniffed (`format` left out), but
+  `format: 'yaml'` and the YAML writer, and chunked writing (`_ArrayChunks_`), are in the .wasm
+  but not in `jdai-api.js`'s options yet.

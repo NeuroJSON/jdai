@@ -19,7 +19,7 @@ classdef jdai
     %   ver   = jdai.version()
     %   n     = jdai.threads()  /  jdai.threads(n)            % threads for compression and decoding
     %   tf    = jdai.available()                              % whether the MEX file is built
-    %   z     = jdai.zip(x, method[, level])                 % the bytes of x compressed ('zlib', 'gzip', 'zstd', ...),
+    %   z     = jdai.zip(x, method[, level])                  % the bytes of x compressed ('zlib', 'gzip', 'zstd', ...),
     %                                                         % a uint8 row; level 0 or none: the method's default
     %   bytes = jdai.unzip(z, method)                         % decompressed, a uint8 row (used by jsonlab's
     %                                                         % zlibencode/zlibdecode/gzipencode/gzipdecode)

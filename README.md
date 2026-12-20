@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.2.1 (Master Qui-Gon Jinn)
+- **Version:** 0.2.2 (Master Qui-Gon Jinn)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -34,6 +34,32 @@
 - [Acknowledgement](#acknowledgement)
 
 ## What's New
+
+### jdai 0.2.2 (Master Qui-Gon Jinn)
+
+A bug-fix release of 0.2.1, from a memory-safety sweep and from tests shared with jdai-rs;
+upgrading is recommended for all users.
+
+- **Deep documents** — a document nested up to `max_depth` (1024) is read, written, decoded and
+  freed on a thread with a small stack (macOS secondary threads, Python's `threading.stack_size`)
+  instead of crashing: when the stack runs low, the work continues on a new 8 MiB stack. A
+  structure-of-arrays schema nested past `max_depth` is an error, not a crash.
+- **Malformed input** — a declared array size its data cannot fill is refused before the array is
+  allocated (4 numbers declaring 191M doubles took 1.4 GB before failing); YAML aliases that
+  expand a document past 2^20 nodes ("billion laughs") are an error in under 1 ms; a `\` ending
+  the input inside a double-quoted YAML string no longer reads past the buffer.
+- **slabelac** — 65536 distinct labels are refused (at most 65535; labelac takes 65536): their
+  stream decoded to zeros. Every other stream is unchanged.
+- **Files** — a folder is refused at once, and a pipe or other special file is read from the
+  descriptor already open. `[NaN` and `[Infinity` are sniffed as JSON, not BJData.
+- **Python** — a path whose `__fspath__` returns bytes opens that path; half-precision complex
+  arrays no longer overrun their buffer; deep nesting no longer crashes on small-stack threads.
+- **MEX** — `savebj` writes an empty struct as `[]`, as `savebj.m` does; `saveyaml` of a struct
+  array with unset fields no longer crashes MATLAB; `%d` number formats print 64-bit integers
+  whole; complex half-precision arrays load as their values; `savebj` with zlib is 3.6 times
+  faster (2048x2048 doubles: 0.40 to 0.11 s).
+- **Speed and compilers** — writing structure-of-arrays text columns with many distinct values is
+  about 100 times faster; the YAML writer no longer throws on GCC 4.8, whose `<regex>` is broken.
 
 ### jdai 0.2.1 (Master Qui-Gon Jinn)
 
@@ -142,8 +168,8 @@ A bug-fix release of 0.2.0; upgrading is recommended for all users.
 
 ## Introduction
 
-jdai ("JData Interface") is a fast and compact reader and writer of the JSON-based data formats of the
-NeuroJSON project. A JSON or binary JSON document is read into a value (`neurojson::jdata` in
+jdai ("JData Interface") is a fast and compact reader and writer of the JSON-based data formats of
+the NeuroJSON project. A JSON or binary JSON document is read into a value (`neurojson::jdata` in
 C++, a nlohmann/json-style class), or straight into the caller's objects (Python dicts and numpy
 arrays, MATLAB structs and arrays), with the JData annotations it holds decoded on the way: an
 object such as
@@ -187,8 +213,8 @@ pip install jdai
 
 The C++/C library, the `jdaiconv` tool and the MEX file for MATLAB and Octave are built from source.
 jdai builds from source with CMake 3.10 or newer and a C++11 compiler (GCC 4.8 or newer, Clang,
-Apple Clang, or MSVC; the CI uses Visual Studio 2022). The library, the `jdaiconv` tool, the tests, the Python module
-and the MEX file share one source tree:
+Apple Clang, or MSVC; the CI uses Visual Studio 2022). The library, the `jdaiconv` tool, the tests,
+the Python module and the MEX file share one source tree:
 
 ```shell
 git clone https://github.com/NeuroJSON/jdai.git jdai
@@ -338,13 +364,15 @@ jdai.version()
 ```
 
 `test_jdai` checks the MEX file against jsonlab's `.m` readers and writers (`test_jdai('loadbj')`,
-`'loadjson'`, `'savebj'`, `'savejson'`, `'mmap'`).
+`'loadjson'`, `'savebj'`, `'savejson'`, `'loadmsgpack'`, `'savemsgpack'`, `'loadyaml'`,
+`'saveyaml'`, `'mmap'`), and `test_jdai('corners')` its options, files and errors.
 
 ## Using jdai in C++ and C
 
 C++ (`#include "jdai/jdai.hpp"`, C++11, link `jdai_static` or `jdai::jdai` in CMake) has a
-[nlohmann/json](https://github.com/nlohmann/json)-style interface, `neurojson::jdata`. Code written for
-nlohmann/json reads the same, and typed N-D arrays, compression and the binary formats come with it:
+[nlohmann/json](https://github.com/nlohmann/json)-style interface, `neurojson::jdata`. Code written
+for nlohmann/json reads the same, and typed N-D arrays, compression and the binary formats come with
+it:
 
 ```cpp
 #include "jdai/jdai.hpp"
@@ -417,8 +445,8 @@ Where it differs from nlohmann/json, it does so to keep JData's types and arrays
 
 - numbers keep their C++ type (`int8_t`, `float`, `uint64_t`, ...), as BJData can store it;
   `get<T>()` checks the range (`neurojson::out_of_range`) and the kind (`neurojson::type_error`);
-- a container of numbers (`std::vector<double>`, `std::array<int, 3>`, ...) becomes a typed 1-D array,
-  not a list of values (`jdata::list(v)` makes a list); `j["v"][3]` on such an array is a
+- a container of numbers (`std::vector<double>`, `std::array<int, 3>`, ...) becomes a typed 1-D
+  array, not a list of values (`jdata::list(v)` makes a list); `j["v"][3]` on such an array is a
   `type_error`: its elements are read and written through `j["v"].nd<double>()`;
 - `dump()` writes real arrays of 1 or 2 dimensions as plain lists, and larger or complex ones as
   JData annotations; `dump(indent, true)` annotates them all, which keeps their element types.
@@ -445,8 +473,8 @@ and `ctest` runs them.
 
 The same library is also reachable at a lower level, in namespace `jdai`: the parsers and writers
 with all their options, parsing straight into your own objects (`builder.hpp`), N-D chunk access
-(`jdai::ChunkedArray`) and in-place updates of files (`jdai::update`); `include/jdai/jdai.hpp` documents
-them.
+(`jdai::ChunkedArray`) and in-place updates of files (`jdai::update`); `include/jdai/jdai.hpp`
+documents them.
 
 C (`#include "jdai/jdai.h"`, C99) has the same interface as one constant struct, `JData`, so that
 calls read as they do in the other languages:
@@ -478,8 +506,8 @@ JData.release(doc);
 Functions return NULL, or a negative number, on failure, and `JData.error()` says why. With C11,
 `JDAI_VAL(x)` makes a value of `x`'s C type: `JDAI_VAL(31)` an int32, `JDAI_VAL(2.5)` a double,
 `JDAI_VAL("text")` a string. Every member of `JData` is also a plain function (`jdai_load`,
-`jdai_get`, `jdai_new_matrix`, ...), and C++ code uses `neurojson::jdata` instead (in C++, `jdai` is a
-namespace, so the `JData` object is declared for C only). See
+`jdai_get`, `jdai_new_matrix`, ...), and C++ code uses `neurojson::jdata` instead (in C++, `jdai` is
+a namespace, so the `JData` object is declared for C only). See
 [examples/c/hello_jdata.c](examples/c/hello_jdata.c).
 
 N-D arrays go to and come from other libraries as [DLPack](https://dmlc.github.io/dlpack) tensors,
@@ -588,7 +616,9 @@ The CMake options are
 | `JDAI_WITH_LABELAC` | `ON` | the experimental labelac and slabelac codecs; `OFF` leaves them out |
 | `JDAI_WITH_ZSTD` | `ON` | zstd (jdai's own coder); `OFF` leaves it out |
 
-A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma codec is not in this build of jdai". With LZMA, LZ4 and labelac off, `libjdai.a` goes from 2.9 to 2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
+A codec left out is reported as missing by `codec::has_method()`, and its functions throw "the lzma
+codec is not in this build of jdai". With LZMA, LZ4 and labelac off, `libjdai.a` goes from 2.9 to
+2.4 MB, and `jdaiconv` from 1.6 to 1.2 MB.
 
 for example
 
@@ -599,10 +629,10 @@ ctest --test-dir build --output-on-failure
 PYTHONPATH=build/bindings/python python -m pytest tests/python
 ```
 
-The CI (`.github/workflows/ci.yml`) checks the formatting (`make pretty`), builds and tests jdai with GCC (4.8, 5 and current), Clang,
-AddressSanitizer and UndefinedBehaviorSanitizer on Linux, Apple Clang on macOS and MSVC on
-Windows, and checks the MEX file against jsonlab in MATLAB and Octave. Python wheels are built by
-`.github/workflows/wheels.yml` (cibuildwheel).
+The CI (`.github/workflows/ci.yml`) checks the formatting (`make pretty`), builds and tests jdai
+with GCC (4.8, 5 and current), Clang, AddressSanitizer and UndefinedBehaviorSanitizer on Linux,
+Apple Clang on macOS and MSVC on Windows, and checks the MEX file against jsonlab in MATLAB and
+Octave. Python wheels are built by `.github/workflows/wheels.yml` (cibuildwheel).
 
 ## Performance
 
@@ -651,9 +681,9 @@ saved with (tiled arrays keep their tiles), so pass the same `compression`, `shu
 
 ### How jdai compares
 
-Measured with `bench/bench_best.py` and `bench/bench_volume.py` on an AMD Ryzen 9 5900X (8
-threads for every library that has them), files on a RAM disk, the best of 3 runs (7 for the
-volume); times in milliseconds. Each format is used at its best: HDF5 through h5py (with hdf5plugin's codecs),
+Measured with `bench/bench_best.py` and `bench/bench_volume.py` on an AMD Ryzen 9 5900X (8 threads
+for every library that has them), files on a RAM disk, the best of 3 runs (7 for the volume); times
+in milliseconds. Each format is used at its best: HDF5 through h5py (with hdf5plugin's codecs),
 Arrow IPC memory-mapped and Parquet through pyarrow, Blosc2 NDim arrays through python-blosc2.
 "Load" includes summing the arrays, so that lazily mapped data is read too.
 

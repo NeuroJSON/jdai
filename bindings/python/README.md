@@ -7,7 +7,7 @@ and out
 
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your choice
-- **Version:** 0.2.1 (Master Qui-Gon Jinn)
+- **Version:** 0.2.2 (Master Qui-Gon Jinn)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -78,7 +78,7 @@ see [Building from source](#building-from-source).
 ```python
 >>> import jdai
 >>> jdai.__version__
-'0.2.1'
+'0.2.2'
 ```
 
 ## Quick start
@@ -299,11 +299,11 @@ labels = jdai.load("atlas.bnii")["NIFTIData"]                 # e.g. a uint8 or 
 jdai.save({"labels": labels}, "atlas_lac.bjd", compression="slabelac", chunks="auto")
 ```
 
-The elements can be of any 1, 2, 4 or 8-byte type, with at most 65536 distinct values. On the
-NextBrain atlas (460 x 1145 x 910 uint16 labels, in 3-D tiles), slabelac gives 3.4 MB against
-11.4 MB for zlib with shuffling. Each payload is one sequential stream: use `chunks="auto"` (or a
-tile shape) so that large volumes are decoded on several threads. Files with labelac or slabelac
-need a reader that has the codec: jdai, or jsonlab 3.0.0 or later.
+The elements can be of any 1, 2, 4 or 8-byte type, with at most 65536 distinct values (65535 for
+slabelac). On the NextBrain atlas (460 x 1145 x 910 uint16 labels, in 3-D tiles), slabelac gives
+3.4 MB against 11.4 MB for zlib with shuffling. Each payload is one sequential stream: use
+`chunks="auto"` (or a tile shape) so that large volumes are decoded on several threads. Files with
+labelac or slabelac need a reader that has the codec: jdai, or jsonlab 3.0.0 or later.
 
 ## JSON-Mmap: reading and updating one member
 
@@ -355,8 +355,9 @@ blk = jdai.load_region("vol.pmat", "img", np.s_[0:32, 0:32, 0:32])  # one block
 jdai.update_region("vol.pmat", "img", np.s_[0:32, 0:32, 0:32], np.zeros((32, 32, 32), np.float32))
 ```
 
-- A region is an index (negative ones count from the end), a `slice` (with any step) or a tuple
-  of them, as in numpy; missing trailing dimensions are whole, and an index drops its dimension. Arrays not stored in tiles are decoded whole and then indexed.
+- A region is an index (negative ones count from the end), a `slice` (with any step) or a tuple of
+  them, as in numpy; missing trailing dimensions are whole, and an index drops its dimension. Arrays
+  not stored in tiles are decoded whole and then indexed.
 - `update_region(path, key, region, values, constants=False, repack=0.0)` returns `True` when
   every changed tile was written back in its place (its old bytes and the slack after it). When
   a tile no longer fits, the member is rewritten whole with the same layout. `constants=True`
@@ -545,7 +546,7 @@ The CMake options `JDAI_WITH_ZSTD`, `JDAI_WITH_LZ4`, `JDAI_WITH_LZMA` and `JDAI_
 | `threads()`, `set_threads(n)` | the number of threads |
 | `Extension(type, data)` | a BJData extension value |
 | `JdaiError` | the exception for bad input (a `ValueError`) |
-| `__version__` | the version, e.g. `'0.2.1'` |
+| `__version__` | the version, e.g. `'0.2.2'` |
 
 Each function's docstring (`help(jdai.save)`) lists its options.
 

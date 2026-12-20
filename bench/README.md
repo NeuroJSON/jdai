@@ -10,14 +10,15 @@ parsers', not the disk's.
     sh bench/compare.sh [repeats] [--full]       # from the jdai folder; Linux or macOS
 
 One command: it makes a Python venv with the formats compared (numpy, h5py + hdf5plugin, pyarrow,
-blosc2, jdata/pyjdata, bjdata, orjson, msgpack; with `uv` when it is installed), builds jdai with its
-Python module and `bench_jdai`, runs the C++ and Python tests, then `bench_jdai`, `bench_python.py` and
-`bench_volume.py` (and `bench_best.py` with `--full`: 256 MiB payloads, several GB of memory). The
-JSON documents (`citm_catalog.json`, `canada.json`) are downloaded from nativejson-benchmark at a
-fixed commit; the volume is a seeded synthetic field the shape of colin27 unless `VOLUME` names the
-`.bnii` file. Results: `bench/results/<date>-<host>/` (`cpp.csv`, `python.csv`, `volume.csv`,
-`machine.txt` and `summary.md`, the tables in Markdown, by `summarize.py`). The script's header lists
-the environment variables (`OUT`, `WORK`, `VENV`, `DOCS`, `VOLUME`, `JDAI_BENCH_THREADS`).
+blosc2, jdata/pyjdata, bjdata, orjson, msgpack; with `uv` when it is installed), builds jdai with
+its Python module and `bench_jdai`, runs the C++ and Python tests, then `bench_jdai`,
+`bench_python.py` and `bench_volume.py` (and `bench_best.py` with `--full`: 256 MiB payloads,
+several GB of memory). The JSON documents (`citm_catalog.json`, `canada.json`) are downloaded from
+nativejson-benchmark at a fixed commit; the volume is a seeded synthetic field the shape of colin27
+unless `VOLUME` names the `.bnii` file. Results: `bench/results/<date>-<host>/` (`cpp.csv`,
+`python.csv`, `volume.csv`, `machine.txt` and `summary.md`, the tables in Markdown, by
+`summarize.py`). The script's header lists the environment variables (`OUT`, `WORK`, `VENV`, `DOCS`,
+`VOLUME`, `JDAI_BENCH_THREADS`).
 
 For the full set behind jdai's published comparisons (the format ranking, the 3-D volume, pyjdata,
 MATLAB and Octave), on a quiet machine:
@@ -48,11 +49,12 @@ with each other; the numbers below are from a quiet machine.
 | `compare.sh` | `sh bench/compare.sh [repeats] [--full]` | all of the above that run without MATLAB, in one go (above) |
 | `run_all.sh` | `sh bench/run_all.sh [repeats]` | `run_best.sh`, `bench_volume.py`, `bench_pyjdata.py` and `bench_matlab.m` (MATLAB, Octave), in one go (above) |
 
-Cases: `rand_big` (2048 x 2048 normal doubles, 32 MiB, incompressible), `smooth_big` (a smooth signal,
-32 MiB), `zero_big` (zeros), `int_big` (int32 below 10^6, 16 MiB), `small` (1000 members of 1 x 100
-doubles), `nested` (lists and objects, 80 KB); Python adds `table` (1 million rows: int64, two float64,
-int32, bool, a 20-value category and a 50000-value string column, mimagen's T10 table); `citm_catalog`
-and `canada` are the classic JSON documents (jsonlab's `test/` folder), saved and loaded as trees.
+Cases: `rand_big` (2048 x 2048 normal doubles, 32 MiB, incompressible), `smooth_big` (a smooth
+signal, 32 MiB), `zero_big` (zeros), `int_big` (int32 below 10^6, 16 MiB), `small` (1000 members of
+1 x 100 doubles), `nested` (lists and objects, 80 KB); Python adds `table` (1 million rows: int64,
+two float64, int32, bool, a 20-value category and a 50000-value string column, mimagen's T10 table);
+`citm_catalog` and `canada` are the classic JSON documents (jsonlab's `test/` folder), saved and
+loaded as trees.
 
 Formats whose package is missing are skipped. Arrow and Parquet hold tables: an array case is one
 flattened column per array, shape in the schema metadata, read back into numpy arrays of that shape.
@@ -83,8 +85,9 @@ with 8 threads, g++ 10.5 `-O2` (Release); Python 3.10.12 with numpy 2.2.6, h5py 
 | pyjdata BJData (zlib) | 772.7 | 91.7 | 32.2 | 578.6 | 61.5 | 13.2 |
 
 Compressed, jdai saves 5-25 times faster than HDF5+gzip, compressed `.npz` or pyjdata (zstd on
-doubles, zlib on integers), and loads 5-25 times faster. Raw, it is as fast as HDF5 and Arrow to save (HDF5 reads raw data faster). Arrow's zstd is
-faster than jdai's on integers (a gap in jdai's zstd encoder, below).
+doubles, zlib on integers), and loads 5-25 times faster. Raw, it is as fast as HDF5 and Arrow to
+save (HDF5 reads raw data faster). Arrow's zstd is faster than jdai's on integers (a gap in jdai's
+zstd encoder, below).
 
 ### A table (Python): 1 million rows, 7 columns
 
@@ -99,8 +102,8 @@ faster than jdai's on integers (a gap in jdai's zstd encoder, below).
 
 Where Python objects are wanted, jdai loads the table 4.5 times faster than pyarrow can turn its
 table into them; kept as Arrow columns, Arrow's read is in another league. Parquet's files are 2.6
-times smaller: it dictionary-encodes the string columns, which jdai does only for structure-of-arrays
-records, not for a column given as a list of strings.
+times smaller: it dictionary-encodes the string columns, which jdai does only for
+structure-of-arrays records, not for a column given as a list of strings.
 
 ### Tree documents (Python)
 
@@ -116,8 +119,8 @@ records, not for a column given as a list of strings.
 | pyjdata (JSON) | 136.9 | 148.9 | 400.6 | 386.3 |
 
 On documents of many small values jdai is behind the parsers that build Python objects directly:
-jdai parses into its own tree (1.5 ms for citm in C++) and converts that. It is about 30 times faster
-than pyjdata.
+jdai parses into its own tree (1.5 ms for citm in C++) and converts that. It is about 30 times
+faster than pyjdata.
 
 ### MATLAB R2019b (jsonlab with the jdai MEX file) and Octave 6.4
 
@@ -136,10 +139,10 @@ than pyjdata.
 | Octave `save -v7` | | | | | 803.4 | 108.7 | 45.4 | 2.3 |
 | Octave `save -hdf5` | | | | | 9.3 | 5.1 | 17.0 | 26.2 |
 
-The jdai MEX file makes jsonlab 4-11 times faster than its `.m` code on big arrays and up to 600 times on many
-small ones. On big arrays it also saves compressed data faster than `save -v7`/`-v7.3` (on `small`,
-MATLAB's `-v7` is faster). Uncompressed, MATLAB's and Octave's own formats are faster still: the MEX file
-copies between mxArrays and jdai's buffers.
+The jdai MEX file makes jsonlab 4-11 times faster than its `.m` code on big arrays and up to 600
+times on many small ones. On big arrays it also saves compressed data faster than `save -v7`/`-v7.3`
+(on `small`, MATLAB's `-v7` is faster). Uncompressed, MATLAB's and Octave's own formats are faster
+still: the MEX file copies between mxArrays and jdai's buffers.
 
 ### Reading one member through a JSON-Mmap table (C++, rerun after the table support)
 
@@ -209,11 +212,11 @@ distinct strings and integer codes. The 20-value `cat` and 50000-value `name` co
 
 ## Run of 2026-11-25: parsing straight into Python objects
 
-`jdai.load`/`jdai.loads` now parse JSON, BJData and UBJSON straight into dicts, lists, strings and numpy
-arrays (`jdai::Builder`, `include/jdai/builder.hpp`), with no `Value` tree in between. JData
+`jdai.load`/`jdai.loads` now parse JSON, BJData and UBJSON straight into dicts, lists, strings and
+numpy arrays (`jdai::Builder`, `include/jdai/builder.hpp`), with no `Value` tree in between. JData
 annotations met on the way are held back and decoded together once their root has ended, on jdai's
-threads, as `jdata_decode` does for a tree. Times in ms, best of 3
-(`results/2026-11-25-builder/`; earlier column: `results/2026-11-25/`).
+threads, as `jdata_decode` does for a tree. Times in ms, best of 3 (`results/2026-11-25-builder/`;
+earlier column: `results/2026-11-25/`).
 
 | load (Python) | before | now | `json` | orjson | bjdata (C) | msgpack |
 |---|---:|---:|---:|---:|---:|---:|
@@ -226,12 +229,12 @@ threads, as `jdata_decode` does for a tree. Times in ms, best of 3
 | table, JSON zstd | 81.8 | 58.7 | | | | |
 | 1000 members of 100 doubles, zlib | 2.0 | 1.7 | | | | |
 
-jdai now loads citm as fast as `json` and faster than the bjdata C extension, and is within 1.6 times
-orjson on JSON. MessagePack still goes through the tree (4.4 ms for citm). The C++, MATLAB and Octave
-numbers in that folder are the same as before within noise, since they do not use this path. The
-`mmap.csv` workspace rows are not comparable with the earlier run: the machine was short of memory
-(swap full), and the loads of fresh 32 to 256 MiB buffers were slower for every format, HDF5 and
-`.mat` included.
+jdai now loads citm as fast as `json` and faster than the bjdata C extension, and is within 1.6
+times orjson on JSON. MessagePack still goes through the tree (4.4 ms for citm). The C++, MATLAB and
+Octave numbers in that folder are the same as before within noise, since they do not use this path.
+The `mmap.csv` workspace rows are not comparable with the earlier run: the machine was short of
+memory (swap full), and the loads of fresh 32 to 256 MiB buffers were slower for every format, HDF5
+and `.mat` included.
 
 ### A big document of small values: jsonlab's `test/largebj` (GitHub events)
 
@@ -268,10 +271,10 @@ than the .m code; most of its time goes on building the struct array, not on the
 
 - jdai's zstd encoder is slow on integer data (`int_big`: 66 ms against Arrow's 11 ms for the same
   size, and slower than jdai's own zlib).
-- The MEX file copies arrays in both directions; decoding straight into the mxArray (jdai's `Allocator`)
-  and writing from its memory would close most of the gap to `save -nocompression`.
-- Tree documents: done for Python loads (a builder, 2026-11-25); still to do for MessagePack, the MEX
-  file (mxArrays built directly) and saving from Python objects (written without a tree in between:
-  `largebj` saves in 115 ms against orjson's 11).
+- The MEX file copies arrays in both directions; decoding straight into the mxArray (jdai's
+  `Allocator`) and writing from its memory would close most of the gap to `save -nocompression`.
+- Tree documents: done for Python loads (a builder, 2026-11-25); still to do for MessagePack, the
+  MEX file (mxArrays built directly) and saving from Python objects (written without a tree in
+  between: `largebj` saves in 115 ms against orjson's 11).
 - Columns of repeated strings: done (JData enumerations, 2026-11-25).
 - MessagePack has no typed arrays: a big array becomes a list of numbers (70 ms to load 32 MiB).
