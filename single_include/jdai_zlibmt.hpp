@@ -452,6 +452,7 @@ namespace {
 
 std::atomic<int> g_threads(0);
 thread_local int t_share = 0;               // inside a parallel job: this thread's share
+std::atomic<const StackHopHooks*> g_hop_hooks(nullptr);   // set_stack_hop_hooks (read where stacks hop)
 
 #ifdef JDAI_STACK_BOUNDS
 const std::size_t kStackRedZone = std::size_t(128) << 10;   // stack_low below this much left
@@ -490,8 +491,6 @@ std::uintptr_t stack_floor() {
 #endif
     return lo ? lo + kStackRedZone : 0;
 }
-
-std::atomic<const StackHopHooks*> g_hop_hooks(nullptr);
 
 struct NewStackJob {
     const std::function<void()>* f;
