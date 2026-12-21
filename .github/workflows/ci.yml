@@ -155,6 +155,36 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+  mingw:
+    # GCC with the MinGW-w64 headers, as the projects that embed jdai build it on Windows; Windows 7
+    # (_WIN32_WINNT 0x0601) hides the newer APIs, which 0.2.2 needed (GetCurrentThreadStackLimits)
+    name: windows (MinGW)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: MinGW-w64 GCC
+        run: |
+          echo 'C:\mingw64\bin' >> "$GITHUB_PATH"
+          /c/mingw64/bin/g++ --version | head -1
+      - name: Configure
+        run: >
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_C_FLAGS="-D_WIN32_WINNT=0x0601" -DCMAKE_CXX_FLAGS="-D_WIN32_WINNT=0x0601"
+      - name: Build
+        run: cmake --build build -j4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Single header
+        run: |
+          printf '#define JDAI_IMPLEMENTATION\n#include "jdai.hpp"\n' > jdai_impl.cpp
+          g++ -std=c++11 -O1 -Wall -D_WIN32_WINNT=0x0601 -Isingle_include -c jdai_impl.cpp -o jdai_impl.o
+
   octave:
     name: octave (jdai vs jsonlab)
     runs-on: ubuntu-24.04
