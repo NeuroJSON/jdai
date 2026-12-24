@@ -446,4 +446,38 @@ TEST(save_load_jdata) {
     }
 }
 
+TEST(long_nodes) {
+    // mappings long enough to be indexed: repeated keys and merges, as in short ones
+    std::string base = "b: &b\n", own = "c:\n  <<: *b\n";
+    const int n = 100000;
+
+    for (int k = 0; k < n; ++k) {
+        base += "  k" + std::to_string(k) + ": " + std::to_string(k) + "\n";
+    }
+
+    base += "  k7: seven\n  k" + std::to_string(n - 1) + ": last\n";
+    own += "  k5: five\n  new: 1\n  k40: forty\n  new: 2\n";
+    const Value v = parse_yaml(base + own);
+    const Value& b = v["b"];
+    const Value& c = v["c"];
+    CHECK(b.size() == static_cast<std::size_t>(n) && c.size() == static_cast<std::size_t>(n) + 1);
+    CHECK(b["k7"].str() == "seven" && b.members()[7].first == "k7" && b.members()[n - 1].second.str() == "last");
+    CHECK(c["k5"].str() == "five" && c.members()[5].first == "k5" && c["k40"].str() == "forty");
+    CHECK(c.members()[n].first == "new" && c["new"].as_int64() == 2 && b["k5"].as_int64() == 5);
+
+    // a flow collection and quoted strings over many lines (quadratic reading would take minutes)
+    std::string f = "[\n", d = "\"x\n", s = "'x\n";
+
+    for (int k = 0; k < 2 * n; ++k) {
+        f += k % 2 ? "'a ] b',\n" : "{\"q\": \"\\\" [\"},\n";
+        d += "\\\"w\\\n";                 // \"w and an escaped line break
+        s += "it''s\n";
+    }
+
+    const Value fv = parse_yaml(f + "0]\n");
+    CHECK(fv.size() == static_cast<std::size_t>(2 * n) + 1 && fv[0]["q"].str() == "\" [" && fv[1].str() == "a ] b");
+    CHECK(parse_yaml(d + "\"\n").str().size() == 2 + static_cast<std::size_t>(4 * n));
+    CHECK(parse_yaml(s + "'\n").str().size() == 2 + static_cast<std::size_t>(5 * 2 * n));
+}
+
 JDAI_TEST_MAIN

@@ -22111,9 +22111,42 @@ class Parser {
         return std::string(s_ + a, e - a);
     }
 
+    /** @brief Where the keys of a growing member list are; a long list is indexed by hash, so
+     *  that a new key is not compared with every earlier one */
+    class Places {
+      public:
+        explicit Places(const Members& members) : m_(members), known_(0) {}
+
+        /** @brief The first member with this key, or the list's size when it has none */
+        std::size_t find(const std::string& key) {
+            if (m_.size() <= 32) {
+                for (std::size_t k = 0; k < m_.size(); ++k) {
+                    if (m_[k].first == key) {
+                        return k;
+                    }
+                }
+
+                return m_.size();
+            }
+
+            for (; known_ < m_.size(); ++known_) {
+                at_.insert(std::make_pair(m_[known_].first, known_));
+            }
+
+            const std::unordered_map<std::string, std::size_t>::const_iterator it = at_.find(key);
+            return it == at_.end() ? m_.size() : it->second;
+        }
+
+      private:
+        const Members& m_;
+        std::size_t known_;                 // the members before this one are in at_
+        std::unordered_map<std::string, std::size_t> at_;
+    };
+
     /** @brief A block mapping at indentation ind */
     Value mapping(int ind, int depth) {
         Members m;
+        Places places(m);
         std::vector<Value> merges;
 
         while (true) {
@@ -22193,22 +22226,17 @@ class Parser {
                 continue;
             }
 
-            bool dup = false;
+            const std::size_t k = places.find(key);
 
-            for (std::size_t k = 0; k < m.size(); ++k) {
-                if (m[k].first == key) {
-                    m[k].second = v;        // a repeated key: the last one wins
-                    dup = true;
-                    break;
-                }
-            }
-
-            if (!dup) {
+            if (k < m.size()) {
+                m[k].second = v;            // a repeated key: the last one wins
+            } else {
                 m.push_back(std::make_pair(key, v));
             }
         }
 
         Members merged;
+        Places at(merged);
 
         for (std::size_t k = 0; k < merges.size(); ++k) {
             const std::vector<Value> src = merges[k].is_array() ? merges[k].array_items() : std::vector<Value>(1, merges[k]);
@@ -22221,13 +22249,7 @@ class Parser {
                 const Members& sm = src[j].members();
 
                 for (std::size_t q = 0; q < sm.size(); ++q) {
-                    bool have = false;
-
-                    for (std::size_t r = 0; r < merged.size() && !have; ++r) {
-                        have = merged[r].first == sm[q].first;   // an earlier merge wins
-                    }
-
-                    if (!have) {
+                    if (at.find(sm[q].first) == merged.size()) {   // (an earlier merge wins)
                         merged.push_back(sm[q]);
                     }
                 }
@@ -22241,16 +22263,11 @@ class Parser {
         }
 
         for (std::size_t k = 0; k < m.size(); ++k) {
-            bool have = false;
+            const std::size_t r = at.find(m[k].first);
 
-            for (std::size_t r = 0; r < merged.size() && !have; ++r) {
-                if (merged[r].first == m[k].first) {
-                    merged[r].second = m[k].second;
-                    have = true;
-                }
-            }
-
-            if (!have) {
+            if (r < merged.size()) {
+                merged[r].second = m[k].second;
+            } else {
                 merged.push_back(m[k]);
             }
         }
@@ -22335,7 +22352,9 @@ class Parser {
             ++i_;
 
             // the brackets may close on a later line
-            while (!balanced(t) && i_ < end_) {
+            Scan scan;
+
+            while (!balanced(t, scan) && i_ < end_) {
                 if (!lines_[i_].blank) {
                     t += '\n';
                     t.append(s_ + lines_[i_].b, lines_[i_].ce - lines_[i_].b);
@@ -22362,7 +22381,9 @@ class Parser {
             ++i_;
 
             // a quoted string may continue on the next lines (quoted() folds the line breaks)
-            while (!closed_quote(t) && i_ < end_) {
+            Scan scan;
+
+            while (!closed_quote(t, scan) && i_ < end_) {
                 const Line& N = lines_[i_];
                 t += '\n';
                 t.append(s_ + N.b, N.e - N.b);
@@ -22554,15 +22575,24 @@ class Parser {
         return r;
     }
 
-    static bool closed_quote(const std::string& t) {
+    /** @brief How far a text that grows line by line has been read for its end, so that each
+     *  line is read once (at may be one past the text: a backslash skips the next character) */
+    struct Scan {
+        std::size_t at = 0;
+        int depth = 0;                      // open brackets
+        char q = 0;                         // the open quote, or 0
+    };
+
+    /** @brief Whether the quoted string that t starts with is closed */
+    static bool closed_quote(const std::string& t, Scan& s) {
         const char q = t[0];
 
-        for (std::size_t k = 1; k < t.size(); ++k) {
-            if (q == '"' && t[k] == '\\') {
-                ++k;
-            } else if (t[k] == q) {
-                if (q == '\'' && k + 1 < t.size() && t[k + 1] == '\'') {
-                    ++k;
+        for (s.at = std::max<std::size_t>(s.at, 1); s.at < t.size(); ++s.at) {
+            if (q == '"' && t[s.at] == '\\') {
+                ++s.at;
+            } else if (t[s.at] == q) {
+                if (q == '\'' && s.at + 1 < t.size() && t[s.at + 1] == '\'') {
+                    ++s.at;
                 } else {
                     return true;
                 }
@@ -22573,33 +22603,30 @@ class Parser {
     }
 
     /** @brief Whether every bracket in a flow collection's text is closed (quotes skipped) */
-    static bool balanced(const std::string& t) {
-        int depth = 0;
-        char q = 0;
+    static bool balanced(const std::string& t, Scan& s) {
+        for (; s.at < t.size(); ++s.at) {
+            const char c = t[s.at];
 
-        for (std::size_t k = 0; k < t.size(); ++k) {
-            const char c = t[k];
-
-            if (q) {
-                if (q == '"' && c == '\\') {
-                    ++k;
-                } else if (c == q) {
-                    q = 0;
+            if (s.q) {
+                if (s.q == '"' && c == '\\') {
+                    ++s.at;
+                } else if (c == s.q) {
+                    s.q = 0;
                 }
 
                 continue;
             }
 
-            if ((c == '"' || c == '\'') && (k == 0 || std::strchr(" \t\n[{,:", t[k - 1]))) {
-                q = c;              // (an apostrophe inside a plain scalar opens nothing)
+            if ((c == '"' || c == '\'') && (s.at == 0 || std::strchr(" \t\n[{,:", t[s.at - 1]))) {
+                s.q = c;            // (an apostrophe inside a plain scalar opens nothing)
             } else if (c == '[' || c == '{') {
-                ++depth;
+                ++s.depth;
             } else if (c == ']' || c == '}') {
-                --depth;
+                --s.depth;
             }
         }
 
-        return depth <= 0;
+        return s.depth <= 0;
     }
 
     static std::size_t skip_ws(const std::string& t, std::size_t k) {
