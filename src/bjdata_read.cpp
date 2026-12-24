@@ -1351,6 +1351,9 @@ struct BjReader {
         return Value::array(std::move(items));
     }
 
+    /** @brief The most empty rows a structure-of-arrays may have */
+    static constexpr std::uint64_t MAX_EMPTY_ROWS = std::uint64_t(1) << 20;
+
     /** @brief Records as nested arrays for N-D counts: row-major nesting of the flat list (a
      *  column-major count reorders it first) */
     static Value nest(std::vector<Value>& flat, const std::vector<std::uint64_t>& dims, Order order) {
@@ -1441,6 +1444,20 @@ struct BjReader {
 
         if (count > (n - at) / rec) {
             throw Error("bjdata: unexpected end of data", n);
+        }
+
+        // no records, as in dimensions [N, 0]: N empty rows are made (see nest()), which no data
+        // bounds, and a few bytes could ask for any amount of memory
+        if (count == 0) {
+            std::uint64_t rows = 1;
+
+            for (std::size_t k = 0; k < dims.size() && dims[k] != 0; ++k) {
+                rows *= dims[k];            // (no overflow: product() has checked)
+            }
+
+            if (rows > MAX_EMPTY_ROWS) {
+                bad("too many empty rows of records");
+            }
         }
 
         const std::uint8_t* base = p + at;

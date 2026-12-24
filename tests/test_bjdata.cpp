@@ -799,4 +799,31 @@ TEST(soa_nested_fields) {
     }
 }
 
+TEST(soa_empty_rows) {
+    // no records in N rows: the rows are made, but only so many (no data bounds N)
+    auto rows = [](std::uint32_t n, const std::string & rest) {
+        std::string s("[${U\x01" "aU}#[");
+
+        for (int k = 0; k < 2; ++k) {       // [2, n / 2, ...]
+            const std::uint32_t d = k ? n / 2 : 2;
+            s += 'm';
+
+            for (int b = 0; b < 4; ++b) {
+                s += static_cast<char>(d >> (8 * b));
+            }
+        }
+
+        return s + rest;
+    };
+    const std::string zero("U\0]", 3);
+    Value v = parse(rows(6, zero));
+    CHECK(v.size() == 2 && v[0].size() == 3 && v[1][2].is_array() && v[1][2].size() == 0);
+    CHECK(parse(rows(1u << 20, zero))[1].size() == 1u << 19);
+    CHECK_THROWS(parse(rows((1u << 20) + 2, zero)));
+    CHECK_THROWS(parse(rows(1u << 31, zero)));
+    CHECK_THROWS(parse(rows(1u << 31, std::string("U\0U\x05]", 5))));
+    // nothing before the zero, however long the dimensions after it
+    CHECK(parse(std::string("[${U\x01" "aU}#[U\0m\0\0\0\x40]", 18)).size() == 0);
+}
+
 JDAI_TEST_MAIN
