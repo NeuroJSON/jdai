@@ -6012,6 +6012,11 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__ELF__)
     #define JDAI_TLS __thread __attribute__((tls_model("initial-exec")))
     #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
+#elif defined(__SEH__) && defined(__x86_64__)
+    // MinGW-w64: in a function that uses __builtin_frame_address, GCC (14.2) writes unwind records with wrong
+    // places for the saved xmm6-xmm15, so an exception passing through it left garbage in its caller's doubles
+    #define JDAI_TLS __thread
+    #define JDAI_FRAME_ADDRESS() jdai::detail::stack_pointer()
 #elif defined(__GNUC__) || defined(__clang__)
     #define JDAI_TLS __thread
     #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
@@ -6030,6 +6035,14 @@ namespace detail {
 extern JDAI_TLS std::uintptr_t t_stack_floor;
 std::uintptr_t stack_floor_init();
 std::uintptr_t frame_address();
+
+#if defined(__SEH__) && defined(__x86_64__)
+inline std::uintptr_t stack_pointer() {
+    std::uintptr_t a;
+    __asm__ __volatile__("movq %%rsp, %0" : "=r"(a));
+    return a;
+}
+#endif
 
 } // namespace detail
 

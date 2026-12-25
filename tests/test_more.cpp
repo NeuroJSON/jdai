@@ -1426,4 +1426,49 @@ TEST(update_repack_and_table_errors) {
     std::remove(js.c_str());
 }
 
+#if defined(__SEH__) && defined(__x86_64__)
+/** @brief Whether xmm6-xmm15, a caller's to keep on 64-bit Windows, are as they were after f() throws */
+template <typename F>
+__attribute__((noinline)) bool registers_kept(F f) {
+    double in[10], out[10];
+    bool thrown = false;
+
+    for (int k = 0; k < 10; ++k) {
+        in[k] = k + 6;
+    }
+
+    __asm__ __volatile__("movsd (%0), %%xmm6; movsd 8(%0), %%xmm7; movsd 16(%0), %%xmm8; movsd 24(%0), %%xmm9;"
+                         "movsd 32(%0), %%xmm10; movsd 40(%0), %%xmm11; movsd 48(%0), %%xmm12; movsd 56(%0), %%xmm13;"
+                         "movsd 64(%0), %%xmm14; movsd 72(%0), %%xmm15" : : "r"(in)
+                         : "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15", "memory");
+
+    try {
+        f();
+    } catch (const std::exception&) {
+        thrown = true;
+    }
+
+    __asm__ __volatile__("movsd %%xmm6, (%0); movsd %%xmm7, 8(%0); movsd %%xmm8, 16(%0); movsd %%xmm9, 24(%0);"
+                         "movsd %%xmm10, 32(%0); movsd %%xmm11, 40(%0); movsd %%xmm12, 48(%0); movsd %%xmm13, 56(%0);"
+                         "movsd %%xmm14, 64(%0); movsd %%xmm15, 72(%0)" : : "r"(out) : "memory");
+    return thrown && std::memcmp(in, out, sizeof(in)) == 0;
+}
+
+TEST(errors_keep_the_callers_registers) {
+    CHECK(registers_kept([]() {
+        parse_json("[1.5, {\"a\": [2, }]");
+    }));
+    CHECK(registers_kept([]() {
+        parse_yaml("a: [1, {b: 2]\n");
+    }));
+    CHECK(registers_kept([]() {
+        const std::string b("[[U\x01{U\x01" "aD", 9);
+        parse_bjdata(reinterpret_cast<const std::uint8_t*>(b.data()), b.size());
+    }));
+    CHECK(registers_kept([]() {
+        jdata_decode(parse_json("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[3],\"_ArrayData_\":[1,2]}"));
+    }));
+}
+#endif
+
 JDAI_TEST_MAIN
