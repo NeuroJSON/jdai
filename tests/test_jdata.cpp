@@ -406,6 +406,8 @@ TEST(shuffled_blocks) {
     EncodeOptions o;
     o.compression = "zstd";
     o.shuffle = -1;
+    // complex: 256 KiB of each plane
+    CHECK(dump_json(*jdata_field(jdata_encode(Value(NDArray::make(DType::Double, {1024, 1024}, Order::RowMajor, true)), o), "_ArrayChunks_")) == "[32,1024]");
     CHECK(jdata_field(jdata_encode(Value(NDArray::make(DType::UInt8, {k256 * 4 - 1})), o), "_ArrayChunks_") == nullptr);
     CHECK(jdata_field(jdata_encode(Value(NDArray::make(DType::UInt8, {k256 * 4})), o), "_ArrayChunks_") != nullptr);
     o.level = 19;

@@ -277,7 +277,7 @@ is compressed in pieces (`_ArrayChunks_`) that are decoded on several threads, a
 
 | `chunks=` | tiles |
 |---|---|
-| `None` (default) | byte-shuffled arrays of 1 MiB or more (`shuffle=True`, with zstd up to level 9, lz4, lz4hc, zlib or gzip): blocks of about 256 KiB, each a run of the array's rows, which the CPU's cache holds: faster to save and load, a few percent larger. JSON files, and all other arrays: one payload |
+| `None` (default) | byte-shuffled arrays of 1 MiB or more (`shuffle=True`, with zstd up to level 9, lz4, lz4hc, zlib or gzip): blocks of about 256 KiB (complex: 512 KiB), each a run of the array's rows, which the CPU's cache holds: faster to save and load, a few percent larger. JSON files, and all other arrays: one payload |
 | `False` | one payload per array, always (the smallest files) |
 | `"auto"` | for arrays of 2 or more dimensions and at least 2 MiB, N-D tiles of about 256 KiB (arrays up to 64 MiB) or 1 MiB (larger ones); one payload for the rest |
 | an `int`, e.g. `65536` | 1-D chunks of this many elements |

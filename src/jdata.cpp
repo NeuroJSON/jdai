@@ -1883,7 +1883,8 @@ struct Encoder {
         return true;
     }
 
-    /** @brief Whether a payload of n bytes without a chunk shape is stored in blocks */
+    /** @brief Whether an array of n bytes (one plane of a complex one) without a chunk shape is
+     *  stored in blocks */
     bool in_blocks(std::size_t n) const {
         if (!o.block_bytes || o.shuffle == 0 || o.base64 || n / 4 < o.block_bytes) {
             return false;
@@ -1943,7 +1944,7 @@ struct Encoder {
 
         const std::size_t eb = es * (a.complex ? 2 : 1);
         const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, eb)
-                                              : o.chunks.empty() && in_blocks(pre.nbytes()) ? block_chunks(a.dims, eb, o.block_bytes, keep)
+                                              : o.chunks.empty() && in_blocks(pre.nbytes() / (a.complex ? 2 : 1)) ? block_chunks(a.dims, es, o.block_bytes, keep)
                                               : o.chunks;
 
         if (!cs.empty()) {

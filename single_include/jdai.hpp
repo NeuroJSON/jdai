@@ -1503,7 +1503,8 @@ struct EncodeOptions {
     /// arrays, for direct access to single chunks and in-place updates (BJData only)
     bool chunk_index = false;
     int threads = 0;                        ///< compression threads (0: all cores, at most 8)
-    /// shuffled payloads without a chunk shape are stored in blocks of about this many bytes
+    /// shuffled payloads without a chunk shape are stored in blocks of about this many bytes (of the
+    /// real and of the imaginary parts each, for complex arrays: a block is twice as large)
     /// (_ArrayChunks_, as block_chunks() cuts them), each shuffled and compressed within the CPU's
     /// cache: 2-3 times faster than one payload, a few percent larger. For arrays of at least 4
     /// blocks, the zstd (up to level 9), lz4, lz4hc, zlib and gzip methods, and binary formats;
@@ -1531,7 +1532,7 @@ std::vector<std::uint64_t> auto_chunks(const std::vector<std::uint64_t>& dims, s
 /**
  * @brief Tiles of at most block_bytes that are each one run of the array's memory: the fastest
  *        dimensions whole (the last ones; the first ones when colmajor), the next one cut in even
- *        pieces, the others 1. elem_bytes: both planes of a complex array
+ *        pieces, the others 1. elem_bytes: one plane's, for a complex array to have block_bytes of each
  */
 std::vector<std::uint64_t> block_chunks(const std::vector<std::uint64_t>& dims, std::size_t elem_bytes, std::size_t block_bytes, bool colmajor = false);
 
@@ -29972,7 +29973,8 @@ struct Encoder {
         return true;
     }
 
-    /** @brief Whether a payload of n bytes without a chunk shape is stored in blocks */
+    /** @brief Whether an array of n bytes (one plane of a complex one) without a chunk shape is
+     *  stored in blocks */
     bool in_blocks(std::size_t n) const {
         if (!o.block_bytes || o.shuffle == 0 || o.base64 || n / 4 < o.block_bytes) {
             return false;
@@ -30032,7 +30034,7 @@ struct Encoder {
 
         const std::size_t eb = es * (a.complex ? 2 : 1);
         const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, eb)
-                                              : o.chunks.empty() && in_blocks(pre.nbytes()) ? block_chunks(a.dims, eb, o.block_bytes, keep)
+                                              : o.chunks.empty() && in_blocks(pre.nbytes() / (a.complex ? 2 : 1)) ? block_chunks(a.dims, es, o.block_bytes, keep)
                                               : o.chunks;
 
         if (!cs.empty()) {
