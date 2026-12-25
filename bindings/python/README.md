@@ -225,7 +225,7 @@ jdai.dumps(obj, format="bjdata", ...)                  # the same options; retur
 | `level` | `int` | the codec's level (0: its default) |
 | `compress_min` | `int` (default 300) | compress only arrays of more elements than this (0: all) |
 | `shuffle` | `True` or `-1`, `N`, `False` or `0` | byte-shuffle before compressing: by the element size, by `N` bytes, or not |
-| `chunks` | `None`, `"auto"`, an `int`, a shape, or a dict | compress in chunks (see [N-D tiles](#n-d-tiles-chunks)) |
+| `chunks` | `None`, `False`, `"auto"`, an `int`, a shape, or a dict | compress in chunks (see [N-D tiles](#n-d-tiles-chunks)) |
 | `annotate` | `True` / `False` | write every array as a JData annotation, also in BJData |
 | `indent` | `None`, an `int` or a `str` | JSON: compact on one line, or indented (`indent=0`: new lines without indentation, as `json.dumps`) |
 | `float_digits` | `int` | JSON: 0 writes the shortest text that reads back exactly; `N` uses `%.Ng` |
@@ -277,7 +277,8 @@ is compressed in pieces (`_ArrayChunks_`) that are decoded on several threads, a
 
 | `chunks=` | tiles |
 |---|---|
-| `None` (default) | one payload per array |
+| `None` (default) | byte-shuffled arrays of 1 MiB or more (`shuffle=True`, with zstd up to level 9, lz4, lz4hc, zlib or gzip): blocks of about 256 KiB, each a run of the array's rows, which the CPU's cache holds: faster to save and load, a few percent larger. JSON files, and all other arrays: one payload |
+| `False` | one payload per array, always (the smallest files) |
 | `"auto"` | for arrays of 2 or more dimensions and at least 2 MiB, N-D tiles of about 256 KiB (arrays up to 64 MiB) or 1 MiB (larger ones); one payload for the rest |
 | an `int`, e.g. `65536` | 1-D chunks of this many elements |
 | a shape, e.g. `[32, 32, 32]` | N-D tiles of this shape (smaller at the edges) |

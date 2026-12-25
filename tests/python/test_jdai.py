@@ -216,6 +216,28 @@ def test_shuffle_and_chunks():
         jdai.dumps(a, compression="zstd", chunks=[16, 64, 2, 2])  # more dimensions than the array
 
 
+def test_shuffled_blocks(tmp_path):
+    # large shuffled arrays are stored in blocks; chunks=False: one payload
+    a = np.cumsum(np.random.default_rng(4).standard_normal((1024, 300)), axis=0)
+    for x in (a, np.asfortranarray(a), a.ravel(), a + 1j * a[::-1], a.astype(np.float32)):
+        kw = {"compression": "zstd", "shuffle": True}
+        assert "_ArrayChunks_" in jdai.encode({"a": x}, **kw)["a"]
+        assert "_ArrayChunks_" not in jdai.encode({"a": x}, chunks=False, **kw)["a"]
+        for ch in (None, False):
+            f = str(tmp_path / "b.pmat")
+            jdai.save({"a": x, "n": 1}, f, chunks=ch, **kw)
+            same(x, jdai.load(f)["a"])
+            same(x, jdai.load(f, keys=["a"])["a"])
+            jdai.update(f, "a", x * 2, **kw)
+            same(x * 2, jdai.load(f)["a"])
+            assert jdai.load(f)["n"] == 1
+    f = str(tmp_path / "r.pmat")
+    jdai.save({"a": a}, f, compression="zstd", shuffle=True)
+    same(a[100:120, 5:9], jdai.load_region(f, "a", (slice(100, 120), slice(5, 9))))
+    with pytest.raises(ValueError):
+        jdai.dumps(a, compression="zstd", chunks=True)
+
+
 def test_shuffle_true_is_by_element_size():
     # shuffle=True shuffles by the element size (as -1), not by 1 byte (a no-op); False: none
     a = np.cumsum(np.random.default_rng(3).standard_normal(1 << 16))

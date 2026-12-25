@@ -346,6 +346,72 @@ TEST(declared_size_checked_before_allocating) {
     CHECK(w.is_ndarray() && w.nd().numel() == n && w.nd().bytes()[n / 2] == 0);
 }
 
+TEST(shuffled_blocks) {
+    typedef std::vector<std::uint64_t> U;
+    const std::size_t k256 = std::size_t(256) << 10;
+    CHECK(block_chunks(U{2048, 2048}, 8, k256) == (U{16, 2048}));
+    CHECK(block_chunks(U{2048, 2048}, 8, k256, true) == (U{2048, 16}));
+    CHECK(block_chunks(U{1u << 20}, 8, k256) == (U{32768}));
+    CHECK(block_chunks(U{3, 100000}, 4, k256) == (U{1, 50000}));      // even pieces, no small rest
+    CHECK(block_chunks(U{1000000, 3, 2}, 4, k256) == (U{10870, 3, 2}));
+    CHECK(block_chunks(U{50, 200000}, 1, k256) == (U{1, 200000}));
+    CHECK(block_chunks(U{4, 4}, 8, 1) == (U{1, 1}));
+
+    // arrays of every shape and order come back; small ones, JSON and block_bytes = 0: one payload
+    const std::vector<U> shapes = {U{300000}, U{512, 600}, U{3, 100000}, U{100, 3, 1000}, U{1, 300000}};
+
+    for (const char* codec : {
+                "zstd", "lz4", "zlib", "gzip", "lzma"
+            }) {
+        for (const U& dims : shapes) {
+            if (std::string(codec) == "lzma" && dims.size() > 1) {
+                continue;                   // slow, and one payload whatever the shape
+            }
+
+            for (int variant = 0; variant < 3; ++variant) {
+                NDArray a = NDArray::make(DType::Double, dims, variant == 1 ? Order::ColMajor : Order::RowMajor, variant == 2);
+                double* d = a.mutable_data<double>();
+
+                for (std::size_t k = 0; k < a.nbytes() / 8; ++k) {
+                    d[k] = std::sin(1e-3 * static_cast<double>(k));
+                }
+
+                EncodeOptions o;
+                o.compression = codec;
+                o.shuffle = -1;
+                o.keep_order = true;
+                const Value v(a), enc = jdata_encode(v, o);
+                const bool blocks = std::string(codec) != "lzma";
+                CHECK((jdata_field(enc, "_ArrayChunks_") != nullptr) == blocks);
+                CHECK(jdata_decode(enc) == v);
+                CHECK(jdata_decode(parse(dump_bjdata(enc))) == v);
+
+                if (std::string(codec) != "lz4") {
+                    continue;               // (which arrays are cut does not depend on the codec)
+                }
+
+                EncodeOptions one = o;
+                one.block_bytes = 0;
+                CHECK(jdata_field(jdata_encode(v, one), "_ArrayChunks_") == nullptr);
+                one = o;
+                one.base64 = true;
+                CHECK(jdata_field(jdata_encode(v, one), "_ArrayChunks_") == nullptr);
+                one = o;
+                one.shuffle = 0;
+                CHECK(jdata_field(jdata_encode(v, one), "_ArrayChunks_") == nullptr);
+            }
+        }
+    }
+
+    EncodeOptions o;
+    o.compression = "zstd";
+    o.shuffle = -1;
+    CHECK(jdata_field(jdata_encode(Value(NDArray::make(DType::UInt8, {k256 * 4 - 1})), o), "_ArrayChunks_") == nullptr);
+    CHECK(jdata_field(jdata_encode(Value(NDArray::make(DType::UInt8, {k256 * 4})), o), "_ArrayChunks_") != nullptr);
+    o.level = 19;
+    CHECK(jdata_field(jdata_encode(Value(NDArray::make(DType::UInt8, {k256 * 4})), o), "_ArrayChunks_") == nullptr);
+}
+
 TEST(auto_chunks) {
     typedef std::vector<std::uint64_t> U;
     // one payload: 1-D, or under 2 MiB

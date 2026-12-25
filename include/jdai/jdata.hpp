@@ -82,7 +82,7 @@ struct EncodeOptions {
     /// column-major arrays keep their memory and record _ArrayOrder_ "c" instead of being
     /// transposed to the default row-major order
     bool keep_order = false;
-    /// chunk shape of compressed payloads (_ArrayChunks_; empty: one payload)
+    /// chunk shape of compressed payloads (_ArrayChunks_; empty: blocks, below, or one payload)
     std::vector<std::uint64_t> chunks;
     /// a tile shape for each compressed array chosen by auto_chunks() (chunks is then not used)
     bool chunk_auto = false;
@@ -93,6 +93,12 @@ struct EncodeOptions {
     /// arrays, for direct access to single chunks and in-place updates (BJData only)
     bool chunk_index = false;
     int threads = 0;                        ///< compression threads (0: all cores, at most 8)
+    /// shuffled payloads without a chunk shape are stored in blocks of about this many bytes
+    /// (_ArrayChunks_, as block_chunks() cuts them), each shuffled and compressed within the CPU's
+    /// cache: 2-3 times faster than one payload, a few percent larger. For arrays of at least 4
+    /// blocks, the zstd (up to level 9), lz4, lz4hc, zlib and gzip methods, and binary formats;
+    /// every reader of _ArrayShuffle_ reads chunks. 0: one payload
+    std::size_t block_bytes = std::size_t(256) << 10;
     /// lists of strings (nulls allowed) with few distinct values become enumerations (JData
     /// _EnumKey_ / _EnumValue_): the distinct strings in first-seen order, and 1-based codes in the
     /// smallest unsigned type (0 for null); for lists of at least enum_min items with at most
@@ -111,6 +117,13 @@ struct EncodeOptions {
  *        the rest shared out among the others, each edge a power of two (nearest by its logarithm)
  */
 std::vector<std::uint64_t> auto_chunks(const std::vector<std::uint64_t>& dims, std::size_t elem_bytes);
+
+/**
+ * @brief Tiles of at most block_bytes that are each one run of the array's memory: the fastest
+ *        dimensions whole (the last ones; the first ones when colmajor), the next one cut in even
+ *        pieces, the others 1. elem_bytes: both planes of a complex array
+ */
+std::vector<std::uint64_t> block_chunks(const std::vector<std::uint64_t>& dims, std::size_t elem_bytes, std::size_t block_bytes, bool colmajor = false);
 
 /** @brief Annotate the NDArrays in a value tree (and encode NaN/Inf as nothing: the writers do) */
 Value jdata_encode(const Value& v, const EncodeOptions& o = EncodeOptions());

@@ -174,7 +174,8 @@ A bug-fix release of 0.2.0; upgrading is recommended for all users.
   payloads can be byte-shuffled.
 - **N-D chunks** — arrays can be compressed in N-D tiles (`chunks="auto"` picks tiles of about
   256 KiB to 1 MiB), so that a slice, a line or a block is read, or written back, by
-  decompressing only the tiles it meets.
+  decompressing only the tiles it meets. Large byte-shuffled arrays are stored in blocks of
+  256 KiB by default, which makes them faster to save and load.
 - **JSON-Mmap** — `.pmat`/`.jmat` files carry a table of the byte locations of their values, so
   that one member is read, or updated in place, without parsing the rest of the file.
 - **An intuitive C++ interface** — `neurojson::jdata`, written like nlohmann/json
@@ -661,7 +662,7 @@ How an array is stored decides what reading it costs. A compressed array is alwa
 (there is no zero-copy view of compressed data); one compressed as a single payload is decoded
 whole even to read one slice; one stored in N-D tiles is decoded only where a read meets it. The
 options below are those of the Python module. In C++ they are members of
-`neurojson::SaveOptions::jdata` (`compression`, `level`, `shuffle`, `chunks`/`chunk_auto`,
+`neurojson::SaveOptions::jdata` (`compression`, `level`, `shuffle`, `chunks`/`chunk_auto`, `block_bytes`,
 `compress_min`; see the example after the table); `jdaiconv`, the C `jdai_save_options` and
 jsonlab's options for the MEX file have most of them (the C interface has no chunk setting yet).
 

@@ -1237,6 +1237,12 @@ SaveOptions save_options(const std::string& format, bool encode, py::object comp
             }
 
             o.jdata.chunk_auto = true;
+        } else if (py::isinstance<py::bool_>(shape)) {
+            if (shape.cast<bool>()) {
+                throw py::value_error("chunks must be 'auto', a shape, False (one payload), or a dict with 'shape'");
+            }
+
+            o.jdata.block_bytes = 0;
         } else if (py::isinstance<py::int_>(shape)) {
             o.jdata.chunks.push_back(shape.cast<std::uint64_t>());
         } else if (!shape.is_none()) {
@@ -2554,7 +2560,8 @@ PYBIND11_MODULE(jdai, m) {
         "codec's default); compress_min: compress arrays of more elements than this. annotate: annotate every array.\n"
         "shuffle: byte-shuffle before compressing (True or -1: by the element size; N: N bytes; False or 0: none).\n"
         "chunks: compress in chunks of this shape; 'auto': N-D tiles of about 256 KiB-1 MiB for arrays of 2 MiB or more\n"
-        "(jdai's auto_chunks), one payload for the rest; or a dict {'shape': 'auto' or [...], 'index', 'slack', 'constants'}. JSON: indent (int or str), float_digits (0: shortest round trip),\n"
+        "(jdai's auto_chunks), one payload for the rest; None: shuffled arrays of 1 MiB or more in blocks of about\n"
+        "256 KiB (faster), others in one payload; False: always one payload; or a dict {'shape': 'auto' or [...], 'index', 'slack', 'constants'}. JSON: indent (int or str), float_digits (0: shortest round trip),\n"
         "nonfinite ('jdata': \"_NaN_\"/\"_Inf_\", 'null', 'literal'). BJData: soa ('col', 'row' or None) for lists of\n"
         "same-shaped dicts, soa_threshold, compact (smallest integer types). mmap: a JSON-Mmap table before the\n"
         "document (None: for .pmat, .jmat, .bmmap and .jmmap files; JSON and BJData), for jdai.update and keys=.\n"

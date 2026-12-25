@@ -1883,6 +1883,16 @@ struct Encoder {
         return true;
     }
 
+    /** @brief Whether a payload of n bytes without a chunk shape is stored in blocks */
+    bool in_blocks(std::size_t n) const {
+        if (!o.block_bytes || o.shuffle == 0 || o.base64 || n / 4 < o.block_bytes) {
+            return false;
+        }
+
+        const std::string& c = o.compression;
+        return (c == "zstd" && o.level <= 9) || c == "lz4" || c == "lz4hc" || c == "zlib" || c == "gzip";
+    }
+
     Value annotate(const NDArray& a0) const {
         const bool keep = o.keep_order && a0.order == Order::ColMajor && !a0.order_free();
         const NDArray a = keep || a0.order == Order::RowMajor || a0.order_free() ? a0 : a0.to_order(Order::RowMajor);
@@ -1931,7 +1941,10 @@ struct Encoder {
         m.push_back(std::make_pair(std::string("_ArrayZipSize_"), uint_row(zs)));
         m.push_back(std::make_pair(std::string("_ArrayZipType_"), zip_type()));
 
-        const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, es * (a.complex ? 2 : 1)) : o.chunks;
+        const std::size_t eb = es * (a.complex ? 2 : 1);
+        const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, eb)
+                                              : o.chunks.empty() && in_blocks(pre.nbytes()) ? block_chunks(a.dims, eb, o.block_bytes, keep)
+                                              : o.chunks;
 
         if (!cs.empty()) {
             return chunked(a, pre, keep, es, zs, std::move(m), cs);
@@ -2229,6 +2242,28 @@ bool jdata_decode_region(const Value& v, const std::vector<std::uint64_t>& lo, c
                          const DecodeOptions& o, const std::function<Value(std::uint64_t)>& fetch) {
     Decoder d(o);
     return v.is_object() && d.region(v, lo, hi, out, fetch);
+}
+
+std::vector<std::uint64_t> block_chunks(const std::vector<std::uint64_t>& dims, std::size_t elem_bytes, std::size_t block_bytes, bool colmajor) {
+    std::vector<std::uint64_t> cs(dims.size(), 1);
+    std::uint64_t room = std::max<std::uint64_t>(1, block_bytes / std::max<std::size_t>(1, elem_bytes));   // elements
+
+    for (std::size_t j = 0; j < dims.size(); ++j) {
+        const std::size_t k = colmajor ? j : dims.size() - 1 - j;
+        const std::uint64_t d = dims[k];
+
+        if (d <= room) {
+            cs[k] = std::max<std::uint64_t>(1, d);
+            room /= cs[k];
+            continue;
+        }
+
+        const std::uint64_t pieces = (d + room - 1) / room;
+        cs[k] = (d + pieces - 1) / pieces;
+        break;
+    }
+
+    return cs;
 }
 
 std::vector<std::uint64_t> auto_chunks(const std::vector<std::uint64_t>& dims, std::size_t elem_bytes) {
