@@ -5809,8 +5809,9 @@ struct Matcher {
     std::uint32_t wmask, hshift;
     std::vector<std::uint32_t> head, prev;     // positions + 1; 0 is empty
     std::size_t next_insert = 0;
+    int depth, lazy;                           // the search now: pr's, or less where matches gain little
 
-    Matcher(const std::uint8_t* s, std::size_t len, const Params& p) : src(s), n(len), pr(p) {
+    Matcher(const std::uint8_t* s, std::size_t len, const Params& p) : src(s), n(len), pr(p), depth(p.depth), lazy(p.lazy) {
         wmask = (1u << pr.wlog) - 1;
         hshift = 32 - static_cast<std::uint32_t>(pr.hlog);
         head.assign(std::size_t(1) << pr.hlog, 0);
@@ -5881,7 +5882,7 @@ struct Matcher {
             const std::size_t wsize = std::size_t(1) << pr.wlog;
             std::uint32_t cand = head[hash(i)];
 
-            for (int d = 0; d < pr.depth && cand; ++d) {
+            for (int d = 0; d < depth && cand; ++d) {
                 const std::size_t c = cand - 1;
 
                 if (i - c > wsize || c >= i) {
@@ -5938,7 +5939,7 @@ void parse_block(Matcher& m, std::size_t bs, std::size_t be, std::uint32_t rep0,
             continue;
         }
 
-        for (int step = 0; step < m.pr.lazy && i + 1 < stop && len < static_cast<std::size_t>(m.pr.nice); ++step) {
+        for (int step = 0; step < m.lazy && i + 1 < stop && len < static_cast<std::size_t>(m.pr.nice); ++step) {
             std::uint32_t off2 = 0;
             const std::size_t len2 = m.find(i + 1, be, rep0, off2);
 
@@ -6021,6 +6022,15 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
             if (size >= 16) {
                 parse_block(m, bs, be, rep[0], seqs, lit);
                 encode_block(body, lit.data(), lit.size(), seqs, rep);
+
+                if (level == 2 || level == 3) {
+                    // short matches that hardly pay (a byte plane of noisy doubles) are the slowest
+                    // data there is: after such a block, only the newest candidate is tried, until
+                    // a block compresses better. Higher levels search on, as they are asked to
+                    const bool poor = body.size() > size / 20 * 13;
+                    m.depth = poor ? 1 : pr.depth;
+                    m.lazy = poor ? 0 : pr.lazy;
+                }
             }
 
             if (size >= 16 && body.size() < size) {

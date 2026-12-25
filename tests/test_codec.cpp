@@ -226,6 +226,25 @@ TEST(final_block_at_buffer_boundary) {
     }
 }
 
+TEST(zstd_poor_blocks) {
+    // blocks whose short matches hardly pay (searched less after the first one) between blocks that
+    // compress well, at every level
+    std::vector<std::uint8_t> x(std::size_t(3) << 20);
+    std::uint32_t s = 12345;
+
+    for (std::size_t k = 0; k < x.size(); ++k) {
+        s = s * 1103515245u + 12345u;
+        const std::size_t part = (k >> 18) % 3;
+        x[k] = static_cast<std::uint8_t>(part == 0 ? (s >> 16) & 63 : part == 1 ? k >> 6 : (k % 7 < 5 ? (k >> 9) * 37 + k % 7 : s >> 16));
+    }
+
+    for (int level = 1; level <= 5; ++level) {
+        const codec::Bytes z = codec::zstd_compress(x.data(), x.size(), level);
+        CHECK(z.size() < x.size() * 2 / 3);
+        CHECK(codec::zstd_decompress(z.data(), z.size()) == x);
+    }
+}
+
 TEST(decompress_into_and_shuffle) {
     std::vector<double> x(1 << 20);
 
