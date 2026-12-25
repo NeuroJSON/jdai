@@ -56,6 +56,9 @@ two float64, int32, bool, a 20-value category and a 50000-value string column, m
 `citm_catalog` and `canada` are the classic JSON documents (jsonlab's `test/` folder), saved and
 loaded as trees.
 
+From jdai 0.2.3 on, the shuffled jdai cases store large arrays in blocks of 256 KiB (the default);
+the runs below are of one payload per array (`chunks=False` now).
+
 Formats whose package is missing are skipped. Arrow and Parquet hold tables: an array case is one
 flattened column per array, shape in the schema metadata, read back into numpy arrays of that shape.
 

@@ -265,7 +265,7 @@ Reading needs no option: the codec is named in the file.
 
 Byte shuffling (`shuffle=True`, the same as `-1`) groups the first bytes of all elements, then
 the second bytes, and so on, before compressing. This makes numeric arrays compress much better
-(256 MiB of noisy doubles: 194 MB with zstd and shuffling, against 254 MB without) at little
+(256 MiB of noisy doubles: 201 MB with zstd and shuffling, against 254 MB without) at little
 cost. It is stored as `_ArrayShuffle_` and undone on reading. labelac and slabelac do not
 shuffle.
 
@@ -446,6 +446,8 @@ raise `ValueError`, values that cannot be stored `TypeError`, and absent members
 | **The default we recommend:** numeric arrays, where a small file and fast reads both matter | `.pmat`, `compression="zstd"`, `shuffle=True`, `chunks="auto"` |
 | Files that jsonlab without the ZMat toolbox, or Python's standard library, must read | `compression="zlib"` (with `shuffle` and `chunks` as above) |
 | The fastest saves and loads, size second | `compression="lz4"`, `shuffle=True` |
+| Whole arrays, never read in part | `compression="zstd"`, `shuffle=True` (blocks of 256 KiB) |
+| The smallest files (archives) | `compression="zstd"`, `shuffle=True`, `chunks=False` |
 | The fastest reads of large arrays from a local disk or RAM | no compression, `.pmat`, `align=64`, `load(..., view=True)` |
 | Slices, lines or blocks of big arrays, updated in place | `chunks={"shape": "auto", "index": True, "slack": 16}`, then `load_region` / `update_region` |
 | Label volumes (segmentations, atlases, masks) | `compression="slabelac"`, `chunks="auto"` |
@@ -465,24 +467,29 @@ includes summing the arrays, so that lazily mapped data is read too.
 
 | format | save | load | read one array | update one array | MB |
 |---|---:|---:|---:|---:|---:|
-| jdai `.pmat`, uncompressed, `view=True` | 95 | 30 | 4.0 | 4.4 | 268.4 |
-| jdai `.pmat`, zstd + shuffle | 408 | 325 | 14.9 | 96 | 193.6 |
-| jdai `.pmat`, zlib + shuffle | 415 | 222 | 16.8 | 88 | 195.9 |
-| jdai `.pmat`, lz4 + shuffle | 228 | 272 | 29.6 | 48 | 203.5 |
-| HDF5 (h5py), zstd | 390 | 644 | 32.9 | 41 | 254.6 |
-| Arrow IPC (pyarrow), zstd | 166 | 140 | 68.7 | 1217 | 253.6 |
-| Parquet (pyarrow), zstd | 743 | 121 | 26.6 | 884 | 262.0 |
-| numpy `.npz`, compressed | 7014 | 1211 | 116.9 | 8343 | 242.1 |
+| jdai `.pmat`, uncompressed, `view=True` | 93 | 29 | 3.9 | 4.4 | 268.4 |
+| jdai `.pmat`, zstd + shuffle, `chunks=False` | 374 | 93 | 11.5 | 78 | 193.6 |
+| jdai `.pmat`, zlib + shuffle, `chunks=False` | 374 | 115 | 13.9 | 64 | 195.9 |
+| jdai `.pmat`, lz4 + shuffle, `chunks=False` | 214 | 132 | 14.4 | 46 | 203.5 |
+| HDF5 (h5py), zstd | 610 | 291 | 35.1 | 70 | 248.5 |
+| Arrow IPC (pyarrow), zstd | 153 | 57 | 27.9 | 268 | 253.3 |
+| Parquet (pyarrow), zstd | 320 | 86 | 16.3 | 413 | 203.7 |
+| Blosc2 (python-blosc2), zstd | 584 | 82 | 11.7 | 636 | 199.6 |
+| numpy `.npz`, compressed | 7018 | 935 | 117.4 | 7934 | 242.1 |
+
+The compressed jdai rows are of one payload per array, written before 0.2.3's faster zstd. In 0.2.3's
+default blocks, with zstd and shuffling, the same arrays save in 224 ms, load in 70 ms (92 ms from
+one payload; both without the sums) and take 201 MB.
 
 **A table of 1 million rows** (int64, two float64, int32, bool, a 20-value category and a
 50000-value string column):
 
 | format | save | load all | read one column | MB |
 |---|---:|---:|---:|---:|
-| jdai `.pmat`, zstd + shuffle | 88 | 94 | 4.3 | 5.7 |
-| Arrow IPC, zstd | 106 | 998 | 10.6 | 10.9 |
-| Parquet, zstd | 167 | 1027 | 9.6 | 10.0 |
-| HDF5, zstd | 560 | 681 | 10.4 | 95.6 |
+| jdai `.pmat`, zstd + shuffle | 93 | 94 | 3.8 | 5.7 |
+| Arrow IPC, zstd | 93 | 1003 | 9.5 | 10.9 |
+| Parquet, zstd | 159 | 1004 | 6.3 | 8.5 |
+| HDF5, zstd | 589 | 677 | 9.7 | 95.2 |
 
 **Documents of many small values** (a 25 MB list of GitHub event records):
 

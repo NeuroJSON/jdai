@@ -618,6 +618,7 @@ build optimized for size). See [bindings/wasm/README.md](bindings/wasm/README.md
 ```shell
 jdaiconv data.json data.bjd                      # JSON to BJData
 jdaiconv -z zstd -s data.bjd data.jdt            # to JSON with zstd-compressed, shuffled arrays
+jdaiconv -z zstd -s data.json data.bjd           # to BJData; large arrays in blocks of 256 KiB
 jdaiconv -z zlib --chunks auto vol.bnii vol.pmat # N-D tiles
 jdaiconv --align 64 vol.bnii vol_aligned.bjd     # uncompressed arrays at multiples of 64 bytes
 jdaiconv -p data.bjd                             # a summary of the structure
@@ -672,16 +673,19 @@ whole even to read one slice; one stored in N-D tiles is decoded only where a re
 options below are those of the Python module. In C++ they are members of
 `neurojson::SaveOptions::jdata` (`compression`, `level`, `shuffle`, `chunks`/`chunk_auto`, `block_bytes`,
 `compress_min`; see the example after the table); `jdaiconv`, the C `jdai_save_options` and
-jsonlab's options for the MEX file have most of them (the C interface has no chunk setting yet).
+jsonlab's options for the MEX file have most of them (the C interface has no chunk setting yet:
+its large shuffled arrays are always stored in blocks, as are `jdaiconv`'s without `--chunks`).
 
 | the data, the need | options | what it gives |
 |---|---|---|
-| **The default we recommend:** numeric arrays where a small file and fast reads both matter | `.pmat`, `compression="zstd"`, `shuffle=True`, `chunks="auto"` | byte shuffling makes numbers compress much better (256 MiB of noisy doubles: 194 MB instead of 254 MB); tiles of 256 KiB to 1 MiB are decoded on all threads and make slices and blocks cheap |
+| **The default we recommend:** numeric arrays where a small file and fast reads both matter | `.pmat`, `compression="zstd"`, `shuffle=True`, `chunks="auto"` | byte shuffling makes numbers compress much better (256 MiB of noisy doubles: 200 MB instead of 254 MB); tiles of 256 KiB to 1 MiB are decoded on all threads and make slices and blocks cheap |
 | Files that jsonlab without zmat, or Python's standard library, must read | `compression="zlib"` (with `shuffle` and `chunks` as above) | jdai's zlib is block-parallel (zlibmt) but its output is a standard zlib stream; within a few percent of zstd's size; single-threaded zstd decodes 10-40% faster, and with 8 threads zlib loads as fast or faster |
-| The fastest saves and loads, size second | `compression="lz4"`, `shuffle=True` | 1.5 to 2 times faster than zstd to write; files 5-10% larger |
+| The fastest saves and loads, size second | `compression="lz4"`, `shuffle=True` | 1.5 to 2 times faster than zstd to write; files 2-6% larger |
+| Whole arrays, never read in part | `compression="zstd"`, `shuffle=True` | arrays of 1 MiB or more in blocks of 256 KiB, saved and loaded on all threads: the fastest zstd |
+| The smallest files (archives) | `compression="zstd"`, `shuffle=True`, `chunks=False` | one payload per array: 1-5% smaller than blocks, slower to save and load |
 | The fastest reads of large arrays from a local disk or RAM | no compression, `.pmat`, `load(..., view=True)` | arrays are views of the mapped file: no copy, pages read when used (little-endian numeric arrays; complex and logical ones are copied) |
 | Slices, lines or blocks of big arrays, updated in place | `chunks={"shape": "auto", "index": True, "slack": 16}`, then `load_region` / `update_region` | the index finds a tile without reading the others; spare bytes after each tile let a changed tile be written back in place |
-| Tables: a list of records, or columns | a list of dicts with the same keys (stored as structure-of-arrays columns), `compression="zstd"` or `"lz4"`, `shuffle=True` | string columns with repeated values are stored as enumerations by default: a 1-million-row table takes 5.7 MB, against Parquet's 10.0 MB |
+| Tables: a list of records, or columns | a list of dicts with the same keys (stored as structure-of-arrays columns), `compression="zstd"` or `"lz4"`, `shuffle=True` | string columns with repeated values are stored as enumerations by default: a 1-million-row table takes 5.7 MB, against Parquet's 8.5 MB |
 | Label volumes (segmentations, atlases, masks) | `compression="slabelac"`, `chunks="auto"` | lossless, about a third of zlib's size (the NextBrain atlas: 3.4 MB against 11.4 MB); the tiles are decoded on all threads. Readers need the codec: jdai, or jsonlab 3.0.0 or later |
 | Many small arrays (a few hundred elements each) | no compression (the default `compress_min=300` leaves arrays of up to 300 elements alone) | 10000 arrays of 100 doubles take 8.7 MB uncompressed and 9.9 MB with zstd, which is 3 to 5 times slower |
 | Documents of many small values | `.pmat` (BJData with a JSON-Mmap table); `load(..., keys=...)` to read members | one member read in a millisecond from a 25 MB document; `update` rewrites it in place |
@@ -693,7 +697,8 @@ The recommended default in C++:
 neurojson::SaveOptions o;
 o.jdata.compression = "zstd";                 // or "zlib" for files every reader can open
 o.jdata.shuffle = -1;                         // byte-shuffle by the element size
-o.jdata.chunk_auto = true;                    // N-D tiles for arrays of 2 MiB or more
+o.jdata.chunk_auto = true;                    // N-D tiles for arrays of 2 MiB or more; without it,
+                                              // blocks (o.jdata.block_bytes; 0: one payload)
 doc.save("scan.pmat", o);                     // doc: a neurojson::jdata
 
 neurojson::LoadOptions lo;
@@ -719,36 +724,41 @@ Arrow IPC memory-mapped and Parquet through pyarrow, Blosc2 NDim arrays through 
 
 | format | save | load | read one array | update one array | MB |
 |---|---:|---:|---:|---:|---:|
-| jdai `.pmat`, uncompressed, `view=True` | 95 | 30 | 4.0 | 4.4 | 268.4 |
-| jdai `.pmat`, zstd + shuffle | 408 | 325 | 14.9 | 96 | 193.6 |
-| jdai `.pmat`, zlib + shuffle | 415 | 222 | 16.8 | 88 | 195.9 |
-| jdai `.pmat`, lz4 + shuffle | 228 | 272 | 29.6 | 48 | 203.5 |
-| HDF5, uncompressed | 99 | 482 | 16.0 | 5.0 | 268.4 |
-| HDF5, zstd | 390 | 644 | 32.9 | 41 | 254.6 |
-| HDF5, Blosc2 zstd | 2135 | 2148 | 221.3 | 259 | 203.6 |
-| Arrow IPC, uncompressed | 103 | 63 | 11.5 | 783 | 268.5 |
-| Arrow IPC, zstd | 166 | 140 | 68.7 | 1217 | 253.6 |
-| Parquet, zstd | 743 | 121 | 26.6 | 884 | 262.0 |
-| numpy `.npz`, compressed | 7014 | 1211 | 116.9 | 8343 | 242.1 |
+| jdai `.pmat`, uncompressed, `view=True` | 93 | 29 | 3.9 | 4.4 | 268.4 |
+| jdai `.pmat`, zstd + shuffle, `chunks=False` | 374 | 93 | 11.5 | 78 | 193.6 |
+| jdai `.pmat`, zlib + shuffle, `chunks=False` | 374 | 115 | 13.9 | 64 | 195.9 |
+| jdai `.pmat`, lz4 + shuffle, `chunks=False` | 214 | 132 | 14.4 | 46 | 203.5 |
+| HDF5, uncompressed | 96 | 70 | 7.7 | 5.5 | 268.4 |
+| HDF5, zstd | 610 | 291 | 35.1 | 70 | 248.5 |
+| HDF5, Blosc2 zstd | 413 | 169 | 19.2 | 46 | 197.1 |
+| Arrow IPC, uncompressed | 105 | 29 | 5.4 | 179 | 268.4 |
+| Arrow IPC, zstd | 153 | 57 | 27.9 | 268 | 253.3 |
+| Parquet, zstd | 320 | 86 | 16.3 | 413 | 203.7 |
+| Blosc2 (python-blosc2), zstd | 584 | 82 | 11.7 | 636 | 199.6 |
+| numpy `.npz`, compressed | 7018 | 935 | 117.4 | 7934 | 242.1 |
 
-jdai makes the smallest files, reads one compressed array about as fast as any other format, and
-updates one in place; Arrow, Parquet and `.npz` write the whole file again to change one array.
-Arrow and Parquet load all of these arrays faster than jdai does compressed, but they barely
-compress them (254 to 262 MB, against jdai's 194); uncompressed, jdai's views are the fastest.
+The compressed jdai rows are of one payload per array, written before 0.2.3's faster zstd. In 0.2.3's
+default blocks, with zstd and shuffling, the same arrays save in 224 ms, load in 70 ms (92 ms from
+one payload; both without the sums) and take 201 MB.
+
+With one payload, jdai makes the smallest files, and it reads one compressed array as fast as any
+other format; jdai and HDF5 update an array in place, where Arrow, Parquet, Blosc2 and `.npz` write the
+whole file again. Compressed Arrow loads fastest but barely compresses these arrays (253 MB).
+Uncompressed, jdai's views load as fast as Arrow's.
 
 **A table of 1 million rows** (int64, two float64, int32, bool, a 20-value category and a
 50000-value string column):
 
 | format | save | load all | read one column | MB |
 |---|---:|---:|---:|---:|
-| jdai `.pmat`, zstd + shuffle | 88 | 94 | 4.3 | 5.7 |
-| jdai `.pmat`, uncompressed, `view=True` | 55 | 86 | 0.10 | 32.6 |
-| Arrow IPC, zstd | 106 | 998 | 10.6 | 10.9 |
-| Parquet, zstd | 167 | 1027 | 9.6 | 10.0 |
-| HDF5, zstd | 560 | 681 | 10.4 | 95.6 |
+| jdai `.pmat`, zstd + shuffle | 93 | 94 | 3.8 | 5.7 |
+| jdai `.pmat`, uncompressed, `view=True` | 62 | 91 | 0.78 | 32.6 |
+| Arrow IPC, zstd | 93 | 1003 | 9.5 | 10.9 |
+| Parquet, zstd | 159 | 1004 | 6.3 | 8.5 |
+| HDF5, zstd | 589 | 677 | 9.7 | 95.2 |
 
 "Load all" gives numpy arrays and Python strings; kept as an Arrow table, Arrow's load takes a few
-milliseconds. Reading the string column alone, Arrow is faster (46 ms against jdai's 75).
+milliseconds. Reading the string column alone, Arrow is faster (54 ms against jdai's 79).
 
 **A 3-D volume (the colin27 atlas, 181 x 217 x 181 float32, 28 MB) in 32^3 tiles:**
 
@@ -756,7 +766,7 @@ milliseconds. Reading the string column alone, Arrow is faster (46 ms against jd
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | jdai, zstd, tiles + index + slack | 28 | 7.9 | 0.69 | 0.23 | 0.40 | 0.10 | 2.2 | 0.86 | 13.4 |
 | jdai, lz4, tiles + index + slack | 13 | 6.5 | 0.46 | 0.17 | 0.24 | 0.07 | 1.1 | 0.23 | 14.2 |
-| jdai, zstd, one payload | 95 | 8.4 | 6.94 | 6.91 | 7.42 | 7.05 | | | 12.5 |
+| jdai, zstd, one payload (`chunks=False`) | 95 | 8.4 | 6.94 | 6.91 | 7.42 | 7.05 | | | 12.5 |
 | Blosc2 NDim, zstd level 1 | 130 | 13.4 | 2.06 | 0.52 | 0.54 | 0.25 | 8.2 | 0.60 | 12.4 |
 | HDF5, zstd | 45 | 19.0 | 2.62 | 0.59 | 0.88 | 0.28 | 2.3 | 0.49 | 12.6 |
 
