@@ -37,8 +37,8 @@
 
 ### jdai 0.2.3 (Master Qui-Gon Jinn, Update 3)
 
-A bug-fix release of 0.2.2; upgrading is recommended for all users, and most of all for programs
-built with 64-bit MinGW.
+Bug fixes, and faster compressed arrays; upgrading is recommended for all users, and most of all for
+programs built with 64-bit MinGW.
 
 - **MinGW (64-bit)** — an error thrown by jdai 0.2.2 and caught by the calling program could leave
   garbage in `double` values the caller held in registers (a GCC bug, seen with 14.2, that jdai's
@@ -49,6 +49,14 @@ built with 64-bit MinGW.
 - **YAML speed** — reading time grows with the length of a document, no longer with its square, for
   mappings of many keys, merge keys (`<<`), and flow collections and quoted strings over many lines
   (a flow list over 40,000 lines: 3.1 to 0.009 s).
+- **Large shuffled arrays are stored in blocks** — arrays of 1 MiB or more saved with `shuffle` and
+  zstd (up to level 9), lz4, lz4hc, zlib or gzip in a binary format are now cut into blocks of
+  256 KiB (512 KiB for complex arrays), unless `chunks` says otherwise. With zstd, 256 MiB of
+  doubles save 1.8 times faster and load 1.3 times faster, in a file 4% larger (1% for int32, 5%
+  for complex doubles). `chunks=False` (C++: `block_bytes = 0`) keeps one payload, for the smallest
+  file. Files written before load as they did, and jdai 0.2.2 and every other reader of shuffled
+  arrays reads the new ones.
+- **zstd** — levels 2 and 3 compress noisy shuffled doubles about 37% faster, up to 2% larger.
 
 ### jdai 0.2.2 (Master Qui-Gon Jinn, Update 2)
 
