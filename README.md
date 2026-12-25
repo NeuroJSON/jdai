@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.2.2 (Master Qui-Gon Jinn, Update 2)
+- **Version:** 0.2.3 (Master Qui-Gon Jinn, Update 3)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -34,6 +34,21 @@
 - [Acknowledgement](#acknowledgement)
 
 ## What's New
+
+### jdai 0.2.3 (Master Qui-Gon Jinn, Update 3)
+
+A bug-fix release of 0.2.2; upgrading is recommended for all users, and most of all for programs
+built with 64-bit MinGW.
+
+- **MinGW (64-bit)** — an error thrown by jdai 0.2.2 and caught by the calling program could leave
+  garbage in `double` values the caller held in registers (a GCC bug, seen with 14.2, that jdai's
+  stack check set off). Values that jdai returned were right. Linux, macOS and MSVC builds were
+  not affected.
+- **Malformed input** — a BJData structure-of-arrays without records may ask for at most 2^20 empty
+  rows: a 22-byte file could take 2 GB of memory, or more.
+- **YAML speed** — reading time grows with the length of a document, no longer with its square, for
+  mappings of many keys, merge keys (`<<`), and flow collections and quoted strings over many lines
+  (a flow list over 40,000 lines: 3.1 to 0.009 s).
 
 ### jdai 0.2.2 (Master Qui-Gon Jinn, Update 2)
 
