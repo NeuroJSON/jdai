@@ -52,8 +52,8 @@ programs built with 64-bit MinGW.
 - **Large shuffled arrays are stored in blocks** — arrays of 1 MiB or more saved with `shuffle` and
   zstd (up to level 9), lz4, lz4hc, zlib or gzip in a binary format are now cut into blocks of
   256 KiB (512 KiB for complex arrays), unless `chunks` says otherwise. With zstd, 256 MiB of
-  doubles save 1.8 times faster and load 1.3 times faster, in a file 4% larger (1% for int32, 5%
-  for complex doubles). `chunks=False` (C++: `block_bytes = 0`) keeps one payload, for the smallest
+  doubles save 1.8 times faster and load 1.3 times faster, in a file 4% larger (1% for noisy int32
+  and 8% for smooth, 5% for complex doubles). `chunks=False` (C++: `block_bytes = 0`) keeps one payload, for the smallest
   file. Files written before load as they did, and jdai 0.2.2 and every other reader of shuffled
   arrays reads the new ones.
 - **zstd** — levels 2 and 3 compress noisy shuffled doubles about 37% faster, up to 2% larger.
@@ -682,7 +682,7 @@ its large shuffled arrays are always stored in blocks, as are `jdaiconv`'s witho
 | Files that jsonlab without zmat, or Python's standard library, must read | `compression="zlib"` (with `shuffle` and `chunks` as above) | jdai's zlib is block-parallel (zlibmt) but its output is a standard zlib stream; within a few percent of zstd's size; single-threaded zstd decodes 10-40% faster, and with 8 threads zlib loads as fast or faster |
 | The fastest saves and loads, size second | `compression="lz4"`, `shuffle=True` | 1.5 to 2 times faster than zstd to write; files 2-6% larger |
 | Whole arrays, never read in part | `compression="zstd"`, `shuffle=True` | arrays of 1 MiB or more in blocks of 256 KiB, saved and loaded on all threads: the fastest zstd |
-| The smallest files (archives) | `compression="zstd"`, `shuffle=True`, `chunks=False` | one payload per array: 1-5% smaller than blocks, slower to save and load |
+| The smallest files (archives) | `compression="zstd"`, `shuffle=True`, `chunks=False` | one payload per array: usually 1-5% smaller than blocks (7% for a smooth int32 array we tried), slower to save and load |
 | The fastest reads of large arrays from a local disk or RAM | no compression, `.pmat`, `load(..., view=True)` | arrays are views of the mapped file: no copy, pages read when used (little-endian numeric arrays; complex and logical ones are copied) |
 | Slices, lines or blocks of big arrays, updated in place | `chunks={"shape": "auto", "index": True, "slack": 16}`, then `load_region` / `update_region` | the index finds a tile without reading the others; spare bytes after each tile let a changed tile be written back in place |
 | Tables: a list of records, or columns | a list of dicts with the same keys (stored as structure-of-arrays columns), `compression="zstd"` or `"lz4"`, `shuffle=True` | string columns with repeated values are stored as enumerations by default: a 1-million-row table takes 5.9 MB, against Parquet's 8.5 MB |
