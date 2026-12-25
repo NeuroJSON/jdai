@@ -407,7 +407,7 @@ columns with few distinct values are stored as a dictionary (`soa_threshold`). I
 list of 16 or more strings with at most half as many distinct ones is stored as a JData
 enumeration (`_EnumKey_`: each distinct string once; `_EnumValue_`: 1-based integer codes, 0 for
 `None`). It is smaller and faster to read, and loads back as the same list (`enum=False` turns
-this off). A table of 1 million rows with seven columns takes 5.7 MB this way with zstd, against
+this off). A table of 1 million rows with seven columns takes 5.9 MB this way with zstd, against
 10.0 MB in Parquet.
 
 ## JData annotations: `encode` and `decode`
@@ -467,29 +467,30 @@ includes summing the arrays, so that lazily mapped data is read too.
 
 | format | save | load | read one array | update one array | MB |
 |---|---:|---:|---:|---:|---:|
-| jdai `.pmat`, uncompressed, `view=True` | 93 | 29 | 3.9 | 4.4 | 268.4 |
-| jdai `.pmat`, zstd + shuffle, `chunks=False` | 374 | 93 | 11.5 | 78 | 193.6 |
-| jdai `.pmat`, zlib + shuffle, `chunks=False` | 374 | 115 | 13.9 | 64 | 195.9 |
-| jdai `.pmat`, lz4 + shuffle, `chunks=False` | 214 | 132 | 14.4 | 46 | 203.5 |
-| HDF5 (h5py), zstd | 610 | 291 | 35.1 | 70 | 248.5 |
-| Arrow IPC (pyarrow), zstd | 153 | 57 | 27.9 | 268 | 253.3 |
-| Parquet (pyarrow), zstd | 320 | 86 | 16.3 | 413 | 203.7 |
-| Blosc2 (python-blosc2), zstd | 584 | 82 | 11.7 | 636 | 199.6 |
-| numpy `.npz`, compressed | 7018 | 935 | 117.4 | 7934 | 242.1 |
+| jdai `.pmat`, uncompressed, `view=True` | 90 | 30 | 3.9 | 4.3 | 268.4 |
+| jdai `.pmat`, zstd + shuffle | 210 | 74 | 8.1 | 28 | 201.3 |
+| jdai `.pmat`, zstd + shuffle, `chunks=False` | 331 | 91 | 10.7 | 23 | 196.8 |
+| jdai `.pmat`, zlib + shuffle | 289 | 71 | 7.9 | 31 | 202.4 |
+| jdai `.pmat`, lz4 + shuffle | 131 | 87 | 8.1 | 9.5 | 205.4 |
+| HDF5 (h5py), zstd | 565 | 283 | 36 | 66 | 248.5 |
+| Arrow IPC (pyarrow), zstd | 142 | 48 | 29 | 241 | 253.3 |
+| Parquet (pyarrow), zstd | 301 | 86 | 13.7 | 401 | 203.7 |
+| Blosc2 (python-blosc2), zstd | 568 | 81 | 11.2 | 668 | 199.6 |
+| numpy `.npz`, compressed | 7053 | 938 | 118 | 7939 | 242.1 |
 
-The compressed jdai rows are of one payload per array, written before 0.2.3's faster zstd. In 0.2.3's
-default blocks, with zstd and shuffling, the same arrays save in 224 ms, load in 70 ms (92 ms from
-one payload; both without the sums) and take 201 MB.
+The compressed jdai rows are of the default blocks, and of one payload per array where `chunks=False`
+is named. A changed array that no longer fits its old place is added at the end of the file, and
+the old place is unused until `jdai.repack`.
 
 **A table of 1 million rows** (int64, two float64, int32, bool, a 20-value category and a
 50000-value string column):
 
 | format | save | load all | read one column | MB |
 |---|---:|---:|---:|---:|
-| jdai `.pmat`, zstd + shuffle | 93 | 94 | 3.8 | 5.7 |
-| Arrow IPC, zstd | 93 | 1003 | 9.5 | 10.9 |
-| Parquet, zstd | 159 | 1004 | 6.3 | 8.5 |
-| HDF5, zstd | 589 | 677 | 9.7 | 95.2 |
+| jdai `.pmat`, zstd + shuffle | 91 | 97 | 2.5 | 5.9 |
+| Arrow IPC, zstd | 90 | 975 | 6.8 | 10.9 |
+| Parquet, zstd | 155 | 995 | 8.1 | 8.5 |
+| HDF5, zstd | 563 | 665 | 9.4 | 95.2 |
 
 **Documents of many small values** (a 25 MB list of GitHub event records):
 
