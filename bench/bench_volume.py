@@ -102,7 +102,7 @@ class Jdai:
 
     def __init__(self, codec, tiles, extra=None):
         self.codec, self.tiles = codec, tiles
-        self.chunks = None if tiles is None else dict({"shape": list(tiles)}, **(extra or {}))
+        self.chunks = False if tiles is None else dict({"shape": list(tiles)}, **(extra or {}))
         self.name = "jdai %s %s%s" % (
             codec,
             "x".join(map(str, tiles)) if tiles else "one stream",
