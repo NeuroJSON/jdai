@@ -614,7 +614,17 @@ def test_enum_round_trip(tmp_path):
     plain, coded = jdai.dumps(col, enum=False), jdai.dumps(col)
     assert len(coded) * 5 < len(plain)
     back = jdai.loads(coded)
-    assert back[0] is back[4]  # the same few str objects
+    # the same few str objects: found by the address of the text in a small table, where two of the
+    # words may share a slot by chance (then they are only made again), so one of several loads will do
+    hold = []
+    for k in range(8):
+        hold.append((back, bytearray(5000 * k + 24)))
+        if len({id(x) for x in back}) == 4:
+            break
+        back = jdai.loads(jdai.dumps(col))
+        assert back == col
+    else:
+        raise AssertionError("no load shares its strings")
 
 
 def test_enum_columns_through_the_table(tmp_path):
