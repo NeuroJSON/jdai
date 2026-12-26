@@ -848,6 +848,8 @@ any questions you may have regarding jdai:
 
 [NeuroJSON forum](https://github.com/orgs/NeuroJSON/discussions)
 
+Please report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+
 ## Acknowledgement
 
 jdai's DEFLATE (zlib, gzip) and Zstandard codecs, its parsers and writers are its own. It bundles
