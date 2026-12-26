@@ -53,9 +53,9 @@ programs built with 64-bit MinGW.
   zstd (up to level 9), lz4, lz4hc, zlib or gzip in a binary format are now cut into blocks of
   256 KiB (512 KiB for complex arrays), unless `chunks` says otherwise. With zstd, 256 MiB of
   doubles save 1.8 times faster and load 1.3 times faster, in a file 4% larger (1% for noisy int32
-  and 8% for smooth, 5% for complex doubles). `chunks=False` (C++: `block_bytes = 0`) keeps one payload, for the smallest
-  file. Files written before load as they did, and jdai 0.2.2 and every other reader of shuffled
-  arrays reads the new ones.
+  and 8% for smooth, 5% for complex doubles). `chunks=False` (C++: `block_bytes = 0`) keeps one
+  payload, for the smallest file. Files written before load as they did, and jdai 0.2.2 and jsonlab
+  (with or without the MEX file) read the new ones. What the MEX file writes is unchanged.
 - **zstd** — levels 2 and 3 compress noisy shuffled doubles about 37% faster, up to 2% larger.
 
 ### jdai 0.2.2 (Master Qui-Gon Jinn, Update 2)
@@ -182,8 +182,7 @@ A bug-fix release of 0.2.0; upgrading is recommended for all users.
   payloads can be byte-shuffled.
 - **N-D chunks** — arrays can be compressed in N-D tiles (`chunks="auto"` picks tiles of about
   256 KiB to 1 MiB), so that a slice, a line or a block is read, or written back, by
-  decompressing only the tiles it meets. Large byte-shuffled arrays are stored in blocks of
-  256 KiB by default, which makes them faster to save and load.
+  decompressing only the tiles it meets.
 - **JSON-Mmap** — `.pmat`/`.jmat` files carry a table of the byte locations of their values, so
   that one member is read, or updated in place, without parsing the rest of the file.
 - **An intuitive C++ interface** — `neurojson::jdata`, written like nlohmann/json
@@ -241,8 +240,8 @@ pip install jdai
 
 The C++/C library, the `jdaiconv` tool and the MEX file for MATLAB and Octave are built from source.
 jdai builds from source with CMake 3.10 or newer and a C++11 compiler (GCC 4.8 or newer, Clang,
-Apple Clang, or MSVC; the CI uses Visual Studio 2022). The library, the `jdaiconv` tool, the tests,
-the Python module and the MEX file share one source tree:
+Apple Clang, MinGW-w64, or MSVC; the CI uses Visual Studio 2022). The library, the `jdaiconv` tool,
+the tests, the Python module and the MEX file share one source tree:
 
 ```shell
 git clone https://github.com/NeuroJSON/jdai.git jdai
@@ -270,8 +269,8 @@ To use jdai in another project without building it, copy one file from `single_i
 
 | file | contents | size |
 |---|---|---|
-| `jdai.hpp` | the whole library: the C++ API, the C API (`jdai.h`), JSON, BJData, UBJSON, MessagePack, YAML, JData, JSON-Mmap | 1.1 MB |
-| `jdai_zlibmt.hpp` | the codecs alone (`jdai::codec`): block-parallel zlib and gzip, base64 | 260 kB |
+| `jdai.hpp` | the whole library: the C++ API, the C API (`jdai.h`), JSON, BJData, UBJSON, MessagePack, YAML, JData, JSON-Mmap | 1.2 MB |
+| `jdai_zlibmt.hpp` | the codecs alone (`jdai::codec`): block-parallel zlib and gzip, base64 | 280 kB |
 
 Both keep zlib, gzip, base64 and identity; zstd, lz4, labelac and the LZMA family are left out
 (they throw "... is not in this build of jdai"). In exactly one C++ file, define
@@ -380,7 +379,17 @@ data = loadbj('scan.bjd');    % jdai does the work
 savejson('', data, 'FileName', 'scan.json', 'Compression', 'zlib');
 ```
 
-Its methods can also be called directly (options as a struct or name/value pairs; `help jdai`):
+`savebj` and `savejson` compress each array as one payload. To shuffle its bytes too, or to store it
+in tiles, annotate the data with jsonlab's `jdataencode` first, and save the result as it is:
+
+```matlab
+ann = jdataencode(data, 'FormatVersion', 4, 'AnnotateArray', 1, 'Compression', 'zlib', ...
+                  'ArrayShuffle', -1, 'ArrayChunks', 'auto');   % for savejson: 'Base64', 1 too
+savebj('', ann, 'FileName', 'scan.bjd', 'Compression', '');
+```
+
+The methods of the `jdai` class can also be called directly (options as a struct or name/value
+pairs; `help jdai`):
 
 ```matlab
 [data, needdecode] = jdai.loadbj('scan.bjd');
@@ -608,8 +617,8 @@ const vol = await f.chunked('$.labels', { pool });          // a chunked array, 
 const slice = await vol.slice(2, 90);                       // fetches and decodes only its tiles
 ```
 
-Smaller builds leave out codecs, formats or the writers (219 kB for a read-only zlib/gzip/zstd
-build optimized for size). See [bindings/wasm/README.md](bindings/wasm/README.md).
+Smaller builds leave out codecs, formats or the writers (219 kB, in 0.2.0, for a read-only
+zlib/gzip/zstd build optimized for size). See [bindings/wasm/README.md](bindings/wasm/README.md).
 
 ## The jdaiconv command line tool
 
@@ -660,7 +669,7 @@ PYTHONPATH=build/bindings/python python -m pytest tests/python
 
 The CI (`.github/workflows/ci.yml`) checks the formatting (`make pretty`), builds and tests jdai
 with GCC (4.8, 5 and current), Clang, AddressSanitizer and UndefinedBehaviorSanitizer on Linux,
-Apple Clang on macOS and MSVC on Windows, and checks the MEX file against jsonlab in MATLAB and
+Apple Clang on macOS and MSVC and MinGW on Windows, and checks the MEX file against jsonlab in MATLAB and
 Octave. Python wheels are built by `.github/workflows/wheels.yml` (cibuildwheel).
 
 ## Performance
@@ -672,13 +681,15 @@ How an array is stored decides what reading it costs. A compressed array is alwa
 whole even to read one slice; one stored in N-D tiles is decoded only where a read meets it. The
 options below are those of the Python module. In C++ they are members of
 `neurojson::SaveOptions::jdata` (`compression`, `level`, `shuffle`, `chunks`/`chunk_auto`, `block_bytes`,
-`compress_min`; see the example after the table); `jdaiconv`, the C `jdai_save_options` and
-jsonlab's options for the MEX file have most of them (the C interface has no chunk setting yet:
-its large shuffled arrays are always stored in blocks, as are `jdaiconv`'s without `--chunks`).
+`compress_min`; see the example after the table); `jdaiconv` and the C `jdai_save_options`
+have most of them (the C interface has no chunk setting yet: its large shuffled arrays are always
+stored in blocks, as are `jdaiconv`'s without `--chunks`). In MATLAB and Octave, `savebj` and
+`savejson` take `Compression` and `CompressArraySize`; shuffling and chunks are options of
+jsonlab's `jdataencode` (see [the MATLAB section](#using-jdai-in-matlab-and-gnu-octave)).
 
 | the data, the need | options | what it gives |
 |---|---|---|
-| **The default we recommend:** numeric arrays where a small file and fast reads both matter | `.pmat`, `compression="zstd"`, `shuffle=True`, `chunks="auto"` | byte shuffling makes numbers compress much better (256 MiB of noisy doubles: 200 MB instead of 254 MB); tiles of 256 KiB to 1 MiB are decoded on all threads and make slices and blocks cheap |
+| **The default we recommend:** numeric arrays where a small file and fast reads both matter | `.pmat`, `compression="zstd"`, `shuffle=True`, `chunks="auto"` | byte shuffling makes numbers compress much better (256 MiB of noisy doubles: 201 MB instead of 254 MB); tiles of 256 KiB to 1 MiB are decoded on all threads and make slices and blocks cheap |
 | Files that jsonlab without zmat, or Python's standard library, must read | `compression="zlib"` (with `shuffle` and `chunks` as above) | jdai's zlib is block-parallel (zlibmt) but its output is a standard zlib stream; within a few percent of zstd's size; single-threaded zstd decodes 10-40% faster, and with 8 threads zlib loads as fast or faster |
 | The fastest saves and loads, size second | `compression="lz4"`, `shuffle=True` | 1.5 to 2 times faster than zstd to write; files 2-6% larger |
 | Whole arrays, never read in part | `compression="zstd"`, `shuffle=True` | arrays of 1 MiB or more in blocks of 256 KiB, saved and loaded on all threads: the fastest zstd |
@@ -686,7 +697,7 @@ its large shuffled arrays are always stored in blocks, as are `jdaiconv`'s witho
 | The fastest reads of large arrays from a local disk or RAM | no compression, `.pmat`, `load(..., view=True)` | arrays are views of the mapped file: no copy, pages read when used (little-endian numeric arrays; complex and logical ones are copied) |
 | Slices, lines or blocks of big arrays, updated in place | `chunks={"shape": "auto", "index": True, "slack": 16}`, then `load_region` / `update_region` | the index finds a tile without reading the others; spare bytes after each tile let a changed tile be written back in place |
 | Tables: a list of records, or columns | a list of dicts with the same keys (stored as structure-of-arrays columns), `compression="zstd"` or `"lz4"`, `shuffle=True` | string columns with repeated values are stored as enumerations by default: a 1-million-row table takes 5.9 MB, against Parquet's 8.5 MB |
-| Label volumes (segmentations, atlases, masks) | `compression="slabelac"`, `chunks="auto"` | lossless, about a third of zlib's size (the NextBrain atlas: 3.4 MB against 11.4 MB); the tiles are decoded on all threads. Readers need the codec: jdai, or jsonlab 3.0.0 or later |
+| Label volumes (segmentations, atlases, masks) | `compression="slabelac"`, `chunks="auto"` | lossless, about a third of zlib's size (the NextBrain atlas: 3.4 MB against 11.4 MB); the tiles are decoded on all threads. Readers need the codec: jdai, or jsonlab 3.0.0 or later (now its development version on GitHub) |
 | Many small arrays (a few hundred elements each) | no compression (the default `compress_min=300` leaves arrays of up to 300 elements alone) | 10000 arrays of 100 doubles take 8.7 MB uncompressed and 9.9 MB with zstd, which is 3 to 5 times slower |
 | Documents of many small values | `.pmat` (BJData with a JSON-Mmap table); `load(..., keys=...)` to read members | one member read in a millisecond from a 25 MB document; `update` rewrites it in place |
 | Text that people read or edit | `.jmat`/`.json` with the same options | base64 payloads are a third larger than binary ones, and text is slower to parse |
@@ -796,7 +807,8 @@ document.
 HDF5 (h5py, hdf5plugin), Apache Arrow and Parquet (pyarrow), Blosc2, pyjdata, bjdata, orjson and
 msgpack, in a Python venv it makes; `--full` adds `bench_best.py`, which the tables above come
 from. The CI runs it on every commit and posts the tables on the run's summary page.
-[bench/README.md](bench/README.md) has the full results, MATLAB and Octave included.
+[bench/README.md](bench/README.md) describes the scripts, and has earlier runs (November 2026), MATLAB
+and Octave included.
 
 ## Contribution and Feedback
 

@@ -122,7 +122,8 @@ enum {
 typedef struct {
     jdai_format format;                      /**< JDAI_AUTO: from the file name, else BJData */
     int encode;                             /**< annotate arrays that need it (default 1) */
-    const char* compression;                /**< NULL or "" (none), "zlib", "gzip", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd" */
+    const char* compression;                /**< NULL or "" (none), "zlib", "gzip", "lz4", "lz4hc", "lzma", "lzip", "xz", "zstd",
+                                             *   "labelac", "slabelac" (label arrays; experimental) */
     int level;                              /**< compression level (0: the method's default) */
     uint64_t compress_min;                  /**< compress arrays of more elements than this (300) */
     int shuffle;                            /**< byte-shuffle compressed payloads: 0, -1 (element size), N;
@@ -1507,7 +1508,7 @@ struct EncodeOptions {
     /// shuffled payloads without a chunk shape are stored in blocks of about this many bytes (of the
     /// real and of the imaginary parts each, for complex arrays: a block is twice as large)
     /// (_ArrayChunks_, as block_chunks() cuts them), each shuffled and compressed within the CPU's
-    /// cache: 2-3 times faster than one payload, a few percent larger. For arrays of at least 4
+    /// cache: faster to save and load than one payload, a few percent larger. For arrays of at least 4
     /// blocks, the zstd (up to level 9), lz4, lz4hc, zlib and gzip methods, and binary formats;
     /// every reader of _ArrayShuffle_ reads chunks. 0: one payload
     std::size_t block_bytes = std::size_t(256) << 10;

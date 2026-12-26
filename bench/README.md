@@ -57,7 +57,8 @@ two float64, int32, bool, a 20-value category and a 50000-value string column, m
 loaded as trees.
 
 From jdai 0.2.3 on, the shuffled jdai cases store large arrays in blocks of 256 KiB (the default);
-the runs below are of one payload per array (`chunks=False` now).
+the runs below are of one payload per array (`chunks=False` now). They are of November 2026, before
+jdai 0.2; the newest figures, of 0.2.3, are in the [main README](../README.md#how-jdai-compares).
 
 Formats whose package is missing are skipped. Arrow and Parquet hold tables: an array case is one
 flattened column per array, shape in the schema metadata, read back into numpy arrays of that shape.
@@ -270,7 +271,7 @@ with the others. Saving is where jdai is behind (115 ms against orjson's 11): it
 objects into a jdai tree first, then writes it. In jsonlab the MEX file is 10 to 120 times faster
 than the .m code; most of its time goes on building the struct array, not on the parsing (74 ms).
 
-## What these runs point at
+## What these runs pointed at (November 2026)
 
 - jdai's zstd encoder is slow on integer data (`int_big`: 66 ms against Arrow's 11 ms for the same
   size, and slower than jdai's own zlib).

@@ -96,7 +96,7 @@ struct EncodeOptions {
     /// shuffled payloads without a chunk shape are stored in blocks of about this many bytes (of the
     /// real and of the imaginary parts each, for complex arrays: a block is twice as large)
     /// (_ArrayChunks_, as block_chunks() cuts them), each shuffled and compressed within the CPU's
-    /// cache: 2-3 times faster than one payload, a few percent larger. For arrays of at least 4
+    /// cache: faster to save and load than one payload, a few percent larger. For arrays of at least 4
     /// blocks, the zstd (up to level 9), lz4, lz4hc, zlib and gzip methods, and binary formats;
     /// every reader of _ArrayShuffle_ reads chunks. 0: one payload
     std::size_t block_bytes = std::size_t(256) << 10;

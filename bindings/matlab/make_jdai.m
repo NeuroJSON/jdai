@@ -6,8 +6,8 @@ function make_jdai(lib)
     %   make_jdai('/path/libjdai.a')
     %
     % The result (jdai_mex.mexa64/.mexw64/.mexmaci64 in MATLAB, jdai_mex.mex in Octave) goes next to
-    % this file and jdai.m; put that folder on the path and jsonlab's loadbj/loadjson/loadyaml/savebj/
-    % savejson/saveyaml use it (jdai.loadbj(...) and the other methods call it directly).
+    % this file and jdai.m; put that folder on the path and jsonlab's loadbj/loadjson/loadyaml/
+    % loadmsgpack/savebj/savejson/saveyaml/savemsgpack use it (jdai.loadbj(...) and the other methods call it directly).
 
     here = fileparts(mfilename('fullpath'));
     inc = fullfile(here, '..', '..', 'include');

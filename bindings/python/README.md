@@ -304,7 +304,8 @@ The elements can be of any 1, 2, 4 or 8-byte type, with at most 65536 distinct v
 slabelac). On the NextBrain atlas (460 x 1145 x 910 uint16 labels, in 3-D tiles), slabelac gives
 3.4 MB against 11.4 MB for zlib with shuffling. Each payload is one sequential stream: use
 `chunks="auto"` (or a tile shape) so that large volumes are decoded on several threads. Files with
-labelac or slabelac need a reader that has the codec: jdai, or jsonlab 3.0.0 or later.
+labelac or slabelac need a reader that has the codec: jdai, or jsonlab 3.0.0 or later
+(now its development version on GitHub).
 
 ## JSON-Mmap: reading and updating one member
 
@@ -365,8 +366,8 @@ jdai.update_region("vol.pmat", "img", np.s_[0:32, 0:32, 0:32], np.zeros((32, 32,
   stores a tile of one value as that number.
 - `order=` (`"keep"`, `"C"`, `"F"`) sets the memory order of the result of `load_region`.
 
-On a 181 x 217 x 181 float32 volume in 32^3 zstd tiles, a slice is read in 0.7 ms, a 32^3 block in
-0.4 ms and a voxel in 0.1 ms, against about 7 ms for any read of the same volume in one payload.
+On a 181 x 217 x 181 float32 volume in 32^3 zstd tiles, a slice is read in 0.6 ms, a 32^3 block in
+0.3 ms and a voxel in 0.1 ms, against about 7 ms for any read of the same volume in one payload.
 
 ## Zero-copy views, alignment and DLPack
 
@@ -408,7 +409,7 @@ list of 16 or more strings with at most half as many distinct ones is stored as 
 enumeration (`_EnumKey_`: each distinct string once; `_EnumValue_`: 1-based integer codes, 0 for
 `None`). It is smaller and faster to read, and loads back as the same list (`enum=False` turns
 this off). A table of 1 million rows with seven columns takes 5.9 MB this way with zstd, against
-10.0 MB in Parquet.
+8.5 MB in Parquet.
 
 ## JData annotations: `encode` and `decode`
 
@@ -509,7 +510,8 @@ the 3-D volume read by region against Blosc2 and HDF5.
   `loadbj`, `loadyaml` and `loadmsgpack` read them, and jdai's MEX backend speeds them up.
   jsonlab reads zlib and gzip on its own; zstd, lz4 and lzma need the
   [ZMat](https://github.com/NeuroJSON/zmat) toolbox or jdai's MEX file. Byte shuffling,
-  `_ArrayChunks_`, labelac and slabelac need jsonlab 3.0.0 or later.
+  `_ArrayChunks_`, labelac and slabelac need jsonlab 3.0.0 or later (now its development version on
+  GitHub). Large arrays saved with `shuffle=True` have `_ArrayChunks_` too, unless `chunks=False`.
 - **C++, C, Fortran:** the jdai library (`neurojson::jdata`, the `JData` C interface, and the
   Fortran module `jdai`), in the same repository.
 - **JavaScript:** jdai's WebAssembly build reads them in browsers and Node.js, including one

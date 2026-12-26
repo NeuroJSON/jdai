@@ -30,6 +30,10 @@ classdef jdai
     % graphs, ...) remain: run jdatadecode on data then. An option or value jdai does not handle
     % raises the error 'jdai:unsupported', and jsonlab uses its .m code instead.
     %
+    % The save methods compress each array as one payload. Byte shuffling and tiles are options of
+    % jsonlab's jdataencode (ArrayShuffle, ArrayChunks; with FormatVersion 4 and AnnotateArray 1):
+    % encode the data with it, then save the result with 'Compression', ''.
+    %
     % The methods call the MEX file jdai_mex. Build it with make_jdai (in this folder), after building
     % the jdai library with CMake.
     %

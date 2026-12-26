@@ -21,8 +21,8 @@ sh bindings/wasm/build.sh docker      # or with em++ on the PATH: sh bindings/wa
 
 | File | What it is |
 |---|---|
-| `jdai.js`, `jdai.wasm` | One thread. Any page of a current browser, and Node.js 18 or later. 915 kB, 358 kB gzipped |
-| `jdai-mt.js`, `jdai-mt.wasm` | Threads (pthreads). Needs a cross-origin isolated page: the server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. 969 kB, 375 kB gzipped |
+| `jdai.js`, `jdai.wasm` | One thread. Any page of a current browser, and Node.js 18 or later. 930 kB, 365 kB gzipped (0.2.0) |
+| `jdai-mt.js`, `jdai-mt.wasm` | Threads (pthreads). Needs a cross-origin isolated page: the server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. 984 kB, 382 kB gzipped (0.2.0) |
 | `jdai-api.js` | The JavaScript interface over either build |
 
 ### Smaller builds
@@ -43,7 +43,8 @@ gzip and zstd only)". In a read-only build, `save`, `dumps`, `convert` and `comp
 `jd.readOnly` is true, and `load`, `open` and `decompress` work as in the full build.
 
 The output of a smaller build is the same as the full build's, byte for byte (read-only builds: what
-they decode). The `.wasm` sizes, plain and gzipped:
+they decode). The `.wasm` sizes, plain and gzipped, as of jdai 0.2.0 (later
+versions are a little larger):
 
 | Build | One thread | Threads |
 |---|---:|---:|
@@ -165,5 +166,6 @@ labels in 24×32×32 tiles, slices in tiles not yet decoded), the slowest of the
 - **Files:** no file system is built in (`-sFILESYSTEM=0`), so the path-based functions of
   `jdai.h` (`jdai_load_file`, `jdai_save_file`) fail. Use bytes, or `open()` for partial reads.
 - **Not exported yet:** YAML is read when the format is sniffed (`format` left out), but
-  `format: 'yaml'` and the YAML writer, and chunked writing (`_ArrayChunks_`), are in the .wasm
-  but not in `jdai-api.js`'s options yet.
+  `format: 'yaml'`, the YAML writer, and a choice of chunks when writing are in the .wasm but not
+  in `jdai-api.js`'s options yet. Large arrays saved with `shuffle` are stored in blocks
+  (`_ArrayChunks_`), as native jdai stores them from 0.2.3 on.
