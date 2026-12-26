@@ -112,6 +112,28 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
 
+  coverage:
+    # line coverage of the C++ and Python tests (the MEX file is tested in MATLAB and Octave, below)
+    name: line coverage (C++ and Python tests)
+    runs-on: ubuntu-24.04
+    # id-token: the Codecov upload authenticates with GitHub's OIDC token, no secret
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: Python packages
+        run: python3 -m pip install --user --break-system-packages pybind11 numpy pytest gcovr==8.3
+      - name: make coverage
+        run: make coverage
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        with:
+          files: coverage.xml
+          disable_search: true
+          use_oidc: true
+
   macos:
     name: macos (arm64)
     runs-on: macos-15

@@ -1,0 +1,14 @@
+# Codecov: the coverage job of .github/workflows/ci.yml uploads `make coverage`'s report.
+# A line that ran counts as covered: most of C++'s untaken branches are exceptions not thrown
+parsers:
+  cobertura:
+    partials_as_hits: true
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment: false
