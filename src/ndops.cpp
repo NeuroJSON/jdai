@@ -307,6 +307,10 @@ void store(std::uint8_t* p, DType t, double x) {
 } // namespace
 
 void convert(const std::uint8_t* src, DType from, std::uint8_t* dst, DType to, std::size_t n) {
+    if (n == 0) {
+        return;    // (src and dst may be null)
+    }
+
     const std::size_t a = dtype_size(from), b = dtype_size(to);
 
     if (from == to || (a == b && a == 1 && to != DType::Bool && from != DType::Int8 && to != DType::Int8)) {

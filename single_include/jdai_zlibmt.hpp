@@ -884,7 +884,8 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f) {
  * \file    bits.hpp
  * @brief   Bit scans for GCC/Clang and MSVC: trailing zeros of a 64-bit word, the highest set bit
  *          of a 32-bit one (both for nonzero arguments); little-endian integers appended to a byte
- *          vector; the element count of array dimensions, checked against kMaxElements
+ *          vector; the element count of array dimensions, checked against kMaxElements; doubles
+ *          to 64-bit integers without undefined behaviour
  */
 
 #pragma once
@@ -954,6 +955,26 @@ inline bool dims_product(const std::vector<std::uint64_t>& d, std::uint64_t& n) 
     }
 
     return true;
+}
+
+/** @brief d as an int64, toward zero; the nearest limit when it is out of range, 0 for NaN (a plain
+ *  cast of such a value, which a hostile file can hold, is undefined) */
+inline std::int64_t to_i64(double d) {
+    if (!(d > -9223372036854775808.0)) {
+        return d == d ? INT64_MIN : 0;
+    }
+
+    return d < 9223372036854775808.0 ? static_cast<std::int64_t>(d) : INT64_MAX;
+}
+
+/** @brief d as a uint64, toward zero; negative values wrap as int64's do, the largest value when
+ *  it is above the range, 0 for NaN */
+inline std::uint64_t to_u64(double d) {
+    if (d >= 9223372036854775808.0) {
+        return d < 18446744073709551616.0 ? static_cast<std::uint64_t>(d) : UINT64_MAX;
+    }
+
+    return static_cast<std::uint64_t>(to_i64(d));
 }
 
 } // namespace bits

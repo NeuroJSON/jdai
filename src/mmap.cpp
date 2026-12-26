@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "bits.hpp"
 #include "fileio.hpp"
 #include "jdai/jdai.hpp"
 #include "jdai/mmap.hpp"
@@ -96,7 +97,7 @@ bool locator_numbers(const Value& v, std::vector<std::uint64_t>& out) {
                 return false;
             }
 
-            out.push_back(static_cast<std::uint64_t>(d));
+            out.push_back(bits::to_u64(d));
         }
 
         return true;
@@ -113,7 +114,7 @@ bool locator_numbers(const Value& v, std::vector<std::uint64_t>& out) {
             return false;
         }
 
-        out.push_back(dtype_is_integer(x.dtype()) ? x.as_uint64() : static_cast<std::uint64_t>(x.as_double()));
+        out.push_back(dtype_is_integer(x.dtype()) ? x.as_uint64() : bits::to_u64(x.as_double()));
     }
 
     return true;

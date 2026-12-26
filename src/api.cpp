@@ -10,6 +10,7 @@
 #include <functional>
 #include <initializer_list>
 
+#include "bits.hpp"
 #include "fileio.hpp"
 #include "chunks.hpp"
 #include "ndops.hpp"
@@ -1310,14 +1311,14 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
             nd::convert(a.bytes(), a.dtype, reinterpret_cast<std::uint8_t*>(v.data()), DType::Double, v.size());
 
             for (double x : v) {
-                out.push_back(static_cast<std::uint64_t>(x));
+                out.push_back(bits::to_u64(x));
             }
         } else if (dv.is_array()) {
             for (const Value& x : dv.array_items()) {
-                out.push_back(static_cast<std::uint64_t>(x.as_double()));
+                out.push_back(bits::to_u64(x.as_double()));
             }
         } else if (dv.is_number()) {
-            out.push_back(static_cast<std::uint64_t>(dv.as_double()));
+            out.push_back(bits::to_u64(dv.as_double()));
         }
     };
     std::vector<std::uint64_t> cs;
@@ -1382,9 +1383,9 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
     const Value* zt = jdata_field(d->annot, "_ArrayZipType_");
     d->method = zt && zt->is_array() ? std::string(",") : text_of_value(zt);
     const Value* lv = jdata_field(d->annot, "_ArrayZipLevel_");
-    d->level = lv && lv->is_number() ? static_cast<int>(lv->as_double()) : 0;
+    d->level = lv && lv->is_number() ? static_cast<int>(std::max<std::int64_t>(-100, std::min<std::int64_t>(100, bits::to_i64(lv->as_double())))) : 0;
     const Value* sv = jdata_field(d->annot, "_ArrayShuffle_");
-    d->shuffle = sv && sv->is_number() && sv->as_double() > 0 ? static_cast<std::size_t>(sv->as_double()) : 0;
+    d->shuffle = sv && sv->is_number() && sv->as_double() > 0 ? static_cast<std::size_t>(bits::to_u64(sv->as_double())) : 0;
     d->cs = cs;
 
     for (std::size_t k = d->cs.size(); k < d->size.size(); ++k) {

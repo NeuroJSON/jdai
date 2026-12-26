@@ -202,7 +202,7 @@ std::uint64_t codec_ratio(const std::string& method) {
         return std::uint64_t(1) << 20;
     }
 
-    return method == "base64" ? 1 : 0;
+    return method == "base64" || method == "identity" ? 1 : 0;
 }
 
 /**
@@ -216,6 +216,16 @@ void plausible_size(std::size_t total, std::uint64_t count, DType dt, const Valu
         const std::uint64_t ratio = codec_ratio(method);
 
         if (!ratio) {
+            // several codecs, or label arrays (whose streams have no bound): only that each is known,
+            // for an unknown one to be refused before the array is allocated
+            try {
+                for (const std::string& m : methods_of(method)) {
+                    codec::decompress(m.c_str(), nullptr, 0);
+                }
+            } catch (const std::invalid_argument& e) {
+                bad(e.what());
+            }
+
             return;
         }
 
@@ -247,7 +257,8 @@ class UntouchedAllocator : public Allocator {
         std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(nbytes + 64));
 
         if (!raw) {
-            throw std::bad_alloc();
+            // (declared by a small payload, which most likely does not hold it: an error of the file)
+            bad("not enough memory for the " + std::to_string(nbytes) + " bytes a compressed array declares");
         }
 
         b.owner = std::shared_ptr<void>(raw, std::free);
@@ -393,7 +404,7 @@ void payload_of(const Value& z, Payload& out) {
         out.own.resize(d.size());
 
         for (std::size_t k = 0; k < d.size(); ++k) {
-            out.own[k] = static_cast<std::uint8_t>(static_cast<int>(d[k]) & 0xFF);
+            out.own[k] = static_cast<std::uint8_t>(bits::to_i64(d[k]) & 0xFF);
         }
     }
 
@@ -840,7 +851,7 @@ struct Decoder {
         if (shv) {
             std::vector<double> s;
             numbers(*shv, s);
-            shuffle = s.empty() ? 0 : static_cast<long>(s[0]);
+            shuffle = s.empty() ? 0 : static_cast<long>(bits::to_i64(s[0]));
 
             if (shuffle < 0) {
                 bad("bit-wise shuffled payloads (_ArrayShuffle_ < 0) are not supported");
@@ -910,7 +921,10 @@ struct Decoder {
                 bad("array data have the wrong number of elements");
             }
 
-            std::memcpy(dst, w.data(), w.size() * 8);
+            if (!w.empty()) {
+                std::memcpy(dst, w.data(), w.size() * 8);
+            }
+
             return;
         }
 
@@ -964,7 +978,7 @@ struct Decoder {
         if (const Value* shv = jdata_field(a, "_ArrayShuffle_")) {
             std::vector<double> sv;
             numbers(*shv, sv);
-            shuffle = sv.empty() ? 0 : static_cast<long>(sv[0]);
+            shuffle = sv.empty() ? 0 : static_cast<long>(bits::to_i64(sv[0]));
 
             if (shuffle < 0) {
                 bad("bit-wise shuffled payloads (_ArrayShuffle_ < 0) are not supported");
@@ -1516,7 +1530,7 @@ struct Decoder {
                     bad("_EnumValue_ holds a value that is not a code");
                 }
 
-                c.push_back(static_cast<std::uint64_t>(d));
+                c.push_back(bits::to_u64(d));
             }
         } else if (codes.is_array()) {
             for (std::size_t k = 0; k < codes.size(); ++k) {
@@ -1526,12 +1540,12 @@ struct Decoder {
                     bad("_EnumValue_ holds a value that is not a code");
                 }
 
-                c.push_back(static_cast<std::uint64_t>(x.as_double()));
+                c.push_back(bits::to_u64(x.as_double()));
             }
 
             dims.assign(1, c.size());
         } else if (codes.is_number()) {
-            c.push_back(static_cast<std::uint64_t>(codes.as_double()));
+            c.push_back(bits::to_u64(codes.as_double()));
             dims.assign(1, 1);
         } else {
             return false;

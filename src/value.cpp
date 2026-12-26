@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "bits.hpp"
 #include "jdai/codec.hpp"
 #include "jdai/value.hpp"
 #include "ndops.hpp"
@@ -605,9 +606,9 @@ Value Value::number(DType t, double d) {
     v.dtype_ = t;
 
     if (dtype_is_signed(t)) {
-        v.u_.i = static_cast<std::int64_t>(d);
+        v.u_.i = bits::to_i64(d);
     } else if (dtype_is_integer(t)) {
-        v.u_.u = static_cast<std::uint64_t>(d);
+        v.u_.u = bits::to_u64(d);
     } else {
         v.u_.d = d;
     }
@@ -1146,7 +1147,7 @@ std::int64_t Value::as_int64() const {
         return dtype_is_signed(dtype_) ? u_.i : static_cast<std::int64_t>(u_.u);
     }
 
-    return static_cast<std::int64_t>(as_double());
+    return bits::to_i64(as_double());
 }
 
 std::uint64_t Value::as_uint64() const {
@@ -1154,7 +1155,7 @@ std::uint64_t Value::as_uint64() const {
         return dtype_is_signed(dtype_) ? static_cast<std::uint64_t>(u_.i) : u_.u;
     }
 
-    return static_cast<std::uint64_t>(as_double());
+    return bits::to_u64(as_double());
 }
 
 const std::string& Value::str() const {

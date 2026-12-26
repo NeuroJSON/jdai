@@ -382,6 +382,60 @@ TEST(readers_and_writers_survive_mutated_input) {
     }
 }
 
+TEST(numbers_out_of_range_are_clamped) {
+    // found by tests/fuzz: undefined conversions of doubles to integers
+    CHECK(Value(1e99).as_int64() == INT64_MAX);
+    CHECK(Value(-1e99).as_int64() == INT64_MIN);
+    CHECK(Value(1e99).as_uint64() == UINT64_MAX);
+    CHECK(Value(-1.0).as_uint64() == UINT64_MAX);           // (wraps, as an int64 -1 does)
+    CHECK(Value(1e19).as_uint64() == 10000000000000000000ULL);
+    CHECK(Value(std::strtod("nan", nullptr)).as_int64() == 0);
+    CHECK(Value(-2.9).as_int64() == -2);
+    const char* hostile[] = {
+        "{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[1,2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,2],\"_ArrayZipData_\":[8.9e98,-1e300]}",
+        "{\"_EnumKey_\":[\"a\"],\"_EnumValue_\":[1e99]}",
+        "{\"_ArrayType_\":\"int64\",\"_ArraySize_\":[0],\"_ArrayData_\":[]}"
+    };
+
+    for (const char* t : hostile) {
+        round_trip(Bytes(t, t + std::strlen(t)), Format::JSON, true);
+    }
+}
+
+/** @brief Whether t is refused with jdai's own error (not std::bad_alloc) */
+static bool refused(const std::string& t, const LoadOptions& o) {
+    try {
+        load_bytes(reinterpret_cast<const std::uint8_t*>(t.data()), t.size(), o);
+    } catch (const Error&) {
+        return true;
+    }
+
+    return false;
+}
+
+TEST(zero_length_elements_are_bounded) {
+    // 10 bytes that ask for 67 million values (3 GB)
+    LoadOptions o;
+    o.format = Format::UBJSON;
+    CHECK(refused(std::string("[$F#l\x04\x00\x00\x00", 9), o));
+    CHECK(refused(std::string("[$Z#l\x00\x10\x00\x01", 9), o));
+    const std::string ok("[$T#l\x00\x00\x00\x03", 9);
+    CHECK(load_bytes(reinterpret_cast<const std::uint8_t*>(ok.data()), ok.size(), o).size() == 3);
+}
+
+TEST(unknown_codecs_are_refused_before_allocating) {
+    // 180 GB declared: jdai's error, not std::bad_alloc
+    for (const char* zip : {
+                "\"nosuch\"", "[\"base64\",\"nosuch\"]", "\"identity\""
+            }) {
+        const std::string t = std::string("{\"_ArrayType_\":\"uint8\",\"_ArraySize_\":[227,193,20,205,10,100],\"_ArrayZipSize_\":[1,1000],"
+                                          "\"_ArrayZipType_\":") + zip + ",\"_ArrayZipData_\":[120,156,99]}";
+        LoadOptions o;
+        o.format = Format::JSON;
+        CHECK(refused(t, o));
+    }
+}
+
 TEST(decompressors_survive_mutated_streams) {
     std::string text;
 

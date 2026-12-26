@@ -773,7 +773,7 @@ struct BjReader {
                 bad("a count larger than the data");
             }
 
-            if (k > (std::uint64_t(1) << 32)) {
+            if (k > n - at && k > MAX_EMPTY_ROWS) {     // (Z, T, F and N have no data to bound their count)
                 bad("a count of zero-length elements that is too large");
             }
 
@@ -1351,7 +1351,8 @@ struct BjReader {
         return Value::array(std::move(items));
     }
 
-    /** @brief The most empty rows a structure-of-arrays may have */
+    /** @brief The most empty rows a structure-of-arrays may have, and the most zero-length elements a
+     *  counted UBJSON array may have beyond the bytes left */
     static constexpr std::uint64_t MAX_EMPTY_ROWS = std::uint64_t(1) << 20;
 
     /** @brief Records as nested arrays for N-D counts: row-major nesting of the flat list (a

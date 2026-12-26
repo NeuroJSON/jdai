@@ -6592,7 +6592,8 @@ void fork_join(std::size_t n, const std::function<void(std::size_t)>& f) {
  * \file    bits.hpp
  * @brief   Bit scans for GCC/Clang and MSVC: trailing zeros of a 64-bit word, the highest set bit
  *          of a 32-bit one (both for nonzero arguments); little-endian integers appended to a byte
- *          vector; the element count of array dimensions, checked against kMaxElements
+ *          vector; the element count of array dimensions, checked against kMaxElements; doubles
+ *          to 64-bit integers without undefined behaviour
  */
 
 #pragma once
@@ -6662,6 +6663,26 @@ inline bool dims_product(const std::vector<std::uint64_t>& d, std::uint64_t& n) 
     }
 
     return true;
+}
+
+/** @brief d as an int64, toward zero; the nearest limit when it is out of range, 0 for NaN (a plain
+ *  cast of such a value, which a hostile file can hold, is undefined) */
+inline std::int64_t to_i64(double d) {
+    if (!(d > -9223372036854775808.0)) {
+        return d == d ? INT64_MIN : 0;
+    }
+
+    return d < 9223372036854775808.0 ? static_cast<std::int64_t>(d) : INT64_MAX;
+}
+
+/** @brief d as a uint64, toward zero; negative values wrap as int64's do, the largest value when
+ *  it is above the range, 0 for NaN */
+inline std::uint64_t to_u64(double d) {
+    if (d >= 9223372036854775808.0) {
+        return d < 18446744073709551616.0 ? static_cast<std::uint64_t>(d) : UINT64_MAX;
+    }
+
+    return static_cast<std::uint64_t>(to_i64(d));
 }
 
 } // namespace bits
@@ -14026,9 +14047,9 @@ Value Value::number(DType t, double d) {
     v.dtype_ = t;
 
     if (dtype_is_signed(t)) {
-        v.u_.i = static_cast<std::int64_t>(d);
+        v.u_.i = bits::to_i64(d);
     } else if (dtype_is_integer(t)) {
-        v.u_.u = static_cast<std::uint64_t>(d);
+        v.u_.u = bits::to_u64(d);
     } else {
         v.u_.d = d;
     }
@@ -14567,7 +14588,7 @@ std::int64_t Value::as_int64() const {
         return dtype_is_signed(dtype_) ? u_.i : static_cast<std::int64_t>(u_.u);
     }
 
-    return static_cast<std::int64_t>(as_double());
+    return bits::to_i64(as_double());
 }
 
 std::uint64_t Value::as_uint64() const {
@@ -14575,7 +14596,7 @@ std::uint64_t Value::as_uint64() const {
         return dtype_is_signed(dtype_) ? static_cast<std::uint64_t>(u_.i) : u_.u;
     }
 
-    return static_cast<std::uint64_t>(as_double());
+    return bits::to_u64(as_double());
 }
 
 const std::string& Value::str() const {
@@ -15092,6 +15113,10 @@ void store(std::uint8_t* p, DType t, double x) {
 } // namespace
 
 void convert(const std::uint8_t* src, DType from, std::uint8_t* dst, DType to, std::size_t n) {
+    if (n == 0) {
+        return;    // (src and dst may be null)
+    }
+
     const std::size_t a = dtype_size(from), b = dtype_size(to);
 
     if (from == to || (a == b && a == 1 && to != DType::Bool && from != DType::Int8 && to != DType::Int8)) {
@@ -24570,7 +24595,7 @@ struct BjReader {
                 bad("a count larger than the data");
             }
 
-            if (k > (std::uint64_t(1) << 32)) {
+            if (k > n - at && k > MAX_EMPTY_ROWS) {     // (Z, T, F and N have no data to bound their count)
                 bad("a count of zero-length elements that is too large");
             }
 
@@ -25148,7 +25173,8 @@ struct BjReader {
         return Value::array(std::move(items));
     }
 
-    /** @brief The most empty rows a structure-of-arrays may have */
+    /** @brief The most empty rows a structure-of-arrays may have, and the most zero-length elements a
+     *  counted UBJSON array may have beyond the bytes left */
     static constexpr std::uint64_t MAX_EMPTY_ROWS = std::uint64_t(1) << 20;
 
     /** @brief Records as nested arrays for N-D counts: row-major nesting of the flat list (a
@@ -28294,7 +28320,7 @@ std::uint64_t codec_ratio(const std::string& method) {
         return std::uint64_t(1) << 20;
     }
 
-    return method == "base64" ? 1 : 0;
+    return method == "base64" || method == "identity" ? 1 : 0;
 }
 
 /**
@@ -28308,6 +28334,16 @@ void plausible_size(std::size_t total, std::uint64_t count, DType dt, const Valu
         const std::uint64_t ratio = codec_ratio(method);
 
         if (!ratio) {
+            // several codecs, or label arrays (whose streams have no bound): only that each is known,
+            // for an unknown one to be refused before the array is allocated
+            try {
+                for (const std::string& m : methods_of(method)) {
+                    codec::decompress(m.c_str(), nullptr, 0);
+                }
+            } catch (const std::invalid_argument& e) {
+                bad(e.what());
+            }
+
             return;
         }
 
@@ -28339,7 +28375,8 @@ class UntouchedAllocator : public Allocator {
         std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(nbytes + 64));
 
         if (!raw) {
-            throw std::bad_alloc();
+            // (declared by a small payload, which most likely does not hold it: an error of the file)
+            bad("not enough memory for the " + std::to_string(nbytes) + " bytes a compressed array declares");
         }
 
         b.owner = std::shared_ptr<void>(raw, std::free);
@@ -28485,7 +28522,7 @@ void payload_of(const Value& z, Payload& out) {
         out.own.resize(d.size());
 
         for (std::size_t k = 0; k < d.size(); ++k) {
-            out.own[k] = static_cast<std::uint8_t>(static_cast<int>(d[k]) & 0xFF);
+            out.own[k] = static_cast<std::uint8_t>(bits::to_i64(d[k]) & 0xFF);
         }
     }
 
@@ -28932,7 +28969,7 @@ struct Decoder {
         if (shv) {
             std::vector<double> s;
             numbers(*shv, s);
-            shuffle = s.empty() ? 0 : static_cast<long>(s[0]);
+            shuffle = s.empty() ? 0 : static_cast<long>(bits::to_i64(s[0]));
 
             if (shuffle < 0) {
                 bad("bit-wise shuffled payloads (_ArrayShuffle_ < 0) are not supported");
@@ -29002,7 +29039,10 @@ struct Decoder {
                 bad("array data have the wrong number of elements");
             }
 
-            std::memcpy(dst, w.data(), w.size() * 8);
+            if (!w.empty()) {
+                std::memcpy(dst, w.data(), w.size() * 8);
+            }
+
             return;
         }
 
@@ -29056,7 +29096,7 @@ struct Decoder {
         if (const Value* shv = jdata_field(a, "_ArrayShuffle_")) {
             std::vector<double> sv;
             numbers(*shv, sv);
-            shuffle = sv.empty() ? 0 : static_cast<long>(sv[0]);
+            shuffle = sv.empty() ? 0 : static_cast<long>(bits::to_i64(sv[0]));
 
             if (shuffle < 0) {
                 bad("bit-wise shuffled payloads (_ArrayShuffle_ < 0) are not supported");
@@ -29608,7 +29648,7 @@ struct Decoder {
                     bad("_EnumValue_ holds a value that is not a code");
                 }
 
-                c.push_back(static_cast<std::uint64_t>(d));
+                c.push_back(bits::to_u64(d));
             }
         } else if (codes.is_array()) {
             for (std::size_t k = 0; k < codes.size(); ++k) {
@@ -29618,12 +29658,12 @@ struct Decoder {
                     bad("_EnumValue_ holds a value that is not a code");
                 }
 
-                c.push_back(static_cast<std::uint64_t>(x.as_double()));
+                c.push_back(bits::to_u64(x.as_double()));
             }
 
             dims.assign(1, c.size());
         } else if (codes.is_number()) {
-            c.push_back(static_cast<std::uint64_t>(codes.as_double()));
+            c.push_back(bits::to_u64(codes.as_double()));
             dims.assign(1, 1);
         } else {
             return false;
@@ -31139,7 +31179,7 @@ bool locator_numbers(const Value& v, std::vector<std::uint64_t>& out) {
                 return false;
             }
 
-            out.push_back(static_cast<std::uint64_t>(d));
+            out.push_back(bits::to_u64(d));
         }
 
         return true;
@@ -31156,7 +31196,7 @@ bool locator_numbers(const Value& v, std::vector<std::uint64_t>& out) {
             return false;
         }
 
-        out.push_back(dtype_is_integer(x.dtype()) ? x.as_uint64() : static_cast<std::uint64_t>(x.as_double()));
+        out.push_back(dtype_is_integer(x.dtype()) ? x.as_uint64() : bits::to_u64(x.as_double()));
     }
 
     return true;
@@ -33225,14 +33265,14 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
             nd::convert(a.bytes(), a.dtype, reinterpret_cast<std::uint8_t*>(v.data()), DType::Double, v.size());
 
             for (double x : v) {
-                out.push_back(static_cast<std::uint64_t>(x));
+                out.push_back(bits::to_u64(x));
             }
         } else if (dv.is_array()) {
             for (const Value& x : dv.array_items()) {
-                out.push_back(static_cast<std::uint64_t>(x.as_double()));
+                out.push_back(bits::to_u64(x.as_double()));
             }
         } else if (dv.is_number()) {
-            out.push_back(static_cast<std::uint64_t>(dv.as_double()));
+            out.push_back(bits::to_u64(dv.as_double()));
         }
     };
     std::vector<std::uint64_t> cs;
@@ -33297,9 +33337,9 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
     const Value* zt = jdata_field(d->annot, "_ArrayZipType_");
     d->method = zt && zt->is_array() ? std::string(",") : text_of_value(zt);
     const Value* lv = jdata_field(d->annot, "_ArrayZipLevel_");
-    d->level = lv && lv->is_number() ? static_cast<int>(lv->as_double()) : 0;
+    d->level = lv && lv->is_number() ? static_cast<int>(std::max<std::int64_t>(-100, std::min<std::int64_t>(100, bits::to_i64(lv->as_double())))) : 0;
     const Value* sv = jdata_field(d->annot, "_ArrayShuffle_");
-    d->shuffle = sv && sv->is_number() && sv->as_double() > 0 ? static_cast<std::size_t>(sv->as_double()) : 0;
+    d->shuffle = sv && sv->is_number() && sv->as_double() > 0 ? static_cast<std::size_t>(bits::to_u64(sv->as_double())) : 0;
     d->cs = cs;
 
     for (std::size_t k = d->cs.size(); k < d->size.size(); ++k) {

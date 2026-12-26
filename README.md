@@ -55,6 +55,10 @@ programs built with 64-bit MinGW.
   not affected.
 - **Malformed input** — a BJData structure-of-arrays without records may ask for at most 2^20 empty
   rows: a 22-byte file could take 2 GB of memory, or more.
+  So could a 10-byte UBJSON file with a count of `false` or `null` values: such counts are limited
+  to 2^20 too. An array with an unknown codec is refused before it is allocated, and numbers far
+  out of range in annotations (`1e99` as a payload byte) are clamped, no longer converted with
+  undefined behaviour. The readers and codecs are now fuzzed with libFuzzer (`make fuzz`).
 - **YAML speed** — reading time grows with the length of a document, no longer with its square, for
   mappings of many keys, merge keys (`<<`), and flow collections and quoted strings over many lines
   (a flow list over 40,000 lines: 3.1 to 0.009 s).
@@ -658,6 +662,7 @@ The CMake options are
 | `JDAI_BUILD_EXAMPLES` | `ON` | the C++ examples (`examples/cpp`), run by `ctest` with the Python ones (`examples/python`) when the module is built |
 | `JDAI_BUILD_FORTRAN` | `OFF` | the Fortran module `jdai` (`libjdai_fortran.a`, `jdai.mod`), its test and example (needs a Fortran 2008 compiler) |
 | `JDAI_BUILD_BENCH` | `OFF` | `bench_jdai`, and `bench_cxx_api` (against nlohmann/json when its header is found, or `-DJDAI_NLOHMANN_INCLUDE=dir`) |
+| `JDAI_BUILD_FUZZ` | `OFF` | the libFuzzer targets (`tests/fuzz`; needs Clang; `make fuzz` builds and runs them) |
 | `JDAI_WITH_LZMA` | `ON` | lzma, lzip and xz (the bundled LZMA SDK); `OFF` leaves them out |
 | `JDAI_WITH_LZ4` | `ON` | lz4 and lz4hc (the bundled LZ4); `OFF` leaves them out |
 | `JDAI_WITH_LABELAC` | `ON` | the experimental labelac and slabelac codecs; `OFF` leaves them out |
@@ -680,7 +685,7 @@ The CI (`.github/workflows/ci.yml`) checks the formatting (`make pretty`), build
 with GCC (4.8, 5 and current), Clang, AddressSanitizer and UndefinedBehaviorSanitizer on Linux,
 Apple Clang on macOS and MSVC and MinGW on Windows, and checks the MEX file against jsonlab in MATLAB and
 Octave. It also measures the line coverage of the C++ and Python tests (`make coverage`, with GCC and
-gcovr). Python wheels are built by `.github/workflows/wheels.yml` (cibuildwheel).
+gcovr), and fuzzes the readers and the decompressors (`make fuzz`, with Clang). Python wheels are built by `.github/workflows/wheels.yml` (cibuildwheel).
 
 ## Performance
 
