@@ -261,7 +261,8 @@ struct Props {
 
 class Parser {
   public:
-    Parser(const char* p, std::size_t n, const JsonReadOptions& o) : s_(p), n_(n), o_(o) {}
+    Parser(const char* p, std::size_t n, const JsonReadOptions& o)
+        : s_(p), n_(n), o_(o), key_room_(std::max<std::uint64_t>(kMaxExpansion, std::uint64_t(16) * n)) {}
 
     std::vector<Value> documents() {
         split();
@@ -340,6 +341,7 @@ class Parser {
     std::vector<Line> lines_;
     std::size_t i_ = 0, end_ = 0;          ///< the line being read; the document's end
     std::map<std::string, Value> anchors_;
+    std::uint64_t key_room_;               ///< the text flow collections used as keys may still take
 
     [[noreturn]] void bad(std::size_t line, const std::string& what) const {
         const std::size_t at = line < lines_.size() ? lines_[line].b : n_;
@@ -1659,7 +1661,7 @@ class Parser {
                     ++at;
                     Value y = flow_value_after_colon(t, at, line, depth + 1);
                     Members m;
-                    m.push_back(std::make_pair(x.is_string() ? x.str() : scalar_text(x), y));
+                    m.push_back(std::make_pair(flow_key(x, line), y));
                     x = Value::object(std::move(m));
                     at = skip_ws(t, at);
                 }
@@ -1693,7 +1695,7 @@ class Parser {
                 }
 
                 Value k = flow(t, at, line, depth + 1);
-                const std::string key = k.is_string() ? k.str() : scalar_text(k);
+                const std::string key = flow_key(k, line);
                 at = skip_ws(t, at);
                 Value val;
 
@@ -1775,6 +1777,73 @@ class Parser {
         }
 
         return flow(t, at, line, depth);
+    }
+
+    /**
+     * @brief A key in a flow collection as text. A list or a mapping is its JSON text, which doubles
+     *  its quoting with every such key inside a key, and repeats whatever its aliases stand for: a
+     *  few hundred bytes could ask for gigabytes. So the text of all such keys is limited, as the
+     *  aliases' nodes are (see check_expansion), and a key past it is refused before it is written.
+     */
+    std::string flow_key(const Value& v, std::size_t line) {
+        if (v.is_string()) {
+            return v.str();
+        }
+
+        if (!v.is_array() && !v.is_object() && !v.is_ndarray()) {
+            return scalar_text(v);
+        }
+
+        std::uint64_t left = key_room_;
+
+        if (!text_fits(v, left)) {
+            bad(line, "the lists and mappings used as keys take too much text");
+        }
+
+        const std::string r = scalar_text(v);
+        key_room_ -= std::min<std::uint64_t>(key_room_, r.size());
+        return r;
+    }
+
+    /** @brief Whether v's text may fit in what is left: a byte per node and the strings, unquoted */
+    static bool text_fits(const Value& v, std::uint64_t& left) {
+        const std::uint64_t n = v.is_string() ? v.str().size() + 1 : v.is_ndarray() ? v.nd().numel() + 1 : 1;
+
+        if (n > left) {
+            return false;
+        }
+
+        left -= n;
+
+        if (!v.is_array() && !v.is_object()) {
+            return true;
+        }
+
+        return stack_guard([&]() {
+            if (v.is_array()) {
+                for (const Value& x : v.array_items()) {
+                    if (!text_fits(x, left)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            for (const std::pair<std::string, Value>& m : v.members()) {
+                if (m.first.size() > left) {
+                    return false;
+                }
+
+                left -= m.first.size();
+
+                if (!text_fits(m.second, left)) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
     }
 
     static std::string scalar_text(const Value& v) {

@@ -585,7 +585,7 @@ struct TableScan {
 
         std::int64_t l64;
 
-        if (!bj_int(m, l64, neg) || neg || at + static_cast<std::size_t>(l64) > n) {
+        if (!bj_int(m, l64, neg) || neg || static_cast<std::uint64_t>(l64) > n - at) {
             return false;
         }
 

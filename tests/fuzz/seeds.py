@@ -25,4 +25,14 @@ for f in sorted(p for p in ref.rglob("*") if p.is_file() and p.stat().st_size < 
                 f.read_bytes() + bytes([pick])
             )
             count[target] += 1
+# JSON-Mmap tables before a document, as text and as BJData
+MMAP = {
+    "mmap.json": b'[["_MmapVersion_","0.5"],["$",[1,15]],["$.a",[6,1]],["$.b",[12,3]]]{"a":1,"b":"xy"}',
+    "mmap.bjd": b"[[SU\x01$[U\x01U\x09]][SU\x03$.a[$U#U\x02\x05\x02]][CnSU\x01v]]{U\x01aU\x07U\x01bT}",
+}
+for name, doc in MMAP.items():
+    for k in range(5):
+        pick = LOAD["." + name.split(".")[1]] + 6 + 24 * k
+        (out / "load" / ("%d-%s" % (k, name))).write_bytes(doc + bytes([pick]))
+        count["load"] += 1
 print("seeds:", count)

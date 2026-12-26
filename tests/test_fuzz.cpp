@@ -423,6 +423,13 @@ TEST(zero_length_elements_are_bounded) {
     CHECK(load_bytes(reinterpret_cast<const std::uint8_t*>(ok.data()), ok.size(), o).size() == 3);
 }
 
+TEST(text_lengths_in_mmap_tables_do_not_wrap) {
+    // a table's text of 2^64 - 1 bytes: the length passed the check, and std::length_error came out
+    LoadOptions o;
+    o.format = Format::BJData;
+    CHECK(refused(std::string("[[SM\xff\xff\xff\xff\xff\xff\xff\xff\xff\xffz[N\x00\x00", 19), o));
+}
+
 TEST(unknown_codecs_are_refused_before_allocating) {
     // 180 GB declared: jdai's error, not std::bad_alloc
     for (const char* zip : {

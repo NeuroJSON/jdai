@@ -58,7 +58,9 @@ programs built with 64-bit MinGW.
   So could a 10-byte UBJSON file with a count of `false` or `null` values: such counts are limited
   to 2^20 too. An array with an unknown codec is refused before it is allocated, and numbers far
   out of range in annotations (`1e99` as a payload byte) are clamped, no longer converted with
-  undefined behaviour. The readers and codecs are now fuzzed with libFuzzer (`make fuzz`).
+  undefined behaviour. Lists and mappings used as keys inside a YAML flow collection
+  (`{{a: 1}: 2}`) may take at most 2^20 bytes of text, or 16 per byte of the input: a 60-byte line
+  of nested ones could take gigabytes. The readers and codecs are now fuzzed with libFuzzer (`make fuzz`).
 - **YAML speed** — reading time grows with the length of a document, no longer with its square, for
   mappings of many keys, merge keys (`<<`), and flow collections and quoted strings over many lines
   (a flow list over 40,000 lines: 3.1 to 0.009 s).

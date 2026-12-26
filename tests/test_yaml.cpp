@@ -159,6 +159,29 @@ TEST(alias_expansion_limit) {
     CHECK(v["i"][3][3][3][3][3][3][3][3][3].str() == "x");
 }
 
+TEST(collections_as_flow_keys_are_limited) {
+    // such a key is its JSON text, as before
+    CHECK(y("a: {[x, 1]: 2}\n")["a"].members()[0].first == "[\"x\",1]");
+    CHECK(y("a: {{b: 1}: 2}\n")["a"].members()[0].first == "{\"b\":1}");
+    CHECK(y("a: [[x]: 2]\n")["a"][0].members()[0].first == "[\"x\"]");
+    CHECK(!throws("a: " + std::string(12, '{') + "b" + std::string(12, '}') + "\n"));
+
+    // every key inside a key doubles the quoting: 40 levels would take 2^40 bytes
+    CHECK(throws("a: " + std::string(40, '{') + "b" + std::string(40, '}') + "\n"));
+
+    // and so do aliases, without any nesting: by keys inside keys, and by ten copies a line
+    std::string t = "a0: &a0 {x: 1}\n", u = "a0: &a0 [x]\n";
+
+    for (int k = 1; k < 40; ++k) {
+        const std::string p = "*a" + std::to_string(k - 1), n = std::to_string(k);
+        t += "a" + n + ": &a" + n + " {" + p + " : 1}\n";
+        u += "a" + n + ": &a" + n + " [" + p + ", " + p + ", " + p + ", " + p + "]\n";
+    }
+
+    CHECK(throws(t));
+    CHECK(throws(u + "k: {*a39 : 1}\n"));
+}
+
 TEST(documents) {
     const Value one = y("---\na: 1\n");
     CHECK(one.is_object() && one["a"].as_int64() == 1);
