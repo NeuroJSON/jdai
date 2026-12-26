@@ -1,0 +1,6 @@
+# left out: other projects' code and reference files, and the single headers (copies of src/)
+name: jdai
+paths-ignore:
+  - third_party
+  - tests/reference
+  - single_include
