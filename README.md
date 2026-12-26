@@ -15,7 +15,14 @@
 [![CI](https://github.com/NeuroJSON/jdai/actions/workflows/ci.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/ci.yml)
 [![Benchmark](https://github.com/NeuroJSON/jdai/actions/workflows/bench.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/bench.yml)
 [![Wheels](https://github.com/NeuroJSON/jdai/actions/workflows/wheels.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/wheels.yml)
+[![Release](https://img.shields.io/github/v/release/NeuroJSON/jdai.svg)](https://github.com/NeuroJSON/jdai/releases)
 [![PyPI](https://img.shields.io/pypi/v/jdai.svg)](https://pypi.org/project/jdai/)
+[![Python versions](https://img.shields.io/pypi/pyversions/jdai.svg)](https://pypi.org/project/jdai/)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause%20OR%20GPL--3.0--or--later-blue.svg)](https://github.com/NeuroJSON/jdai/blob/main/LICENSE_BSD.txt)
+
+[![C++11](https://img.shields.io/badge/C%2B%2B-11%20or%20later-blue.svg)](https://github.com/NeuroJSON/jdai#compile-jdai)
+[![Single header](https://img.shields.io/badge/single%20header-jdai.hpp-blue.svg)](https://github.com/NeuroJSON/jdai#a-single-header)
+[![MATLAB and Octave](https://img.shields.io/badge/MATLAB%20%7C%20Octave-MEX-orange.svg)](https://github.com/NeuroJSON/jdai#using-jdai-in-matlab-and-gnu-octave)
 
 ## Table of Contents
 

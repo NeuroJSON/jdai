@@ -15,8 +15,10 @@ and out
   grant [U24-NS124027](https://reporter.nih.gov/project-details/10308329)
 
 [![PyPI](https://img.shields.io/pypi/v/jdai.svg)](https://pypi.org/project/jdai/)
+[![Python versions](https://img.shields.io/pypi/pyversions/jdai.svg)](https://pypi.org/project/jdai/)
 [![Wheels](https://github.com/NeuroJSON/jdai/actions/workflows/wheels.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/wheels.yml)
 [![CI](https://github.com/NeuroJSON/jdai/actions/workflows/ci.yml/badge.svg)](https://github.com/NeuroJSON/jdai/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause%20OR%20GPL--3.0--or--later-blue.svg)](https://github.com/NeuroJSON/jdai/blob/main/LICENSE_BSD.txt)
 
 `jdai` is the Python module of the [jdai](https://github.com/NeuroJSON/jdai) C++ library. It reads
 and writes the JSON-based data formats of the NeuroJSON project, and turns
