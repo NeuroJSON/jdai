@@ -20,6 +20,8 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/jdai.svg)](https://pypi.org/project/jdai/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause%20OR%20GPL--3.0--or--later-blue.svg)](https://github.com/NeuroJSON/jdai/blob/main/LICENSE_BSD.txt)
 
+[![codecov](https://codecov.io/gh/NeuroJSON/jdai/graph/badge.svg)](https://codecov.io/gh/NeuroJSON/jdai)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/NeuroJSON/jdai/badge)](https://scorecard.dev/viewer/?uri=github.com/NeuroJSON/jdai)
 [![C++11](https://img.shields.io/badge/C%2B%2B-11%20or%20later-blue.svg)](https://github.com/NeuroJSON/jdai#compile-jdai)
 [![Single header](https://img.shields.io/badge/single%20header-jdai.hpp-blue.svg)](https://github.com/NeuroJSON/jdai#a-single-header)
 [![MATLAB and Octave](https://img.shields.io/badge/MATLAB%20%7C%20Octave-MEX-orange.svg)](https://github.com/NeuroJSON/jdai#using-jdai-in-matlab-and-gnu-octave)
@@ -677,7 +679,8 @@ PYTHONPATH=build/bindings/python python -m pytest tests/python
 The CI (`.github/workflows/ci.yml`) checks the formatting (`make pretty`), builds and tests jdai
 with GCC (4.8, 5 and current), Clang, AddressSanitizer and UndefinedBehaviorSanitizer on Linux,
 Apple Clang on macOS and MSVC and MinGW on Windows, and checks the MEX file against jsonlab in MATLAB and
-Octave. Python wheels are built by `.github/workflows/wheels.yml` (cibuildwheel).
+Octave. It also measures the line coverage of the C++ and Python tests (`make coverage`, with GCC and
+gcovr). Python wheels are built by `.github/workflows/wheels.yml` (cibuildwheel).
 
 ## Performance
 
