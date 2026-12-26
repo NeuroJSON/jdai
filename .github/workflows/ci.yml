@@ -134,6 +134,17 @@ jobs:
           disable_search: true
           use_oidc: true
 
+  fuzz:
+    # tests/fuzz: the readers and the decompressors, 60 s each, under ASan and UBSan
+    name: fuzz (libFuzzer, 60 s a target)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make fuzz
+        run: make fuzz FUZZ_TIME=60
+
   macos:
     name: macos (arm64)
     runs-on: macos-15

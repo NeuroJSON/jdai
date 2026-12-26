@@ -24,6 +24,7 @@ option(JDAI_BUILD_SHARED "Build libjdai as a shared library too" ON)
 option(JDAI_BUILD_PYTHON "Build the Python module (needs pybind11)" OFF)
 option(JDAI_BUILD_BENCH "Build the benchmark (bench/)" OFF)
 option(JDAI_BUILD_EXAMPLES "Build the C++ examples (examples/cpp; run by ctest with the tests)" ON)
+option(JDAI_BUILD_FUZZ "Build the libFuzzer targets (tests/fuzz; needs Clang; see make fuzz)" OFF)
 option(JDAI_BUILD_FORTRAN "Build the Fortran binding (bindings/fortran; needs a Fortran 2008 compiler)" OFF)
 # codecs that can be left out (with their bundled sources) for a smaller library; a left-out codec's
 # functions throw, and codec::has_method() reports it as missing
@@ -139,6 +140,15 @@ endif()
 if(JDAI_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(JDAI_BUILD_FUZZ)
+    # the library itself needs -fsanitize=fuzzer-no-link (make fuzz sets it) to guide the fuzzer
+    foreach(t load codecs)
+        add_executable(fuzz_${t} tests/fuzz/fuzz_${t}.cpp)
+        target_link_libraries(fuzz_${t} PRIVATE jdai_static)
+        set_target_properties(fuzz_${t} PROPERTIES LINK_FLAGS "-fsanitize=fuzzer")
+    endforeach()
 endif()
 
 if(JDAI_BUILD_EXAMPLES)
