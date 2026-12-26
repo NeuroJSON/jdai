@@ -1,0 +1,11 @@
+# Dependabot: one weekly pull request for the pinned GitHub Actions. The bundled libraries in
+# third_party/ are not packages it knows: they are updated by hand (see licensing.json)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
