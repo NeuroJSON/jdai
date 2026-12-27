@@ -1394,6 +1394,89 @@ TEST(chunked_array_without_an_index) {
     std::remove(p.c_str());
 }
 
+TEST(chunk_index_of_4_or_8_bytes) {
+    // offsets are uint32 when all fit, else (or when a chunk's size is not known first) uint64;
+    // both are read, and an index that points out of the list is not used
+    const std::string p = std::string(JDAI_TEST_OUT) + "/index48.pmat";
+    NDArray a = NDArray::make(DType::Int32, {12, 10});
+
+    for (int k = 0; k < 120; ++k) {
+        a.mutable_data<std::int32_t>()[k] = k < 40 ? 5 : k * 3 - 7;
+    }
+
+    const auto right = [&](bool indexed) {
+        ChunkedArray ca;
+
+        if (!ca.open(p, "vol") || ca.indexed() != indexed) {
+            return false;
+        }
+
+        const Value v = ca.read({3, 1}, {9, 4});
+        const NDArray r = v.nd().to_order(Order::RowMajor);
+
+        for (int k = 0; k < 18; ++k) {
+            if (r.data<std::int32_t>()[k] != a.data<std::int32_t>()[(3 + k / 3) * 10 + 1 + k % 3]) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+    SaveOptions so;
+    so.jdata.compression = "zlib";
+    so.jdata.compress_min = 0;
+    so.jdata.chunks = {4, 5};
+    so.jdata.chunk_index = true;
+    so.jdata.chunk_constants = true;
+    const std::string name = "_ArrayChunkIndex_[$";
+
+    for (int slack = 0; slack < 20; slack += 16) {
+        so.binary.chunk_slack = static_cast<std::size_t>(slack);
+        save(p, Value::object({{"vol", Value(a)}, {"after", "text"}}), so);
+        const std::string b4 = slurp(p);
+        const std::size_t at = b4.find(name);
+        CHECK(at != std::string::npos && b4.compare(at + name.size(), 4, "m#U\x07") == 0);
+        CHECK(right(true) && load(p)["after"].str() == "text");
+
+        // the last offset out of the list
+        std::string bad = b4;
+        bad.replace(at + name.size() + 4 + 6 * 4, 4, "\xff\xff\xff\xff");
+        spit(p, bad);
+        CHECK(right(false));
+
+        // written again undecoded: a new index for the new places
+        spit(p, b4);
+        LoadOptions lo;
+        lo.decode = false;
+        Value raw = load(p, lo);
+        SaveOptions ro;
+        ro.encode = false;
+        ro.binary.chunk_slack = 4;
+        save(p, raw, ro);
+        CHECK(right(true));
+
+        // a chunk that is no byte stream, number or null (its size not known first): uint64
+        Value list = Value::array();
+
+        for (std::size_t k = 0; k < raw["vol"]["_ArrayZipData_"].size(); ++k) {
+            list.push_back(k == 5 ? Value::object({{"other", "kind"}}) : raw["vol"]["_ArrayZipData_"][k]);
+        }
+
+        raw["vol"]["_ArrayZipData_"] = list;
+        save(p, raw, ro);
+        const std::string b8 = slurp(p);
+        const std::size_t at8 = b8.find(name);
+        CHECK(at8 != std::string::npos && b8.compare(at8 + name.size(), 4, "M#U\x07") == 0);
+        CHECK(right(true));
+        bad = b8;
+        bad.replace(at8 + name.size() + 4 + 6 * 8, 8, std::string("\0\0\0\0\0\x01\0\0", 8));
+        spit(p, bad);
+        CHECK(right(false));
+    }
+
+    std::remove(p.c_str());
+}
+
 TEST(update_repack_and_table_errors) {
     // as jdai-rs's test of the same name
     const std::string dir = std::string(JDAI_TEST_OUT) + "/";

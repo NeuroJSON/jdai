@@ -1352,18 +1352,21 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
     // the chunks' places: the index when it checks out, else their headers
     const Value* ix = jdata_field(d->annot, "_ArrayChunkIndex_");
 
-    if (ix && ix->is_ndarray() && ix->nd().dtype == DType::UInt64 && ix->nd().numel() >= 2) {
-        const std::uint64_t* q = reinterpret_cast<const std::uint64_t*>(ix->nd().bytes());
+    if (ix && ix->is_ndarray() && (ix->nd().dtype == DType::UInt32 || ix->nd().dtype == DType::UInt64) && ix->nd().numel() >= 2) {
         const std::size_t k = static_cast<std::size_t>(ix->nd().numel());
-        bool ok = p[d->z0 + static_cast<std::size_t>(q[k - 1])] == ']' && q[k - 1] < d->z1 - d->z0;
+        std::vector<std::uint64_t> q(k);
+        nd::convert(ix->nd().bytes(), ix->nd().dtype, reinterpret_cast<std::uint8_t*>(q.data()), DType::UInt64, k);
+        // (the last one is the list's end: not so in a file rewritten by a program that kept an old index)
+        bool ok = q[k - 1] == d->z1 - d->z0 - 1 && p[d->z1 - 1] == ']';
 
         for (std::size_t j = 0; ok && j + 1 < k; ++j) {
             ok = q[j] < q[j + 1];
         }
 
         if (ok) {
-            d->off.assign(q, q + k - 1);
             d->end = q[k - 1];
+            q.pop_back();
+            d->off.swap(q);
             d->indexed = true;
         }
     }

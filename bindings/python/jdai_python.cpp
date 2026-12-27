@@ -1802,7 +1802,7 @@ class PyBjdataWriter {
 
   private:
     void document(PyObject* p) {
-        if (PyDict_CheckExact(p) && str_keys(p)) {
+        if (PyDict_CheckExact(p) && str_keys(p) && !chunk_indexed(p)) {
             // the members the Value path writes (arrays, enumerations ...): converted first and
             // encoded together, their arrays side by side on the threads (as save() encodes a tree)
             std::vector<PyObject*> given;
@@ -2065,6 +2065,19 @@ class PyBjdataWriter {
         }
 
         return PyDict_CheckExact(p);
+    }
+
+    /** @brief Whether a dict is an annotation with an _ArrayChunkIndex_, which the Value path fills in
+     *  with the places it writes the chunks at (looked for where the first name starts with _) */
+    static bool chunk_indexed(PyObject* p) {
+        PyObject* k, *v;
+        Py_ssize_t pos = 0;
+
+        if (!PyDict_Next(p, &pos, &k, &v) || !PyUnicode_Check(k) || PyUnicode_GET_LENGTH(k) == 0 || PyUnicode_READ_CHAR(k, 0) != '_') {
+            return false;
+        }
+
+        return PyDict_GetItemString(p, "_ArrayChunkIndex_") != nullptr;
     }
 
     /** @brief Whether a list (no enumeration) is for the Value path, told from its first item where that
@@ -2879,7 +2892,7 @@ class PyBjdataWriter {
                 put('S');
                 key(c, static_cast<std::size_t>(n));
             }
-        } else if (depth < 900 && PyDict_CheckExact(p)) {
+        } else if (depth < 900 && PyDict_CheckExact(p) && !chunk_indexed(p)) {
             PyObject* k, *v;
             Py_ssize_t pos = 0;
             put('{');

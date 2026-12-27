@@ -993,6 +993,10 @@
             throw new Error('jdai: ' + path + ': ' + (index.length - 1) + ' chunks indexed, ' + ntiles + ' expected');
         }
 
+        if (index[ntiles] !== z[1] - 1) {       // the last entry is the end of the list
+            throw new Error('jdai: ' + path + ': the _ArrayChunkIndex_ is not the one of its chunks');
+        }
+
         const cache = new Map();                // tile -> { data } or { value } (a constant tile)
         const pending = new Map();              // tile -> its decode in flight
         const limit = co.cacheBytes || (256 << 20);

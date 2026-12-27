@@ -1066,6 +1066,21 @@ def test_nd_tiles_and_regions(tmp_path):
     assert data[at : at + 1] == b"[" and data[at + int(raw["_ArrayChunkIndex_"][-1])] == ord("]")
     assert all(data[at + int(o)] in b"[lUiIDd" for o in raw["_ArrayChunkIndex_"][:-1])
     assert any(not hasattr(z, "dtype") for z in raw["_ArrayZipData_"])
+    assert raw["_ArrayChunkIndex_"].dtype == np.uint32
+    # saved again undecoded, as a member, deeper and as the root: the index of the new places
+    raw["_ArrayChunkIndex_"] = np.zeros(len(raw["_ArrayChunkIndex_"]), "u8")
+    for doc in ({"img": raw, "z": 1}, {"a": {"img": raw}}, {"a": [1, {"img": raw}]}, raw):
+        for slack in (0, 16):
+            b = jdai.dumps(doc, encode=False, chunks={"shape": [8, 8, 8], "slack": slack})
+            y = jdai.loads(b, decode=False)
+            while "_ArrayChunkIndex_" not in y:
+                y = y["img"] if "img" in y else y["a"][1] if isinstance(y["a"], list) else y["a"]
+            at = b.index(b"U\x0e_ArrayZipData_") + 16
+            ix = [int(o) for o in y["_ArrayChunkIndex_"]]
+            assert (
+                b[at + ix[-1] : at + ix[-1] + 2] == b"]}" and ix[0] == 1 and ix == sorted(set(ix))
+            )
+            assert all(b[at + o] in b"[lUiIDduZ" for o in ix[:-1])
 
 
 def test_update_region_in_place(tmp_path):

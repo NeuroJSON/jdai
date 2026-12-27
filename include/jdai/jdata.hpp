@@ -90,7 +90,8 @@ struct EncodeOptions {
     /// readers older than chunk extension 4.3 cannot read them)
     bool chunk_constants = false;
     /// an _ArrayChunkIndex_ (byte offsets of the chunks, written by the BJData writer) in chunked
-    /// arrays, for direct access to single chunks and in-place updates (BJData only)
+    /// arrays, for direct access to single chunks and in-place updates (BJData only); 4 bytes an
+    /// offset when all fit, else 8
     bool chunk_index = false;
     int threads = 0;                        ///< compression threads (0: all cores, at most 8)
     /// shuffled payloads without a chunk shape are stored in blocks of about this many bytes (of the

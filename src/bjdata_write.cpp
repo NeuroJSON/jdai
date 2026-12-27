@@ -1369,9 +1369,10 @@ struct BjWriter {
 
     // ---- chunked arrays with a chunk index (JData chunk extension 4.1, 4.2) ----
     std::size_t index_at = 0;               ///< where the pending _ArrayChunkIndex_ entries are written
+    int index_width = 8;                    ///< bytes of each of them: 4 when every offset fits
 
     /** @brief Whether an annotation is a chunked array with an index to fill in: _ArrayChunkIndex_
-     *  (uint64, one more entry than chunks) before an _ArrayZipData_ list */
+     *  (uint32 or uint64, one more entry than chunks) before an _ArrayZipData_ list */
     bool indexed_chunks(const Members& m) const {
         if (big) {
             return false;
@@ -1383,26 +1384,64 @@ struct BjWriter {
             if (m[k].first == "_ArrayChunkIndex_") {
                 ix = &m[k].second;
             } else if (m[k].first == "_ArrayZipData_") {
-                return ix && ix->is_ndarray() && ix->nd().dtype == DType::UInt64 && ix->nd().dims.size() == 1 && m[k].second.is_array() &&
-                       ix->nd().numel() == m[k].second.size() + 1;
+                return ix && ix->is_ndarray() && (ix->nd().dtype == DType::UInt32 || ix->nd().dtype == DType::UInt64) &&
+                       ix->nd().dims.size() == 1 && m[k].second.is_array() && ix->nd().numel() == m[k].second.size() + 1;
             }
         }
 
         return false;
     }
 
-    /** @brief The index's place: a uint64 typed array, filled in by chunk_list() */
-    void chunk_index(const Value& v) {
+    /** @brief The no-op bytes after a chunk of len bytes */
+    std::size_t slack_of(std::size_t len) const {
+        return o.chunk_slack ? std::max<std::size_t>(64, len / o.chunk_slack) : 0;
+    }
+
+    /** @brief Whether the offsets of chunk_list()'s chunks all fit 32 bits: from the most bytes each
+     *  can take; false when a chunk is of a kind whose size is not known before it is written */
+    bool short_offsets(const std::vector<Value>& items) const {
+        const std::uint64_t most = 0xFFFFFFFFu;
+        std::uint64_t n = 2;
+
+        for (std::size_t k = 0; k < items.size(); ++k) {
+            const Value& it = items[k];
+            std::uint64_t len = 0, head = 16;       // a number, null, or [$U#L and its count
+
+            if (it.is_ndarray()) {
+                len = it.nd().nbytes();
+                head += 16 * (it.nd().dims.size() + 1);
+            } else if (!it.is_null() && !it.is_bool() && !it.is_number()) {
+                return false;
+            }
+
+            if (len > most) {
+                return false;
+            }
+
+            n += len + head + slack_of(static_cast<std::size_t>(len));
+
+            if (n > most) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @brief The index's place: a typed array (uint32 when every offset fits, else uint64) of the
+     *  offsets of the chunks in list, filled in by chunk_list() */
+    void chunk_index(const Value& v, const Value& list) {
         const std::uint64_t n = v.nd().numel();
+        index_width = short_offsets(list.array_items()) ? 4 : 8;
         put('[');
         put('$');
-        put('M');
+        put(index_width == 4 ? 'm' : 'M');
         put('#');
         count(n);
         index_at = pos();
 
         for (std::uint64_t k = 0; k < n; ++k) {
-            word(0, 8);
+            word(0, index_width);
         }
     }
 
@@ -1434,18 +1473,20 @@ struct BjWriter {
                 any(it);
             }
 
-            if (o.chunk_slack) {
-                cur.append(std::max<std::size_t>(64, len / o.chunk_slack), 'N');
-            }
+            cur.append(slack_of(len), 'N');
         }
 
         off[items.size()] = pos() - start;
         put(']');
 
+        if (index_width == 4 && off.back() > 0xFFFFFFFFu) {
+            throw Error("bjdata: a chunk offset does not fit the chunk index");
+        }
+
         std::string w;
 
         for (std::size_t k = 0; k < off.size(); ++k) {
-            for (int b = 0; b < 8; ++b) {
+            for (int b = 0; b < index_width; ++b) {
                 w.push_back(static_cast<char>((off[k] >> (8 * b)) & 0xFF));
             }
         }
@@ -1487,9 +1528,19 @@ struct BjWriter {
         throw Error("bjdata: the chunk index was not found while writing");
     }
 
-    void member_value(const std::string& name, const Value& v, bool indexed) {
+    /** @brief The value of member k of m */
+    void member_value(const Members& m, std::size_t k, bool indexed) {
+        const std::string& name = m[k].first;
+        const Value& v = m[k].second;
+
         if (indexed && name == "_ArrayChunkIndex_") {
-            chunk_index(v);
+            std::size_t z = k + 1;
+
+            while (m[z].first != "_ArrayZipData_") {        // indexed_chunks() found it
+                ++z;
+            }
+
+            chunk_index(v, m[z].second);
         } else if (indexed && name == "_ArrayZipData_") {
             chunk_list(v);
         } else {
@@ -1594,13 +1645,13 @@ struct BjWriter {
                     member = path;
                 }
 
-                member_value(m[k].first, m[k].second, indexed);
+                member_value(m, k, indexed);
 
                 if (level == 1 || pos() - a >= mmapi::kPayloadLocatorMin) {
                     locate(path, a, pos());
                 }
             } else {
-                member_value(m[k].first, m[k].second, indexed);
+                member_value(m, k, indexed);
             }
         }
 
