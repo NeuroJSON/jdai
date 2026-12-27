@@ -1486,7 +1486,73 @@ struct Decoder {
         return v;
     }
 
-    /** @brief An object's members decoded (the object itself when none changes) */
+    /** @brief The codes of an enumeration stored as integers T, appended to c; false when one is negative */
+    template <class T>
+    static bool enum_codes(const NDArray& a, std::vector<std::uint64_t>& c) {
+        const std::size_t n = static_cast<std::size_t>(a.numel());
+        const std::uint8_t* const p = a.bytes();
+        c.resize(n);
+
+        for (std::size_t k = 0; k < n; ++k) {
+            T x;
+            std::memcpy(&x, p + k * sizeof(T), sizeof(T));
+
+            if (x < T(0)) {
+                return false;
+            }
+
+            c[k] = static_cast<std::uint64_t>(x);
+        }
+
+        return true;
+    }
+
+    /** @brief The codes of an enumeration, from an array of any real type; false when one is no code */
+    static bool enum_codes(const NDArray& a, std::vector<std::uint64_t>& c) {
+        if (!a.complex) {
+            switch (a.dtype) {
+                case DType::UInt8:
+                    return enum_codes<std::uint8_t>(a, c);
+
+                case DType::Int8:
+                    return enum_codes<std::int8_t>(a, c);
+
+                case DType::UInt16:
+                    return enum_codes<std::uint16_t>(a, c);
+
+                case DType::Int16:
+                    return enum_codes<std::int16_t>(a, c);
+
+                case DType::UInt32:
+                    return enum_codes<std::uint32_t>(a, c);
+
+                case DType::Int32:
+                    return enum_codes<std::int32_t>(a, c);
+
+                case DType::UInt64:
+                    return enum_codes<std::uint64_t>(a, c);
+
+                case DType::Int64:
+                    return enum_codes<std::int64_t>(a, c);
+
+                default:
+                    break;
+            }
+        }
+
+        for (std::uint64_t k = 0; k < a.numel(); ++k) {
+            const double d = a.get(k);
+
+            if (!(d >= 0) || d != std::floor(d)) {
+                return false;
+            }
+
+            c.push_back(bits::to_u64(d));
+        }
+
+        return true;
+    }
+
     /** @brief An enumeration (_EnumKey_, _EnumValue_) as the list it encodes; false when v is not one */
     bool enumeration(const Value& v, Value& out) const {
         const Value* k0 = jdata_field(v, "_EnumKey_");
@@ -1523,14 +1589,8 @@ struct Decoder {
             const NDArray a = codes.nd().order_free() ? codes.nd() : codes.nd().to_order(Order::RowMajor);
             dims = a.dims;
 
-            for (std::uint64_t k = 0; k < a.numel(); ++k) {
-                const double d = a.get(k);
-
-                if (!(d >= 0) || d != std::floor(d)) {
-                    bad("_EnumValue_ holds a value that is not a code");
-                }
-
-                c.push_back(bits::to_u64(d));
+            if (!enum_codes(a, c)) {
+                bad("_EnumValue_ holds a value that is not a code");
             }
         } else if (codes.is_array()) {
             for (std::size_t k = 0; k < codes.size(); ++k) {

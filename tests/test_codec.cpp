@@ -245,6 +245,29 @@ TEST(zstd_poor_blocks) {
     }
 }
 
+TEST(unshuffle_sizes_and_lengths) {
+    // the vector paths and their tails: every element size, short and odd lengths, unaligned addresses
+    for (std::size_t es = 1; es <= 17; ++es) {
+        for (std::size_t n = 0; n <= 133; ++n) {
+            Bytes in(n * es + 1), want(n * es), out(n * es + 4, 0xA5);
+
+            for (std::size_t i = 0; i < in.size(); ++i) {
+                in[i] = static_cast<std::uint8_t>((i * 2654435761u) >> 13);
+            }
+
+            for (std::size_t u = 0; u < n; ++u) {
+                for (std::size_t b = 0; b < es; ++b) {
+                    want[u * es + b] = in[1 + b * n + u];
+                }
+            }
+
+            codec::unshuffle_bytes(in.data() + 1, out.data() + 1, n, es);
+            CHECK(std::equal(want.begin(), want.end(), out.begin() + 1));
+            CHECK(out[0] == 0xA5 && out[n * es + 1] == 0xA5 && out[n * es + 3] == 0xA5);   // nothing outside
+        }
+    }
+}
+
 TEST(decompress_into_and_shuffle) {
     std::vector<double> x(1 << 20);
 

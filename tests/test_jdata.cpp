@@ -720,6 +720,53 @@ TEST(enumerations) {
 
 namespace {
 
+/** @brief An enumeration of the keys a and b with its codes stored as the type t; "" + the text, or "error" */
+template <class T>
+std::string enum_of(DType t, const std::vector<T>& codes) {
+    NDArray c = NDArray::make(t, {1, codes.size()});
+    std::copy(codes.begin(), codes.end(), c.mutable_data<T>());
+    Value v = Value::object();
+    v["_EnumKey_"] = parse_json("[\"a\",\"b\"]");
+    v["_EnumValue_"] = Value(c);
+    std::string s;
+
+    try {
+        const Value d = jdata_decode(v);
+
+        for (const Value& x : d.array_items()) {
+            s += x.is_null() ? "-" : x.str();
+        }
+    } catch (const Error&) {
+        return "error";
+    }
+
+    return s;
+}
+
+} // namespace
+
+TEST(enumeration_code_types) {
+    const std::string want = "ab-b";
+    CHECK(enum_of<std::uint8_t>(DType::UInt8, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::int8_t>(DType::Int8, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::uint16_t>(DType::UInt16, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::int16_t>(DType::Int16, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::uint32_t>(DType::UInt32, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::int32_t>(DType::Int32, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::uint64_t>(DType::UInt64, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<std::int64_t>(DType::Int64, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<float>(DType::Single, {1, 2, 0, 2}) == want);
+    CHECK(enum_of<double>(DType::Double, {1, 2, 0, 2}) == want);
+    // not codes, or beyond the keys
+    CHECK(enum_of<std::int8_t>(DType::Int8, {1, -1}) == "error");
+    CHECK(enum_of<std::int64_t>(DType::Int64, {1, -1}) == "error");
+    CHECK(enum_of<double>(DType::Double, {1, 1.5}) == "error");
+    CHECK(enum_of<std::uint8_t>(DType::UInt8, {3}) == "error");
+    CHECK(enum_of<std::uint64_t>(DType::UInt64, {~std::uint64_t(0)}) == "error");
+}
+
+namespace {
+
 std::string zb64(const char* method, const std::vector<std::uint8_t>& b) {
     const codec::Bytes z = codec::compress(method, b.data(), b.size());
     const codec::Bytes t = codec::base64_encode(z.data(), z.size(), 0);
