@@ -28,6 +28,15 @@ foreach(std 99 11)
     add_test(NAME test_capi_jdata_c${std} COMMAND test_capi_jdata_c${std} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
 
+# jdai in a plugin with much thread-local data of its own, loaded while the program runs (dlopen)
+if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+    add_library(tls_plugin MODULE tls_plugin.cpp)
+    target_link_libraries(tls_plugin PRIVATE jdai_static)
+    add_executable(test_tls_plugin test_tls_plugin.c)
+    target_link_libraries(test_tls_plugin PRIVATE ${CMAKE_DL_LIBS})
+    add_test(NAME test_tls_plugin COMMAND test_tls_plugin $<TARGET_FILE:tls_plugin>)
+endif()
+
 # the command line tool
 if(JDAI_BUILD_TOOLS)
     set(REF ${CMAKE_CURRENT_SOURCE_DIR}/reference)

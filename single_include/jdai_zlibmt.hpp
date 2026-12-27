@@ -331,10 +331,18 @@ Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc
 #endif
 
 // the stack floor is read on every guarded call: a plain TLS word (no C++ thread_local init
-// wrapper; the initial-exec model, one load, also in a shared library), and the frame address
-// rather than a local's (which would add a stack-protector canary to every caller)
+// wrapper), and the frame address rather than a local's (which would add a stack-protector canary
+// to every caller). JDAI_TLS_INITIAL_EXEC (glibc only) reads that word with one load in a shared
+// library too, 2% faster on average for documents, up to 10%. But it marks the whole library jdai is
+// linked into as static TLS, and dlopen then refuses one with more than a little thread-local data of its
+// own ("cannot allocate memory in static TLS block"): only for a library known to have none, as
+// the Python wheel is
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__ELF__)
-    #define JDAI_TLS __thread __attribute__((tls_model("initial-exec")))
+    #if defined(JDAI_TLS_INITIAL_EXEC) && defined(__GLIBC__)
+        #define JDAI_TLS __thread __attribute__((tls_model("initial-exec")))
+    #else
+        #define JDAI_TLS __thread
+    #endif
     #define JDAI_FRAME_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0))
 #elif defined(__SEH__) && defined(__x86_64__)
     // MinGW-w64: in a function that uses __builtin_frame_address, GCC (14.2) writes unwind records with wrong

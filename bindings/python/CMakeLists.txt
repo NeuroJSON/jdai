@@ -17,6 +17,7 @@ target_link_libraries(jdai_python PRIVATE jdai_static)
 target_include_directories(jdai_python PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 if(SKBUILD)
+    target_compile_definitions(jdai_python PRIVATE JDAI_TLS_INITIAL_EXEC)   # as jdai_objs
     install(TARGETS jdai_python LIBRARY DESTINATION .)
 endif()
 

@@ -101,6 +101,12 @@ if(NOT MSVC)
     target_compile_options(jdai_objs PRIVATE -Wall -Wextra -pedantic)
 endif()
 
+if(SKBUILD)
+    # a Python wheel is a library of its own with little thread-local data: the faster access to it is
+    # safe there (src/threads.hpp)
+    target_compile_definitions(jdai_objs PRIVATE JDAI_TLS_INITIAL_EXEC)
+endif()
+
 add_library(jdai_static STATIC $<TARGET_OBJECTS:jdai_objs> $<TARGET_OBJECTS:jdai_thirdparty>)
 if(MSVC)
     # MSVC names a static library and a DLL's import library both jdai.lib, in the same folder: the
