@@ -581,6 +581,11 @@ struct Buffer {
 /** @brief Uninitialized memory, 64-byte aligned, owned by the buffer */
 Buffer allocate_bytes(std::size_t n);
 
+/** @brief The most memory, in bytes, that freed large arrays may keep for the next ones (default 256
+ *  MiB, 0 on 32-bit systems): reusing it is much faster than having the system map and clear new
+ *  memory for every array. Memory held beyond the new limit is freed; 0 frees all and keeps none. */
+void set_buffer_cache(std::size_t bytes);
+
 /** @brief Where NDArray buffers come from: a binding can return memory of its own arrays */
 class Allocator {
   public:
@@ -1284,6 +1289,10 @@ struct ReadOptions {
     /// (only when input_owner keeps the input alive; little-endian data only)
     bool zero_copy = false;
     std::shared_ptr<void> input_owner;
+    /// (internal) byte arrays that are _ArrayZipData_, or items of it, reference the input with a
+    /// copy of this owner, which does not keep the input alive: for a caller that decodes them, and
+    /// copies those left, before the input goes
+    const std::shared_ptr<void>* payloads = nullptr;
     Allocator* allocator = nullptr;         ///< where NDArray memory comes from (nullptr: default)
     /// filled with a JSON-Mmap locator of every root, member and untyped-array item (mmap.hpp);
     /// positions from the start of the bytes
@@ -1780,7 +1789,16 @@ class DecodingBuilder : public Builder {
     void ndarray(NDArray&& a);
     void value(Value&& v);
 
+    /** @brief The owner of arrays that reference the input (ReadOptions::payloads): none of them is
+     *  given to the target, those left after decoding are copied */
+    void payloads(const std::shared_ptr<void>* owner) {
+        payloads_ = owner;
+    }
+
   private:
+    void own(Value& v) const;               ///< copy what references the input
+
+    const std::shared_ptr<void>* payloads_ = nullptr;
     Builder& t_;
     DecodeOptions o_;
     ValueBuilder cap_;                      ///< an annotation being gathered
@@ -6011,6 +6029,12 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
  */
 void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
+struct Buffer;
+
+/** @brief allocate_bytes; touch: whether the pages of new large memory are mapped in at once (on
+ *  threads), or left to the threads that write them (value.cpp) */
+Buffer allocate_buffer(std::size_t n, bool touch);
+
 #if defined(__GNUC__) || defined(__clang__)
     #define JDAI_COLD __attribute__((noinline, cold))
     #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
@@ -9224,6 +9248,9 @@ struct NoInit : std::allocator<T> {
 /** @brief A frame's output while it is decoded (no zero-fill on growth) */
 typedef std::vector<std::uint8_t, NoInit<std::uint8_t>> FrameBytes;
 
+/** @brief What decode_frame may use beyond a frame's size: with room for it, the buffer never grows */
+const std::size_t kFrameSlack = (std::size_t(128) << 10) + 32;
+
 // Frame buffers kept for reuse (at most kPoolBytes in all): a large payload is decoded frame by
 // frame into buffers of a few MiB, and memory freed back to the system and allocated again must be
 // faulted in again, page by page (a third of the time of a shuffled payload's decode)
@@ -10612,12 +10639,16 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
     // the whole payload in fresh memory first (slow to fault in when arrays decode side by side)
     const bool into = dst || keep;
 
-    if (frames.size() < 2 || (ncpu < 2 && !into) || total < (std::uint64_t(1) << 20) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
+    if (frames.empty() || (!into && (frames.size() < 2 || total < (std::uint64_t(1) << 20))) || (ncpu < 2 && !into) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
         return false;
     }
 
     if (dst && total != dst_size) {
         return false;
+    }
+
+    if (keep && total != dst_size) {
+        return true;                        // the wrong size (no frame kept says so): nothing is decoded
     }
 
     std::vector<std::size_t> offset(frames.size(), 0);
@@ -10632,7 +10663,7 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
     auto work = [&]() {
         for (std::size_t i; (i = next.fetch_add(1)) < frames.size();) {
             try {
-                parts[i] = take_frame(frames[i].size);
+                parts[i] = take_frame(frames[i].size + kFrameSlack);
                 (void)decode_frame(p, n, frames[i].at, frames[i].size, parts[i]);
 
                 if (dst) {
@@ -10710,7 +10741,7 @@ bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
     std::vector<FrameBytes> parts;
     std::vector<std::size_t> offset;
 
-    if (shuffle > 1 && decode_parallel(p, n, 0, none, nullptr, 0, 0, &parts, &offset)) {
+    if (shuffle > 1 && size && decode_parallel(p, n, 0, none, nullptr, size, 0, &parts, &offset)) {
         // frames decoded on threads; then each thread transposes a range of elements straight from
         // the frames' byte planes into dst (no buffer of the whole shuffled payload, and the
         // vectorized transpose rather than byte-by-byte scattering)
@@ -13691,47 +13722,176 @@ void touch_pages(std::uint8_t* p, std::size_t n) {
 
 } // namespace
 
-Buffer allocate_bytes(std::size_t n) {
-    Buffer b;
-#if defined(__linux__) && defined(MADV_HUGEPAGE)
-    // large arrays in transparent huge pages (as numpy allocates its own) while the kernel has free
-    // 2 MiB blocks to spare: then filling the array takes a fault per 2 MiB, not per 4 KiB. When it
-    // has few (memory fragmented by a long uptime), asking for huge pages makes each fault wait for
-    // the kernel to compact memory, 3x slower than small pages; small pages are used then.
-    const std::size_t huge = std::size_t(2) << 20;
+// Freed large buffers, kept for the next arrays (at most g_cache_max bytes in all): memory given
+// back to the system and allocated again is faulted in and zeroed again, page by page, which took a
+// third of the time of loading compressed arrays, and more on several threads
+namespace {
 
-    if (n >= kLarge) {
-        const std::size_t len = (n + huge - 1) / huge * huge;
-        const long spare = free_huge_blocks();
-        void* raw = nullptr;
+struct Spare {
+    std::uint8_t* raw;                      ///< from posix_memalign or malloc
+    std::uint8_t* data;
+    std::size_t cap;
+};
 
-        if (spare >= 0 && static_cast<std::size_t>(spare) >= 2 * (len / huge) + 64 && ::posix_memalign(&raw, huge, len) == 0) {
-            ::madvise(raw, len, MADV_HUGEPAGE);
-            touch_pages(static_cast<std::uint8_t*>(raw), len);
-            b.owner = std::shared_ptr<void>(raw, std::free);
-            b.data = static_cast<std::uint8_t*>(raw);
-            b.size = n;
-            return b;
+struct BufferCache {
+    std::mutex lock;
+    std::vector<Spare> spare;               ///< the latest freed last
+    std::size_t held = 0, max = 0;
+};
+
+/** @brief The cache; never destroyed, as arrays may be freed after the static objects are */
+BufferCache& buffer_cache() {
+    static BufferCache* const c = [] {
+        BufferCache* b = new BufferCache;
+#if !defined(__SANITIZE_ADDRESS__)       // (there, a use of a freed array must be seen)
+        b->max = sizeof(void*) >= 8 ? std::size_t(256) << 20 : 0;
+#endif
+        return b;
+    }();
+    return *c;
+}
+
+/** @brief A freed buffer: into the cache, the oldest ones dropped for it, or back to the system */
+void give_buffer(const Spare& s) {
+#if defined(__linux__) && defined(MADV_FREE)
+    // the kernel may take its pages back when memory runs short (they are reused as they are until then)
+    const std::uintptr_t page = 4096, at = reinterpret_cast<std::uintptr_t>(s.data);
+    const std::uintptr_t p0 = (at + page - 1) / page * page, p1 = (at + s.cap) / page * page;
+    ::madvise(reinterpret_cast<void*>(p0), p1 - p0, MADV_FREE);
+#endif
+    std::vector<std::uint8_t*> drop;
+    BufferCache& c = buffer_cache();
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+
+        if (s.cap > c.max) {
+            drop.push_back(s.raw);
+        } else {
+            std::size_t k = 0;
+
+            for (; c.held + s.cap > c.max; ++k) {
+                c.held -= c.spare[k].cap;
+                drop.push_back(c.spare[k].raw);
+            }
+
+            c.spare.erase(c.spare.begin(), c.spare.begin() + static_cast<std::ptrdiff_t>(k));
+            c.spare.push_back(s);
+            c.held += s.cap;
         }
     }
 
-#endif
-    // one allocation, 64-byte aligned inside; the owner frees the original pointer
-    std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+    for (std::uint8_t* p : drop) {
+        std::free(p);
+    }
+}
 
-    if (!raw) {
-        throw std::bad_alloc();
+/** @brief The smallest spare buffer of n to 1.25 n bytes; false: none */
+bool take_buffer(std::size_t n, Spare& s) {
+    BufferCache& c = buffer_cache();
+    std::lock_guard<std::mutex> guard(c.lock);
+    std::size_t best = c.spare.size();
+
+    for (std::size_t k = c.spare.size(); k-- > 0;) {
+        if (c.spare[k].cap >= n && c.spare[k].cap - n <= n / 4 && (best == c.spare.size() || c.spare[k].cap < c.spare[best].cap)) {
+            best = k;
+        }
     }
 
-    b.owner = std::shared_ptr<void>(raw, std::free);
-    b.data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
+    if (best == c.spare.size()) {
+        return false;
+    }
+
+    s = c.spare[best];
+    c.held -= s.cap;
+    c.spare.erase(c.spare.begin() + static_cast<std::ptrdiff_t>(best));
+    return true;
+}
+
+} // namespace
+
+void set_buffer_cache(std::size_t bytes) {
+    std::vector<Spare> drop;
+    BufferCache& c = buffer_cache();
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+        c.max = bytes;
+
+        while (c.held > c.max) {
+            c.held -= c.spare.front().cap;
+            drop.push_back(c.spare.front());
+            c.spare.erase(c.spare.begin());
+        }
+    }
+
+    for (const Spare& s : drop) {
+        std::free(s.raw);
+    }
+}
+
+Buffer allocate_buffer(std::size_t n, bool touch) {
+    Buffer b;
     b.size = n;
 
-    if (n >= kLarge) {
-        touch_pages(b.data, n);
+    if (n < kLarge) {
+        // one allocation, 64-byte aligned inside; the owner frees the original pointer
+        std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+
+        if (!raw) {
+            throw std::bad_alloc();
+        }
+
+        b.owner = std::shared_ptr<void>(raw, std::free);
+        b.data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
+        return b;
     }
 
+    Spare s;
+
+    if (!take_buffer(n, s)) {
+        s.raw = nullptr;
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+        // large arrays in transparent huge pages (as numpy allocates its own) while the kernel has free
+        // 2 MiB blocks to spare: then filling the array takes a fault per 2 MiB, not per 4 KiB. When it
+        // has few (memory fragmented by a long uptime), asking for huge pages makes each fault wait for
+        // the kernel to compact memory, 3x slower than small pages; small pages are used then.
+        const std::size_t huge = std::size_t(2) << 20;
+        const std::size_t len = (n + huge - 1) / huge * huge;
+        void* raw = nullptr;
+        const long spare = free_huge_blocks();
+
+        if (spare >= 0 && static_cast<std::size_t>(spare) >= 2 * (len / huge) + 64 && ::posix_memalign(&raw, huge, len) == 0) {
+            ::madvise(raw, len, MADV_HUGEPAGE);
+            s.raw = s.data = static_cast<std::uint8_t*>(raw);
+            s.cap = len;
+        }
+
+#endif
+
+        if (!s.raw) {
+            s.raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+
+            if (!s.raw) {
+                throw std::bad_alloc();
+            }
+
+            s.data = s.raw + (64 - (reinterpret_cast<std::uintptr_t>(s.raw) & 63));
+            s.cap = n;
+        }
+
+        if (touch) {
+            touch_pages(s.data, n);
+        }
+    }
+
+    b.data = s.data;
+    b.owner = std::shared_ptr<void>(s.raw, [s](void*) {
+        give_buffer(s);
+    });
     return b;
+}
+
+Buffer allocate_bytes(std::size_t n) {
+    return allocate_buffer(n, true);
 }
 
 namespace {
@@ -15762,6 +15922,61 @@ static bool jdata_infokey(const char* p, std::size_t n) {
            (n == 15 && std::memcmp(p, "x0x5F_DataInfo_", 15) == 0);
 }
 
+/** @brief v with the arrays held by owner copied; v itself when it has none */
+static Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc) {
+    if (JDAI_UNLIKELY(stack_low())) {       // on a new stack when this one runs low
+        return stack_hop([&]() {
+            return owned(v, owner, alloc);
+        });
+    }
+
+    if (v.is_ndarray()) {
+        const NDArray& a = v.nd();
+
+        if (a.buf.owner.owner_before(owner) || owner.owner_before(a.buf.owner)) {
+            return v;
+        }
+
+        NDArray r = NDArray::make(a.dtype, a.dims, a.order, a.complex, alloc);
+
+        if (a.nbytes()) {
+            std::memcpy(r.buf.data, a.bytes(), a.nbytes());
+        }
+
+        return Value(std::move(r));
+    }
+
+    if (v.is_array()) {
+        std::vector<Value> r;
+        r.reserve(v.size());
+
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            r.push_back(owned(v.array_items()[k], owner, alloc));
+        }
+
+        return Value::array(std::move(r));
+    }
+
+    if (v.is_object()) {
+        std::vector<std::pair<std::string, Value>> r;
+        r.reserve(v.size());
+
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            r.push_back(std::make_pair(v.members()[k].first, owned(v.members()[k].second, owner, alloc)));
+        }
+
+        return Value::object(std::move(r));
+    }
+
+    return v;
+}
+
+void DecodingBuilder::own(Value& v) const {
+    if (payloads_ && payloads_->use_count() > 1) {  // (1: the caller's own; every array was decoded)
+        v = owned(v, *payloads_, o_.allocator);
+    }
+}
+
 void DecodingBuilder::info_done() {
     inforoot_ = false;
     infowait_ = true;
@@ -15775,6 +15990,7 @@ void DecodingBuilder::info_out() {
     Value d;
     t_.heavy([&]() {
         d = jdata_decode(infoval_, o_);
+        own(d);
     });
     infoval_ = Value();
     emit(d, t_);
@@ -15805,6 +16021,10 @@ void DecodingBuilder::flush_deferred() {
             done[k] = jdata_decode(deferred_[k], o_);
             deferred_[k] = Value();
         });
+
+        for (Value& v : done) {
+            own(v);
+        }
     });
     deferred_.clear();
 
@@ -15827,6 +16047,7 @@ void DecodingBuilder::finish_capture() {
     t_.heavy([&]() {
         d = jdata_decode(v, o_);
         v = Value();
+        own(d);
     });
     emit(d, t_);
 }
@@ -16017,6 +16238,12 @@ void DecodingBuilder::end_object() {
 void DecodingBuilder::ndarray(NDArray&& a) {
     JDAI_GATHER(ndarray(std::move(a)))
 
+    if (payloads_ && payloads_->use_count() > 1) {  // (_ArrayZipData_ of an object that is no annotation)
+        Value v(std::move(a));
+        own(v);
+        a = v.nd();
+    }
+
     if (o_.order != DecodeOptions::Keep) {
         const Order want = o_.order == DecodeOptions::RowMajor ? Order::RowMajor : Order::ColMajor;
 
@@ -16037,6 +16264,7 @@ void DecodingBuilder::value(Value&& v) {
     Value d;
     t_.heavy([&]() {
         d = jdata_decode(v, o_);
+        own(d);
     });
     emit(d, t_);
 }
@@ -24432,6 +24660,7 @@ struct BjReader {
         const std::uint64_t len = count();
         need(len);
         b.key(reinterpret_cast<const char*>(p + at), static_cast<std::size_t>(len));
+        zip = o.payloads && len >= 14 && std::memcmp(p + at + len - 14, "_ArrayZipData_", 14) == 0;
         at += static_cast<std::size_t>(len);
         value_after_key();
     }
@@ -24582,6 +24811,8 @@ struct BjReader {
 
     // ---- containers ----
 
+    bool zip = false;                       ///< emit(): the last key was _ArrayZipData_
+
     /** @brief A typed array of fixed-size elements: one NDArray (1-D char arrays become strings) */
     Value typed_array(char t, const std::vector<std::uint64_t>& dims, Order order) {
         DType dt;
@@ -24607,13 +24838,15 @@ struct BjReader {
 
         NDArray a;
 
-        if (o.zero_copy && o.input_owner && !swap && !o.allocator) {
+        const bool payload = zip && o.payloads && es == 1;
+
+        if (payload || (o.zero_copy && o.input_owner && !swap && !o.allocator)) {
             a.dtype = dt;
             a.dims = dims.empty() ? std::vector<std::uint64_t>(1, 1) : dims;
             a.order = order;
             a.buf.data = const_cast<std::uint8_t*>(p + at);
             a.buf.size = bytes;
-            a.buf.owner = o.input_owner;
+            a.buf.owner = payload ? *o.payloads : o.input_owner;
         } else {
             a = NDArray::make(dt, dims, order, false, o.allocator);
 
@@ -28455,6 +28688,15 @@ class UntouchedAllocator : public Allocator {
     }
 };
 
+/** @brief Memory for an array decoded in chunks: its pages are faulted in by the threads that decode
+ *  the chunks, as they write them, not by a pass over the whole array before */
+class ChunkAllocator : public Allocator {
+  public:
+    Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
+        return allocate_buffer(nbytes, false);
+    }
+};
+
 /** @brief Numbers of a list, an NDArray or a scalar, in memory (row-major) order */
 void numbers(const Value& v, std::vector<double>& out) {
     if (v.is_number() || v.is_bool()) {
@@ -29306,7 +29548,9 @@ struct Decoder {
         if (!cpx && direct(order, size)) {
             // straight into the result's memory; faulted in as it is written when the payload
             // might not fill it (see loose_size)
-            NDArray r = NDArray::make(dt, size, order, false, loose ? &untouched : o.allocator);
+            ChunkAllocator chunked;
+            Allocator* const own = zd && zd->is_array() && !o.allocator ? &chunked : o.allocator;
+            NDArray r = NDArray::make(dt, size, order, false, loose ? &untouched : own);
 
             if (zd) {
                 inflated(a, *zd, method, r.buf.data, total, es, zipsize, &size, order == Order::ColMajor, 1, st);
@@ -33089,6 +33333,14 @@ void load_bytes(const std::uint8_t* p, std::size_t n, Builder& b, const LoadOpti
     } else {
         ReadOptions r(o.binary);
         r.ubjson = r.ubjson || f == Format::UBJSON;
+        // compressed payloads are decoded where they are in the input, not copied from it first
+        const std::shared_ptr<void> here(static_cast<void*>(nullptr), [](void*) {});
+
+        if (o.decode && !r.zero_copy) {
+            r.payloads = &here;
+            dec.payloads(&here);
+        }
+
         parse_bjdata(p, n, out, r);
     }
 }

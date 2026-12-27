@@ -2603,4 +2603,8 @@ PYBIND11_MODULE(jdai, m) {
         set_threads(n);
     }, "Set the number of threads jdai uses (0: the default, at most 8)",
     py::arg("n"));
+    m.def("set_buffer_cache", [](std::size_t bytes) {
+        set_buffer_cache(bytes);
+    }, "The most memory, in bytes, that freed large arrays keep for the next ones (default 256 MiB; 0: none)",
+    py::arg("bytes"));
 }

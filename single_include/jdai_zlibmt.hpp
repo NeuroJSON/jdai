@@ -303,6 +303,12 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
  */
 void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
+struct Buffer;
+
+/** @brief allocate_bytes; touch: whether the pages of new large memory are mapped in at once (on
+ *  threads), or left to the threads that write them (value.cpp) */
+Buffer allocate_buffer(std::size_t n, bool touch);
+
 #if defined(__GNUC__) || defined(__clang__)
     #define JDAI_COLD __attribute__((noinline, cold))
     #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
@@ -3516,6 +3522,9 @@ struct NoInit : std::allocator<T> {
 /** @brief A frame's output while it is decoded (no zero-fill on growth) */
 typedef std::vector<std::uint8_t, NoInit<std::uint8_t>> FrameBytes;
 
+/** @brief What decode_frame may use beyond a frame's size: with room for it, the buffer never grows */
+const std::size_t kFrameSlack = (std::size_t(128) << 10) + 32;
+
 // Frame buffers kept for reuse (at most kPoolBytes in all): a large payload is decoded frame by
 // frame into buffers of a few MiB, and memory freed back to the system and allocated again must be
 // faulted in again, page by page (a third of the time of a shuffled payload's decode)
@@ -4904,12 +4913,16 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
     // the whole payload in fresh memory first (slow to fault in when arrays decode side by side)
     const bool into = dst || keep;
 
-    if (frames.size() < 2 || (ncpu < 2 && !into) || total < (std::uint64_t(1) << 20) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
+    if (frames.empty() || (!into && (frames.size() < 2 || total < (std::uint64_t(1) << 20))) || (ncpu < 2 && !into) || (limit && total > limit) || total > (std::uint64_t(1) << 40)) {
         return false;
     }
 
     if (dst && total != dst_size) {
         return false;
+    }
+
+    if (keep && total != dst_size) {
+        return true;                        // the wrong size (no frame kept says so): nothing is decoded
     }
 
     std::vector<std::size_t> offset(frames.size(), 0);
@@ -4924,7 +4937,7 @@ bool decode_parallel(const std::uint8_t* p, std::size_t n, std::size_t limit, By
     auto work = [&]() {
         for (std::size_t i; (i = next.fetch_add(1)) < frames.size();) {
             try {
-                parts[i] = take_frame(frames[i].size);
+                parts[i] = take_frame(frames[i].size + kFrameSlack);
                 (void)decode_frame(p, n, frames[i].at, frames[i].size, parts[i]);
 
                 if (dst) {
@@ -5002,7 +5015,7 @@ bool zstd_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* ds
     std::vector<FrameBytes> parts;
     std::vector<std::size_t> offset;
 
-    if (shuffle > 1 && decode_parallel(p, n, 0, none, nullptr, 0, 0, &parts, &offset)) {
+    if (shuffle > 1 && size && decode_parallel(p, n, 0, none, nullptr, size, 0, &parts, &offset)) {
         // frames decoded on threads; then each thread transposes a range of elements straight from
         // the frames' byte planes into dst (no buffer of the whole shuffled payload, and the
         // vectorized transpose rather than byte-by-byte scattering)
@@ -6241,6 +6254,11 @@ struct Buffer {
 
 /** @brief Uninitialized memory, 64-byte aligned, owned by the buffer */
 Buffer allocate_bytes(std::size_t n);
+
+/** @brief The most memory, in bytes, that freed large arrays may keep for the next ones (default 256
+ *  MiB, 0 on 32-bit systems): reusing it is much faster than having the system map and clear new
+ *  memory for every array. Memory held beyond the new limit is freed; 0 frees all and keeps none. */
+void set_buffer_cache(std::size_t bytes);
 
 /** @brief Where NDArray buffers come from: a binding can return memory of its own arrays */
 class Allocator {

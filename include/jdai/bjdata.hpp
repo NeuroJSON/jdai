@@ -40,6 +40,10 @@ struct ReadOptions {
     /// (only when input_owner keeps the input alive; little-endian data only)
     bool zero_copy = false;
     std::shared_ptr<void> input_owner;
+    /// (internal) byte arrays that are _ArrayZipData_, or items of it, reference the input with a
+    /// copy of this owner, which does not keep the input alive: for a caller that decodes them, and
+    /// copies those left, before the input goes
+    const std::shared_ptr<void>* payloads = nullptr;
     Allocator* allocator = nullptr;         ///< where NDArray memory comes from (nullptr: default)
     /// filled with a JSON-Mmap locator of every root, member and untyped-array item (mmap.hpp);
     /// positions from the start of the bytes

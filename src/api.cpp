@@ -1006,6 +1006,14 @@ void load_bytes(const std::uint8_t* p, std::size_t n, Builder& b, const LoadOpti
     } else {
         ReadOptions r(o.binary);
         r.ubjson = r.ubjson || f == Format::UBJSON;
+        // compressed payloads are decoded where they are in the input, not copied from it first
+        const std::shared_ptr<void> here(static_cast<void*>(nullptr), [](void*) {});
+
+        if (o.decode && !r.zero_copy) {
+            r.payloads = &here;
+            dec.payloads(&here);
+        }
+
         parse_bjdata(p, n, out, r);
     }
 }

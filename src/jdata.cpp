@@ -268,6 +268,15 @@ class UntouchedAllocator : public Allocator {
     }
 };
 
+/** @brief Memory for an array decoded in chunks: its pages are faulted in by the threads that decode
+ *  the chunks, as they write them, not by a pass over the whole array before */
+class ChunkAllocator : public Allocator {
+  public:
+    Buffer allocate(DType, const std::vector<std::uint64_t>&, Order, bool, std::size_t nbytes) {
+        return allocate_buffer(nbytes, false);
+    }
+};
+
 /** @brief Numbers of a list, an NDArray or a scalar, in memory (row-major) order */
 void numbers(const Value& v, std::vector<double>& out) {
     if (v.is_number() || v.is_bool()) {
@@ -1119,7 +1128,9 @@ struct Decoder {
         if (!cpx && direct(order, size)) {
             // straight into the result's memory; faulted in as it is written when the payload
             // might not fill it (see loose_size)
-            NDArray r = NDArray::make(dt, size, order, false, loose ? &untouched : o.allocator);
+            ChunkAllocator chunked;
+            Allocator* const own = zd && zd->is_array() && !o.allocator ? &chunked : o.allocator;
+            NDArray r = NDArray::make(dt, size, order, false, loose ? &untouched : own);
 
             if (zd) {
                 inflated(a, *zd, method, r.buf.data, total, es, zipsize, &size, order == Order::ColMajor, 1, st);

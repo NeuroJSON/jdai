@@ -541,6 +541,7 @@ struct BjReader {
         const std::uint64_t len = count();
         need(len);
         b.key(reinterpret_cast<const char*>(p + at), static_cast<std::size_t>(len));
+        zip = o.payloads && len >= 14 && std::memcmp(p + at + len - 14, "_ArrayZipData_", 14) == 0;
         at += static_cast<std::size_t>(len);
         value_after_key();
     }
@@ -691,6 +692,8 @@ struct BjReader {
 
     // ---- containers ----
 
+    bool zip = false;                       ///< emit(): the last key was _ArrayZipData_
+
     /** @brief A typed array of fixed-size elements: one NDArray (1-D char arrays become strings) */
     Value typed_array(char t, const std::vector<std::uint64_t>& dims, Order order) {
         DType dt;
@@ -716,13 +719,15 @@ struct BjReader {
 
         NDArray a;
 
-        if (o.zero_copy && o.input_owner && !swap && !o.allocator) {
+        const bool payload = zip && o.payloads && es == 1;
+
+        if (payload || (o.zero_copy && o.input_owner && !swap && !o.allocator)) {
             a.dtype = dt;
             a.dims = dims.empty() ? std::vector<std::uint64_t>(1, 1) : dims;
             a.order = order;
             a.buf.data = const_cast<std::uint8_t*>(p + at);
             a.buf.size = bytes;
-            a.buf.owner = o.input_owner;
+            a.buf.owner = payload ? *o.payloads : o.input_owner;
         } else {
             a = NDArray::make(dt, dims, order, false, o.allocator);
 

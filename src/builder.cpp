@@ -226,6 +226,61 @@ static bool jdata_infokey(const char* p, std::size_t n) {
            (n == 15 && std::memcmp(p, "x0x5F_DataInfo_", 15) == 0);
 }
 
+/** @brief v with the arrays held by owner copied; v itself when it has none */
+static Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc) {
+    if (JDAI_UNLIKELY(stack_low())) {       // on a new stack when this one runs low
+        return stack_hop([&]() {
+            return owned(v, owner, alloc);
+        });
+    }
+
+    if (v.is_ndarray()) {
+        const NDArray& a = v.nd();
+
+        if (a.buf.owner.owner_before(owner) || owner.owner_before(a.buf.owner)) {
+            return v;
+        }
+
+        NDArray r = NDArray::make(a.dtype, a.dims, a.order, a.complex, alloc);
+
+        if (a.nbytes()) {
+            std::memcpy(r.buf.data, a.bytes(), a.nbytes());
+        }
+
+        return Value(std::move(r));
+    }
+
+    if (v.is_array()) {
+        std::vector<Value> r;
+        r.reserve(v.size());
+
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            r.push_back(owned(v.array_items()[k], owner, alloc));
+        }
+
+        return Value::array(std::move(r));
+    }
+
+    if (v.is_object()) {
+        std::vector<std::pair<std::string, Value>> r;
+        r.reserve(v.size());
+
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            r.push_back(std::make_pair(v.members()[k].first, owned(v.members()[k].second, owner, alloc)));
+        }
+
+        return Value::object(std::move(r));
+    }
+
+    return v;
+}
+
+void DecodingBuilder::own(Value& v) const {
+    if (payloads_ && payloads_->use_count() > 1) {  // (1: the caller's own; every array was decoded)
+        v = owned(v, *payloads_, o_.allocator);
+    }
+}
+
 void DecodingBuilder::info_done() {
     inforoot_ = false;
     infowait_ = true;
@@ -239,6 +294,7 @@ void DecodingBuilder::info_out() {
     Value d;
     t_.heavy([&]() {
         d = jdata_decode(infoval_, o_);
+        own(d);
     });
     infoval_ = Value();
     emit(d, t_);
@@ -269,6 +325,10 @@ void DecodingBuilder::flush_deferred() {
             done[k] = jdata_decode(deferred_[k], o_);
             deferred_[k] = Value();
         });
+
+        for (Value& v : done) {
+            own(v);
+        }
     });
     deferred_.clear();
 
@@ -291,6 +351,7 @@ void DecodingBuilder::finish_capture() {
     t_.heavy([&]() {
         d = jdata_decode(v, o_);
         v = Value();
+        own(d);
     });
     emit(d, t_);
 }
@@ -481,6 +542,12 @@ void DecodingBuilder::end_object() {
 void DecodingBuilder::ndarray(NDArray&& a) {
     JDAI_GATHER(ndarray(std::move(a)))
 
+    if (payloads_ && payloads_->use_count() > 1) {  // (_ArrayZipData_ of an object that is no annotation)
+        Value v(std::move(a));
+        own(v);
+        a = v.nd();
+    }
+
     if (o_.order != DecodeOptions::Keep) {
         const Order want = o_.order == DecodeOptions::RowMajor ? Order::RowMajor : Order::ColMajor;
 
@@ -501,6 +568,7 @@ void DecodingBuilder::value(Value&& v) {
     Value d;
     t_.heavy([&]() {
         d = jdata_decode(v, o_);
+        own(d);
     });
     emit(d, t_);
 }

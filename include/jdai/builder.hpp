@@ -168,7 +168,16 @@ class DecodingBuilder : public Builder {
     void ndarray(NDArray&& a);
     void value(Value&& v);
 
+    /** @brief The owner of arrays that reference the input (ReadOptions::payloads): none of them is
+     *  given to the target, those left after decoding are copied */
+    void payloads(const std::shared_ptr<void>* owner) {
+        payloads_ = owner;
+    }
+
   private:
+    void own(Value& v) const;               ///< copy what references the input
+
+    const std::shared_ptr<void>* payloads_ = nullptr;
     Builder& t_;
     DecodeOptions o_;
     ValueBuilder cap_;                      ///< an annotation being gathered

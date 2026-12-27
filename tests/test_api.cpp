@@ -3,11 +3,14 @@
 
 // The one-call interface: format detection by name and by content, and load/save round trips.
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
     #include <sys/stat.h>
@@ -588,6 +591,130 @@ TEST(file_io_paths) {
     }
 
 #endif
+}
+
+namespace {
+
+/** @brief A document loaded through a DecodingBuilder from memory that is overwritten and freed right after */
+Value load_then_drop(const std::string& doc) {
+    std::vector<std::uint8_t>* in = new std::vector<std::uint8_t>(doc.begin(), doc.end());
+    ValueBuilder vb;
+    LoadOptions o;
+    o.format = Format::BJData;
+    load_bytes(in->data(), in->size(), vb, o);
+    std::fill(in->begin(), in->end(), std::uint8_t(0xEE));
+    delete in;
+    return vb.roots().at(0);
+}
+
+NDArray ramp(std::uint64_t n) {
+    NDArray a = NDArray::make(DType::Double, {n});
+
+    for (std::uint64_t k = 0; k < n; ++k) {
+        reinterpret_cast<double*>(a.buf.data)[k] = 0.5 * static_cast<double>(k % 1000);
+    }
+
+    return a;
+}
+
+} // namespace
+
+// compressed payloads are decoded in the input, without a copy: nothing of the result may still be in it
+TEST(payloads_are_not_kept) {
+    const NDArray a = ramp(1 << 18);
+
+    for (const char* c : {
+                "zstd", "zlib", "lz4"
+            }) {
+        for (int chunks = 0; chunks < 2; ++chunks) {
+            EncodeOptions e;
+            e.compression = c;
+            e.shuffle = -1;
+            e.block_bytes = chunks ? e.block_bytes : 0;
+            const Value doc = Value::object({{"a", Value(a)}, {"l", Value::array({Value(a), Value(1)})}});
+            const Value r = load_then_drop(dump_bjdata(jdata_encode(doc, e)));
+            CHECK(r["a"].nd().nbytes() == a.nbytes() && std::memcmp(r["a"].nd().bytes(), a.bytes(), a.nbytes()) == 0);
+            CHECK(std::memcmp(r["l"].array_items()[0].nd().bytes(), a.bytes(), a.nbytes()) == 0);
+        }
+    }
+
+    // payloads no annotation uses stay in the result, as copies
+    NDArray z = NDArray::make(DType::UInt8, {100});
+    std::memset(z.buf.data, 7, 100);
+    const Value zip(z), list = Value::array({zip, zip});
+    const auto kept = [&](const Value & v) {
+        bool ok = v.is_ndarray() && v.nd().nbytes() == 100;
+
+        for (std::size_t k = 0; ok && k < 100; ++k) {
+            ok = v.nd().bytes()[k] == 7;
+        }
+
+        return ok;
+    };
+    const Value lone = load_then_drop(dump_bjdata(Value::object({{"x", Value(1)}, {"_ArrayZipData_", zip}})));
+    CHECK(kept(lone["_ArrayZipData_"]));
+    const Value first = load_then_drop(dump_bjdata(Value::object({{"_ArrayZipData_", list}, {"x", Value(1)}})));
+    CHECK(kept(first["_ArrayZipData_"].array_items()[1]));
+    const Value deep = load_then_drop(dump_bjdata(Value::object({{"y", Value::object({{"_ArrayZipData_", zip}})}, {"b", zip}})));
+    CHECK(kept(deep["y"]["_ArrayZipData_"]));
+    CHECK(kept(deep["b"]));
+}
+
+// freed large arrays are reused: never two arrays in one buffer, nothing left of the old contents
+TEST(buffer_cache) {
+    set_buffer_cache(std::size_t(64) << 20);
+    const std::uint64_t n = 1 << 20;        // 8 MiB
+    std::uint8_t* p;
+    {
+        const NDArray a = NDArray::make(DType::Double, {n});
+        p = a.buf.data;
+        std::memset(p, 0xA5, a.nbytes());
+    }
+    const NDArray b = NDArray::make(DType::Double, {n}), c = NDArray::make(DType::Double, {n});
+    CHECK(b.buf.data == p);
+    CHECK(c.buf.data != p);
+    CHECK((reinterpret_cast<std::uintptr_t>(c.buf.data) & 63) == 0);
+
+    // decoded into buffers with old contents: every element is written
+    EncodeOptions e;
+    e.compression = "zstd";
+    e.shuffle = -1;
+    const NDArray a = ramp(n);
+    const std::string doc = dump_bjdata(jdata_encode(Value::object({{"a", Value(a)}}), e));
+
+    for (int k = 0; k < 3; ++k) {
+        {
+            const NDArray old = NDArray::make(DType::Double, {n});
+            std::memset(old.buf.data, 0xA5, old.nbytes());
+        }
+        const Value r = load_then_drop(doc);
+        CHECK(std::memcmp(r["a"].nd().bytes(), a.bytes(), a.nbytes()) == 0);
+    }
+
+    // from several threads, each checking its own arrays
+    std::vector<std::thread> ts;
+    std::atomic<int> wrong(0);
+
+    for (int t = 0; t < 4; ++t) {
+        ts.push_back(std::thread([t, &wrong]() {
+            for (int k = 0; k < 20; ++k) {
+                const NDArray x = NDArray::make(DType::UInt8, {static_cast<std::uint64_t>((4 + (t + k) % 5) << 20)});
+                std::memset(x.buf.data, t + 1, x.nbytes());
+
+                for (std::size_t j = 0; j < x.nbytes(); j += 4099) {
+                    wrong += x.buf.data[j] != t + 1;
+                }
+            }
+        }));
+    }
+
+    for (std::thread& t : ts) {
+        t.join();
+    }
+
+    CHECK(wrong == 0);
+    set_buffer_cache(0);                    // all freed, none kept
+    set_buffer_cache(std::size_t(256) << 20);
 }
 
 JDAI_TEST_MAIN

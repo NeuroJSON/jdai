@@ -119,6 +119,11 @@ struct Buffer {
 /** @brief Uninitialized memory, 64-byte aligned, owned by the buffer */
 Buffer allocate_bytes(std::size_t n);
 
+/** @brief The most memory, in bytes, that freed large arrays may keep for the next ones (default 256
+ *  MiB, 0 on 32-bit systems): reusing it is much faster than having the system map and clear new
+ *  memory for every array. Memory held beyond the new limit is freed; 0 frees all and keeps none. */
+void set_buffer_cache(std::size_t bytes);
+
 /** @brief Where NDArray buffers come from: a binding can return memory of its own arrays */
 class Allocator {
   public:

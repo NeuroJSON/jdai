@@ -35,6 +35,12 @@ void parallel_jobs(std::size_t n, const std::function<void(std::size_t)>& job);
  */
 void fork_join(std::size_t n, const std::function<void(std::size_t)>& f);
 
+struct Buffer;
+
+/** @brief allocate_bytes; touch: whether the pages of new large memory are mapped in at once (on
+ *  threads), or left to the threads that write them (value.cpp) */
+Buffer allocate_buffer(std::size_t n, bool touch);
+
 #if defined(__GNUC__) || defined(__clang__)
     #define JDAI_COLD __attribute__((noinline, cold))
     #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)

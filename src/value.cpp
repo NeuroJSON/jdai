@@ -250,47 +250,176 @@ void touch_pages(std::uint8_t* p, std::size_t n) {
 
 } // namespace
 
-Buffer allocate_bytes(std::size_t n) {
-    Buffer b;
-#if defined(__linux__) && defined(MADV_HUGEPAGE)
-    // large arrays in transparent huge pages (as numpy allocates its own) while the kernel has free
-    // 2 MiB blocks to spare: then filling the array takes a fault per 2 MiB, not per 4 KiB. When it
-    // has few (memory fragmented by a long uptime), asking for huge pages makes each fault wait for
-    // the kernel to compact memory, 3x slower than small pages; small pages are used then.
-    const std::size_t huge = std::size_t(2) << 20;
+// Freed large buffers, kept for the next arrays (at most g_cache_max bytes in all): memory given
+// back to the system and allocated again is faulted in and zeroed again, page by page, which took a
+// third of the time of loading compressed arrays, and more on several threads
+namespace {
 
-    if (n >= kLarge) {
-        const std::size_t len = (n + huge - 1) / huge * huge;
-        const long spare = free_huge_blocks();
-        void* raw = nullptr;
+struct Spare {
+    std::uint8_t* raw;                      ///< from posix_memalign or malloc
+    std::uint8_t* data;
+    std::size_t cap;
+};
 
-        if (spare >= 0 && static_cast<std::size_t>(spare) >= 2 * (len / huge) + 64 && ::posix_memalign(&raw, huge, len) == 0) {
-            ::madvise(raw, len, MADV_HUGEPAGE);
-            touch_pages(static_cast<std::uint8_t*>(raw), len);
-            b.owner = std::shared_ptr<void>(raw, std::free);
-            b.data = static_cast<std::uint8_t*>(raw);
-            b.size = n;
-            return b;
+struct BufferCache {
+    std::mutex lock;
+    std::vector<Spare> spare;               ///< the latest freed last
+    std::size_t held = 0, max = 0;
+};
+
+/** @brief The cache; never destroyed, as arrays may be freed after the static objects are */
+BufferCache& buffer_cache() {
+    static BufferCache* const c = [] {
+        BufferCache* b = new BufferCache;
+#if !defined(__SANITIZE_ADDRESS__)       // (there, a use of a freed array must be seen)
+        b->max = sizeof(void*) >= 8 ? std::size_t(256) << 20 : 0;
+#endif
+        return b;
+    }();
+    return *c;
+}
+
+/** @brief A freed buffer: into the cache, the oldest ones dropped for it, or back to the system */
+void give_buffer(const Spare& s) {
+#if defined(__linux__) && defined(MADV_FREE)
+    // the kernel may take its pages back when memory runs short (they are reused as they are until then)
+    const std::uintptr_t page = 4096, at = reinterpret_cast<std::uintptr_t>(s.data);
+    const std::uintptr_t p0 = (at + page - 1) / page * page, p1 = (at + s.cap) / page * page;
+    ::madvise(reinterpret_cast<void*>(p0), p1 - p0, MADV_FREE);
+#endif
+    std::vector<std::uint8_t*> drop;
+    BufferCache& c = buffer_cache();
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+
+        if (s.cap > c.max) {
+            drop.push_back(s.raw);
+        } else {
+            std::size_t k = 0;
+
+            for (; c.held + s.cap > c.max; ++k) {
+                c.held -= c.spare[k].cap;
+                drop.push_back(c.spare[k].raw);
+            }
+
+            c.spare.erase(c.spare.begin(), c.spare.begin() + static_cast<std::ptrdiff_t>(k));
+            c.spare.push_back(s);
+            c.held += s.cap;
         }
     }
 
-#endif
-    // one allocation, 64-byte aligned inside; the owner frees the original pointer
-    std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+    for (std::uint8_t* p : drop) {
+        std::free(p);
+    }
+}
 
-    if (!raw) {
-        throw std::bad_alloc();
+/** @brief The smallest spare buffer of n to 1.25 n bytes; false: none */
+bool take_buffer(std::size_t n, Spare& s) {
+    BufferCache& c = buffer_cache();
+    std::lock_guard<std::mutex> guard(c.lock);
+    std::size_t best = c.spare.size();
+
+    for (std::size_t k = c.spare.size(); k-- > 0;) {
+        if (c.spare[k].cap >= n && c.spare[k].cap - n <= n / 4 && (best == c.spare.size() || c.spare[k].cap < c.spare[best].cap)) {
+            best = k;
+        }
     }
 
-    b.owner = std::shared_ptr<void>(raw, std::free);
-    b.data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
+    if (best == c.spare.size()) {
+        return false;
+    }
+
+    s = c.spare[best];
+    c.held -= s.cap;
+    c.spare.erase(c.spare.begin() + static_cast<std::ptrdiff_t>(best));
+    return true;
+}
+
+} // namespace
+
+void set_buffer_cache(std::size_t bytes) {
+    std::vector<Spare> drop;
+    BufferCache& c = buffer_cache();
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+        c.max = bytes;
+
+        while (c.held > c.max) {
+            c.held -= c.spare.front().cap;
+            drop.push_back(c.spare.front());
+            c.spare.erase(c.spare.begin());
+        }
+    }
+
+    for (const Spare& s : drop) {
+        std::free(s.raw);
+    }
+}
+
+Buffer allocate_buffer(std::size_t n, bool touch) {
+    Buffer b;
     b.size = n;
 
-    if (n >= kLarge) {
-        touch_pages(b.data, n);
+    if (n < kLarge) {
+        // one allocation, 64-byte aligned inside; the owner frees the original pointer
+        std::uint8_t* raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+
+        if (!raw) {
+            throw std::bad_alloc();
+        }
+
+        b.owner = std::shared_ptr<void>(raw, std::free);
+        b.data = raw + (64 - (reinterpret_cast<std::uintptr_t>(raw) & 63));
+        return b;
     }
 
+    Spare s;
+
+    if (!take_buffer(n, s)) {
+        s.raw = nullptr;
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+        // large arrays in transparent huge pages (as numpy allocates its own) while the kernel has free
+        // 2 MiB blocks to spare: then filling the array takes a fault per 2 MiB, not per 4 KiB. When it
+        // has few (memory fragmented by a long uptime), asking for huge pages makes each fault wait for
+        // the kernel to compact memory, 3x slower than small pages; small pages are used then.
+        const std::size_t huge = std::size_t(2) << 20;
+        const std::size_t len = (n + huge - 1) / huge * huge;
+        void* raw = nullptr;
+        const long spare = free_huge_blocks();
+
+        if (spare >= 0 && static_cast<std::size_t>(spare) >= 2 * (len / huge) + 64 && ::posix_memalign(&raw, huge, len) == 0) {
+            ::madvise(raw, len, MADV_HUGEPAGE);
+            s.raw = s.data = static_cast<std::uint8_t*>(raw);
+            s.cap = len;
+        }
+
+#endif
+
+        if (!s.raw) {
+            s.raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+
+            if (!s.raw) {
+                throw std::bad_alloc();
+            }
+
+            s.data = s.raw + (64 - (reinterpret_cast<std::uintptr_t>(s.raw) & 63));
+            s.cap = n;
+        }
+
+        if (touch) {
+            touch_pages(s.data, n);
+        }
+    }
+
+    b.data = s.data;
+    b.owner = std::shared_ptr<void>(s.raw, [s](void*) {
+        give_buffer(s);
+    });
     return b;
+}
+
+Buffer allocate_bytes(std::size_t n) {
+    return allocate_buffer(n, true);
 }
 
 namespace {
