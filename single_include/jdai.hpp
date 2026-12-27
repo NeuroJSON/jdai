@@ -28985,10 +28985,12 @@ std::uint64_t codec_ratio(const std::string& method) {
 /**
  * @brief An error, before the array is allocated, when its declared size is more than its data
  *  can fill: fewer numbers in _ArrayData_ than the elements declared, or more bytes than the
- *  compressed payload can expand to (plus 1 MiB). Without it a few bytes of text claiming a
- *  4 GB array allocate (and touch) 4 GB before the mismatch is found.
+ *  compressed payload can expand to (plus 1 MiB, and the bytes of its tiles of one value).
+ *  Without it a few bytes of text claiming a 4 GB array allocate (and touch) 4 GB before the
+ *  mismatch is found.
  */
-void plausible_size(std::size_t total, std::uint64_t count, DType dt, const Value* data, const Value* zd, const std::string& method) {
+void plausible_size(std::size_t total, std::uint64_t count, DType dt, const Value* data, const Value* zd, const std::string& method,
+                    std::uint64_t constant) {
     if (zd) {
         const std::uint64_t ratio = codec_ratio(method);
 
@@ -29008,7 +29010,7 @@ void plausible_size(std::size_t total, std::uint64_t count, DType dt, const Valu
 
         const std::uint64_t n = payload_bound(*zd);
 
-        if (total > sat_add(sat_mul(n, ratio), std::uint64_t(1) << 20)) {
+        if (total > sat_add(sat_add(sat_mul(n, ratio), constant), std::uint64_t(1) << 20)) {
             bad("a compressed array declares " + std::to_string(total) + " bytes, more than its " + std::to_string(n) + "-byte " + method +
                 " payload can hold");
         }
@@ -29149,6 +29151,37 @@ std::vector<std::uint64_t> uint_list(const Value* v, const char* what) {
     }
 
     return r;
+}
+
+/** @brief The bytes that the constant tiles of a chunked payload fill, at least (tiles at the
+ *  array's end may be smaller): a number, a boolean or null in the list stands for a whole tile of
+ *  _ArrayChunks_ elements, whatever its own size */
+std::uint64_t constant_bytes(const Value& zd, const Value* chunks, const std::vector<std::uint64_t>& size, std::size_t elem) {
+    if (!chunks || !zd.is_array()) {
+        return 0;
+    }
+
+    std::uint64_t n = 0;
+
+    for (const Value& x : zd.array_items()) {
+        n += x.is_null() || x.is_number() || x.is_bool();
+    }
+
+    if (n) {
+        const std::vector<std::uint64_t> cs = uint_list(chunks, "_ArrayChunks_");
+        n = sat_mul(n, elem);
+
+        for (std::uint64_t d : cs) {
+            n = sat_mul(n, d);
+        }
+
+        // N-D tiles may leave out the last dimensions, which they span; one number is a count of elements
+        for (std::size_t k = cs.size(); cs.size() > 1 && k < size.size(); ++k) {
+            n = sat_mul(n, size[k]);
+        }
+    }
+
+    return n;
 }
 
 std::uint64_t product(const std::vector<std::uint64_t>& d) {
@@ -29894,7 +29927,8 @@ struct Decoder {
         const std::size_t es = dtype_size(st);
         const std::uint64_t count = numel * (cpx ? 2 : 1);
         const std::size_t total = static_cast<std::size_t>(count) * es;
-        plausible_size(total, count, dt, data, zd, method);
+        plausible_size(total, count, dt, data, zd, method,
+                       zd ? constant_bytes(*zd, jdata_field(a, "_ArrayChunks_"), size, es * (cpx ? 2 : 1)) : 0);
         const bool loose = !o.allocator && loose_size(total, zd, method);
         UntouchedAllocator untouched;
 

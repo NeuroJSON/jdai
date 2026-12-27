@@ -1624,3 +1624,17 @@ def test_numpy_scalars_big_ints_and_region_updates(tmp_path):
     jdai.save({"a": a}, str(q))
     with pytest.raises(ValueError, match="not an array stored in N-D tiles"):
         jdai.update_region(str(q), "a", (slice(1, 3), slice(2, 4)), np.full((2, 2), -1, np.float32))
+
+
+@pytest.mark.parametrize("codec", ["lz4", "zlib", "zstd", "base64"])
+@pytest.mark.parametrize("fmt", ["bjdata", "json", "msgpack"])
+def test_mostly_constant_volume_loads(codec, fmt):
+    # tiles of one value are a number each: they fill the array, not the codec's few bytes
+    a = np.zeros((256, 256, 256), "u1")
+    a[:32, :32, :32] = np.random.default_rng(0).integers(0, 255, (32, 32, 32))
+    for shape in ([32, 32, 32], [32, 32]):
+        for x in (a, np.full_like(a, 7)):
+            b = jdai.dumps(
+                {"a": x}, format=fmt, compression=codec, chunks={"shape": shape, "constants": True}
+            )
+            assert np.array_equal(jdai.loads(b, format=fmt)["a"], x)
