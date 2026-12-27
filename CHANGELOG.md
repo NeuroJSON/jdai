@@ -35,6 +35,8 @@ recommended for all users. Times are of a Ryzen 9 5900X with 8 threads.
 - **Tiles of NaN, of an infinity or of -0.0** — JSON saved with `chunks={"constants": True}` could not be
   loaded when all of a tile was NaN or an infinity ("the encoded length is not a multiple of 4"), and a
   tile of -0.0 came back as 0 in every format. JSON files with NaN or infinity tiles are right, and load now.
+- **NaN tiles written as null** — `nonfinite="null"` with `chunks={"constants": True}` stored a tile of NaN or
+  of an infinity as null, an empty tile, and it came back as 0. Saving one is now an error (JSON only).
 - **jdai inside plugins (Linux, 0.2.2 and 0.2.3)** — a shared library that jdai is linked into, and that
   has more than a little thread-local data of its own, could not be loaded while a program runs
   ("cannot allocate memory in static TLS block"): Python extensions, MEX files, plugins. It loads now.

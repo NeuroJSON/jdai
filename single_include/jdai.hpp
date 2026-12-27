@@ -21379,6 +21379,22 @@ struct JsonWriter {
         nested(a, 0, k, level);
     }
 
+    /** @brief An error when the tiles of a compressed array (_ArrayZipData_) hold NaN or an infinity as a
+     *  tile's one value and these are written as null: null there is an empty tile, and reads as 0 */
+    void check_tiles(const Value& tiles) const {
+        if (o.nonfinite == JsonWriteOptions::NonFiniteJData || o.nonfinite == JsonWriteOptions::NonFiniteLiteral || !tiles.is_array()) {
+            return;
+        }
+
+        for (const Value& x : tiles.array_items()) {
+            if (x.is_number() && !std::isfinite(x.as_double())) {
+                throw Error("json: a tile of one value is NaN or an infinity: written as null it would read back as an empty "
+                            "tile (0); write NaN and infinities as JData strings (nonfinite 'jdata') or literals, or save "
+                            "without constant tiles");
+            }
+        }
+    }
+
     void any(const Value& v, int level) {
         stack_guard([&]() {
             any_here(v, level);
@@ -21444,6 +21460,10 @@ struct JsonWriter {
                 for (std::size_t k = 0; k < m.size(); ++k) {
                     if (k) {
                         out.push_back(',');
+                    }
+
+                    if (m[k].first == "_ArrayZipData_") {
+                        check_tiles(m[k].second);
                     }
 
                     newline(level + 1);
