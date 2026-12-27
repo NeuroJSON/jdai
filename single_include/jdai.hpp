@@ -29162,18 +29162,45 @@ std::vector<std::uint64_t> uint_list(const Value* v, const char* what) {
     return r;
 }
 
+/** @brief Whether v is one value for a whole tile (a constant chunk, or _ArrayFillValue_): a number, a
+ *  boolean, or the string that JSON has for NaN or an infinity (no Base64 text holds a '_'); d: it */
+bool constant_value(const Value& v, double& d) {
+    if (v.is_number()) {
+        d = v.as_double();
+    } else if (v.is_bool()) {
+        d = v.as_bool() ? 1 : 0;
+    } else if (v.is_string() && (v.str().size() == 5 || v.str().size() == 6)) {
+        const std::string& s = v.str();
+
+        if (s == "_NaN_") {
+            d = std::numeric_limits<double>::quiet_NaN();
+        } else if (s == "_Inf_" || s == "+_Inf_") {
+            d = std::numeric_limits<double>::infinity();
+        } else if (s == "-_Inf_") {
+            d = -std::numeric_limits<double>::infinity();
+        } else {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 /** @brief The bytes that the constant tiles of a chunked payload fill, at least (tiles at the
- *  array's end may be smaller): a number, a boolean or null in the list stands for a whole tile of
- *  _ArrayChunks_ elements, whatever its own size */
+ *  array's end may be smaller): one value (see constant_value) or null in the list stands for a
+ *  whole tile of _ArrayChunks_ elements, whatever its own size */
 std::uint64_t constant_bytes(const Value& zd, const Value* chunks, const std::vector<std::uint64_t>& size, std::size_t elem) {
     if (!chunks || !zd.is_array()) {
         return 0;
     }
 
     std::uint64_t n = 0;
+    double d = 0;
 
     for (const Value& x : zd.array_items()) {
-        n += x.is_null() || x.is_number() || x.is_bool();
+        n += x.is_null() || constant_value(x, d);
     }
 
     if (n) {
@@ -29384,22 +29411,18 @@ void constant_fill(std::uint8_t* dst, std::size_t n, std::size_t es, DType dt, d
 }
 
 /** @brief One chunk element of a chunked array into its tile buffer (bytes long, planes planes of
- *  elements of type dt): a compressed byte stream (or base64 text), or a special chunk: a number
- *  (every element that value; imaginary parts 0), null (every element _ArrayFillValue_, else 0), or
+ *  elements of type dt): a compressed byte stream (or base64 text), or a special chunk: one value
+ *  (see constant_value: every element is it; imaginary parts 0), null (every element _ArrayFillValue_, else 0), or
  *  a typed array of another type than uint8 (the tile's elements, uncompressed) */
 void tile_into(const Value& el, const std::string& method, std::size_t shuffle, std::uint8_t* dst, std::size_t bytes, std::size_t es,
                DType dt, std::size_t planes, const Value* fill) {
     const std::size_t pb = bytes / planes;
 
-    if (el.is_null() || el.is_number() || el.is_bool()) {
-        double v = 0;
+    double v = 0;
 
-        if (el.is_null()) {
-            if (fill && (fill->is_number() || fill->is_bool())) {
-                v = fill->is_bool() ? (fill->as_bool() ? 1 : 0) : fill->as_double();
-            }
-        } else {
-            v = el.is_bool() ? (el.as_bool() ? 1 : 0) : el.as_double();
+    if (el.is_null() || constant_value(el, v)) {
+        if (el.is_null() && fill) {
+            constant_value(*fill, v);
         }
 
         constant_fill(dst, pb, es, dt, v);
@@ -30779,7 +30802,8 @@ struct Encoder {
             return false;               // a 64-bit integer a double cannot hold
         }
 
-        if (d == d && d == std::floor(d) && std::fabs(d) < 2147483647.0) {
+        // (-0.0 stays a double: the integer 0 has no sign)
+        if (d == d && d == std::floor(d) && std::fabs(d) < 2147483647.0 && !(d == 0 && std::signbit(d))) {
             out = Value(static_cast<int>(d));
         } else {
             out = Value(d);

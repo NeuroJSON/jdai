@@ -32,6 +32,9 @@ recommended for all users. Times are of a Ryzen 9 5900X with 8 threads.
 - **Mostly constant volumes** — arrays saved with `chunks={"constants": True}` and lz4 or base64 were
   refused on load ("declares ... bytes, more than its payload can hold") when most tiles held one
   value. The files are right, and load now.
+- **Tiles of NaN, of an infinity or of -0.0** — JSON saved with `chunks={"constants": True}` could not be
+  loaded when all of a tile was NaN or an infinity ("the encoded length is not a multiple of 4"), and a
+  tile of -0.0 came back as 0 in every format. JSON files with NaN or infinity tiles are right, and load now.
 - **jdai inside plugins (Linux, 0.2.2 and 0.2.3)** — a shared library that jdai is linked into, and that
   has more than a little thread-local data of its own, could not be loaded while a program runs
   ("cannot allocate memory in static TLS block"): Python extensions, MEX files, plugins. It loads now.

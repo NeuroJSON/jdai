@@ -848,6 +848,12 @@ TEST(decoding_corners) {
     v = dec(h16 + "\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayFillValue_\":-1,\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],"
             "\"_ArrayZipData_\":[null,\"" + z78 + "\"]}");
     CHECK(dump_json(v) == "[-1,-1,7,8]");
+    // NaN and infinities are strings in JSON, as a constant chunk and as the fill value; -0.0 keeps its sign
+    v = dec("{\"_ArrayType_\":\"double\",\"_ArraySize_\":[10],\"_ArrayChunks_\":[2],\"_ArrayFillValue_\":\"-_Inf_\",\"_ArrayZipType_\":\"zlib\","
+            "\"_ArrayZipSize_\":[1,10],\"_ArrayZipData_\":[\"_NaN_\",\"_Inf_\",\"+_Inf_\",null,-0.0]}");
+    const double* f = v.nd().data<double>();
+    CHECK(f[0] != f[0] && f[1] != f[1] && f[2] > 1e308 && f[3] > 1e308 && f[5] > 1e308 && f[6] < -1e308 && f[7] < -1e308);
+    CHECK(f[8] == 0 && std::signbit(f[8]) && std::signbit(f[9]));
     v = dec("{\"_ArrayType_\":\"logical\",\"_ArraySize_\":[4],\"_ArrayChunks_\":[2],\"_ArrayZipType_\":\"zlib\",\"_ArrayZipSize_\":[1,4],"
             "\"_ArrayZipData_\":[true,\"" + zb64("zlib", {0, 1}) + "\"]}");
     CHECK(v.nd().bytes()[0] == 1 && v.nd().bytes()[2] == 0 && v.nd().bytes()[3] == 1);
