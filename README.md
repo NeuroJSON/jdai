@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.2.3 (Master Qui-Gon Jinn, Update 3)
+- **Version:** 0.3.0 (Master Mace Windu)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -44,16 +44,17 @@
 
 ## What's New
 
-jdai 0.2.3 (Master Qui-Gon Jinn, Update 3) fixes bugs and speeds up compressed arrays; upgrading is
-recommended for all users. Compared to 0.2.2:
+jdai 0.3.0 (Master Mace Windu) loads and saves faster, above all from Python, and fixes bugs of
+0.2.3; upgrading is recommended for all users. Compared to 0.2.3:
 
-- **Faster compressed arrays** — large shuffled arrays are compressed in blocks, on several threads:
-  with zstd, 256 MiB of doubles save 1.8 times and load 1.3 times faster, in a file about 4% larger
-  (`chunks=False` keeps the smallest file). Existing files load as before.
-- **Faster YAML** — long documents no longer take time that grows with the square of their length.
-- **Safer with malformed files** — small damaged or hostile BJData, UBJSON and YAML files can no
-  longer ask for gigabytes of memory, and the readers and codecs are now fuzzed.
-- **64-bit MinGW** — an error thrown by jdai no longer disturbs the calling program's `double` values.
+- **Faster compressed arrays** — 256 MiB of shuffled doubles load in 41-44 ms with lz4, zstd or zlib
+  (0.2.3: 71-87).
+- **Faster documents in Python** — MessagePack loads 2 to 4 times faster, and documents save to
+  BJData 1.4 to 8 times faster.
+- **Smaller chunk indexes** — the index of a tiled array takes 4 bytes a tile instead of 8 in files
+  under 4 GB. jdai 0.2.3 reads the new files, and jdai 0.3.0 all earlier ones.
+- **Bug fixes** — wrong text in some Python loads of several documents or tables, a crash on a damaged
+  chunk index, and volumes of mostly constant tiles that were refused on load.
 
 [CHANGELOG.md](CHANGELOG.md) has the details, and the changes of earlier releases.
 
@@ -601,70 +602,70 @@ Arrow IPC memory-mapped and Parquet through pyarrow, Blosc2 NDim arrays through 
 
 | format | save | load | read one array | update one array | MB |
 |---|---:|---:|---:|---:|---:|
-| jdai `.pmat`, uncompressed, `view=True` | 90 | 30 | 3.9 | 4.3 | 268.4 |
-| jdai `.pmat`, zstd + shuffle | 210 | 74 | 8.1 | 28 | 201.3 |
-| jdai `.pmat`, zstd + shuffle, `chunks=False` | 331 | 91 | 10.7 | 23 | 196.8 |
-| jdai `.pmat`, zlib + shuffle | 289 | 71 | 7.9 | 31 | 202.4 |
-| jdai `.pmat`, lz4 + shuffle | 131 | 87 | 8.1 | 9.5 | 205.4 |
-| HDF5, uncompressed | 92 | 62 | 7.6 | 5.1 | 268.4 |
-| HDF5, zstd | 565 | 283 | 36 | 66 | 248.5 |
-| HDF5, Blosc2 zstd | 353 | 148 | 19.0 | 38 | 197.1 |
-| Arrow IPC, uncompressed | 90 | 28 | 5.4 | 160 | 268.4 |
-| Arrow IPC, zstd | 142 | 48 | 29 | 241 | 253.3 |
-| Parquet, zstd | 301 | 86 | 13.7 | 401 | 203.7 |
-| Blosc2 (python-blosc2), zstd | 568 | 81 | 11.2 | 668 | 199.6 |
-| numpy `.npz`, compressed | 7053 | 938 | 118 | 7939 | 242.1 |
+| jdai `.pmat`, uncompressed, `view=True` | 95 | 30 | 3.9 | 4.6 | 268.4 |
+| jdai `.pmat`, zstd + shuffle | 225 | 44 | 5.3 | 30 | 201.3 |
+| jdai `.pmat`, zstd + shuffle, `chunks=False` | 331 | 67 | 8.3 | 70 | 196.8 |
+| jdai `.pmat`, zlib + shuffle | 294 | 44 | 4.6 | 32 | 202.4 |
+| jdai `.pmat`, lz4 + shuffle | 135 | 41 | 4.5 | 8.9 | 205.4 |
+| HDF5, uncompressed | 97 | 62 | 7.9 | 5.6 | 268.4 |
+| HDF5, zstd | 584 | 289 | 36 | 66 | 248.5 |
+| HDF5, Blosc2 zstd | 364 | 156 | 21.1 | 41 | 197.1 |
+| Arrow IPC, uncompressed | 94 | 29 | 5.4 | 162 | 268.4 |
+| Arrow IPC, zstd | 147 | 51 | 29 | 218 | 253.3 |
+| Parquet, zstd | 320 | 88 | 13.7 | 413 | 203.7 |
+| Blosc2 (python-blosc2), zstd | 548 | 85 | 11.2 | 632 | 199.6 |
+| numpy `.npz`, compressed | 7113 | 955 | 120 | 8063 | 242.1 |
 
 The compressed jdai rows are of the default blocks, and of one payload per array where `chunks=False`
 is named. A changed array that no longer fits its old place is added at the end of the file, and
 the old place is unused until `jdai.repack`.
 
-In blocks, jdai reads one compressed array faster than the other formats, and its zstd files load faster
-than all but compressed Arrow, which barely compresses these arrays (253 MB); with one payload, its
-files are as small as the smallest here. jdai and HDF5 update an array in the file, where Arrow,
-Parquet, Blosc2 and `.npz` write the whole file again. Uncompressed, jdai's views load about as fast as
-Arrow's.
+In blocks, jdai reads one compressed array faster than the other formats, and its compressed files
+load faster too (compressed Arrow comes next, but barely compresses these arrays: 253 MB); with one
+payload, its files are as small as the smallest here. jdai and HDF5 update an array in the file,
+where Arrow, Parquet, Blosc2 and `.npz` write the whole file again. Uncompressed, jdai's views load
+about as fast as Arrow's.
 
 **A table of 1 million rows** (int64, two float64, int32, bool, a 20-value category and a
 50000-value string column):
 
 | format | save | load all | read one column | MB |
 |---|---:|---:|---:|---:|
-| jdai `.pmat`, zstd + shuffle | 91 | 97 | 2.5 | 5.9 |
-| jdai `.pmat`, uncompressed, `view=True` | 58 | 90 | 0.10 | 32.6 |
-| Arrow IPC, zstd | 90 | 975 | 6.8 | 10.9 |
-| Parquet, zstd | 155 | 995 | 8.1 | 8.5 |
-| HDF5, zstd | 563 | 665 | 9.4 | 95.2 |
+| jdai `.pmat`, zstd + shuffle | 94 | 84 | 1.5 | 5.9 |
+| jdai `.pmat`, uncompressed, `view=True` | 60 | 75 | 0.10 | 32.6 |
+| Arrow IPC, zstd | 94 | 987 | 9.0 | 10.9 |
+| Parquet, zstd | 157 | 1008 | 7.1 | 8.5 |
+| HDF5, zstd | 566 | 686 | 9.8 | 95.2 |
 
 "Load all" gives numpy arrays and Python strings; kept as an Arrow table, Arrow's load takes a few
-milliseconds. Reading the string column alone, Arrow is faster (54 ms against jdai's 79).
+milliseconds. Reading the string column alone, Arrow is faster (53 ms against jdai's 67).
 
 **A 3-D volume (the colin27 atlas, 181 x 217 x 181 float32, 28 MB) in 32^3 tiles:**
 
 | format | save | whole | slice | line | 32^3 block | voxel | update block | update voxel | MB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| jdai, zstd, tiles + index + slack | 30 | 7.8 | 0.57 | 0.23 | 0.32 | 0.09 | 2.1 | 0.87 | 13.4 |
-| jdai, lz4, tiles + index + slack | 13 | 6.9 | 0.41 | 0.18 | 0.23 | 0.06 | 1.1 | 0.21 | 14.2 |
-| jdai, zstd, one payload (`chunks=False`) | 77 | 8.7 | 7.36 | 7.43 | 7.33 | 6.76 | | | 12.5 |
-| Blosc2 NDim, zstd level 1 | 102 | 13.5 | 1.93 | 0.51 | 0.55 | 0.25 | 7.5 | 0.47 | 12.4 |
-| HDF5, zstd | 44 | 18.2 | 2.49 | 0.59 | 0.87 | 0.28 | 2.3 | 0.49 | 12.6 |
+| jdai, zstd, tiles + index + slack | 27 | 6.1 | 0.55 | 0.24 | 0.34 | 0.09 | 1.9 | 0.89 | 13.4 |
+| jdai, lz4, tiles + index + slack | 13 | 5.1 | 0.45 | 0.18 | 0.25 | 0.07 | 1.1 | 0.21 | 14.2 |
+| jdai, zstd, one payload (`chunks=False`) | 80 | 5.8 | 5.60 | 5.71 | 5.71 | 5.82 | | | 12.5 |
+| Blosc2 NDim, zstd level 1 | 103 | 13.3 | 1.98 | 0.52 | 0.55 | 0.25 | 7.4 | 0.49 | 12.4 |
+| HDF5, zstd | 45 | 19.1 | 2.60 | 0.60 | 0.89 | 0.29 | 2.3 | 0.50 | 12.6 |
 
 The same volume in one compressed payload costs a full decode for any read. In tiles, jdai reads
-the whole volume and every region 1.7 to 4.4 times faster than Blosc2 and HDF5 with the same tile
+the whole volume and every region 1.6 to 4.7 times faster than Blosc2 and HDF5 with the same tile
 shape and codec; with zstd, Blosc2 and HDF5 update a single voxel faster.
 
 **Documents of many small values (a 25 MB list of GitHub event records; Python):**
 
 | | save | load | read one member | update one member |
 |---|---:|---:|---:|---:|
-| jdai `.pmat` | 65 | 138 | 0.97 | 2.6 |
-| orjson | 24 | 123 | 142 | 169 |
-| msgspec (MessagePack) | 22 | 107 | 128 | 154 |
-| pysimdjson (lazy) | | 158 | 23 | |
+| jdai `.pmat` | 33 | 132 | 0.94 | 2.7 |
+| orjson | 24 | 124 | 145 | 173 |
+| msgspec (MessagePack) | 23 | 110 | 131 | 156 |
+| pysimdjson (lazy) | | 172 | 35 | |
 
 Loading a whole document takes about as long with every library (the time goes on creating the
-Python objects). Saving one from Python objects is where jdai is behind (3 times orjson); reading or
-changing one member through the JSON-Mmap table is 25 to 150 times faster than parsing the
+Python objects). Saving one from Python objects takes jdai 1.4 times as long as orjson; reading or
+changing one member through the JSON-Mmap table is 35 to 150 times faster than parsing the
 document.
 
 ### Running the benchmarks

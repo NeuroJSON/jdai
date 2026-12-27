@@ -58,7 +58,7 @@ loaded as trees.
 
 From jdai 0.2.3 on, the shuffled jdai cases store large arrays in blocks of 256 KiB (the default);
 the runs below are of one payload per array (`chunks=False` now). They are of November 2026, before
-jdai 0.2; the newest figures, of 0.2.3, are in the [main README](../README.md#how-jdai-compares).
+jdai 0.2; the newest figures, of 0.3.0, are in the [main README](../README.md#how-jdai-compares).
 
 Formats whose package is missing are skipped. Arrow and Parquet hold tables: an array case is one
 flattened column per array, shape in the schema metadata, read back into numpy arrays of that shape.

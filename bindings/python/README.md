@@ -7,7 +7,7 @@ and out
 
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your choice
-- **Version:** 0.2.3 (Master Qui-Gon Jinn, Update 3)
+- **Version:** 0.3.0 (Master Mace Windu)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -80,7 +80,7 @@ see [Building from source](#building-from-source).
 ```python
 >>> import jdai
 >>> jdai.__version__
-'0.2.3'
+'0.3.0'
 ```
 
 ## Quick start
@@ -284,7 +284,7 @@ is compressed in pieces (`_ArrayChunks_`) that are decoded on several threads, a
 | `"auto"` | for arrays of 2 or more dimensions and at least 2 MiB, N-D tiles of about 256 KiB (arrays up to 64 MiB) or 1 MiB (larger ones); one payload for the rest |
 | an `int`, e.g. `65536` | 1-D chunks of this many elements |
 | a shape, e.g. `[32, 32, 32]` | N-D tiles of this shape (smaller at the edges) |
-| `{"shape": "auto" or [...], "index": True, "slack": 16, "constants": True}` | tiles as above, plus a chunk index (`_ArrayChunkIndex_`: each tile is found without reading the others), spare bytes after each tile (1/`slack` of its size, so that an updated tile fits in place), and tiles of one value stored as that number |
+| `{"shape": "auto" or [...], "index": True, "slack": 16, "constants": True}` | tiles as above, plus a chunk index (`_ArrayChunkIndex_`: each tile is found without reading the others; 4 bytes a tile in files under 4 GB), spare bytes after each tile (1/`slack` of its size, so that an updated tile fits in place), and tiles of one value stored as that number |
 
 `chunks` applies only to compressed arrays; without `compression` it is ignored. `"auto"` costs a
 few percent in size against one payload, and makes loading faster on several threads.
@@ -470,16 +470,16 @@ includes summing the arrays, so that lazily mapped data is read too.
 
 | format | save | load | read one array | update one array | MB |
 |---|---:|---:|---:|---:|---:|
-| jdai `.pmat`, uncompressed, `view=True` | 90 | 30 | 3.9 | 4.3 | 268.4 |
-| jdai `.pmat`, zstd + shuffle | 210 | 74 | 8.1 | 28 | 201.3 |
-| jdai `.pmat`, zstd + shuffle, `chunks=False` | 331 | 91 | 10.7 | 23 | 196.8 |
-| jdai `.pmat`, zlib + shuffle | 289 | 71 | 7.9 | 31 | 202.4 |
-| jdai `.pmat`, lz4 + shuffle | 131 | 87 | 8.1 | 9.5 | 205.4 |
-| HDF5 (h5py), zstd | 565 | 283 | 36 | 66 | 248.5 |
-| Arrow IPC (pyarrow), zstd | 142 | 48 | 29 | 241 | 253.3 |
-| Parquet (pyarrow), zstd | 301 | 86 | 13.7 | 401 | 203.7 |
-| Blosc2 (python-blosc2), zstd | 568 | 81 | 11.2 | 668 | 199.6 |
-| numpy `.npz`, compressed | 7053 | 938 | 118 | 7939 | 242.1 |
+| jdai `.pmat`, uncompressed, `view=True` | 95 | 30 | 3.9 | 4.6 | 268.4 |
+| jdai `.pmat`, zstd + shuffle | 225 | 44 | 5.3 | 30 | 201.3 |
+| jdai `.pmat`, zstd + shuffle, `chunks=False` | 331 | 67 | 8.3 | 70 | 196.8 |
+| jdai `.pmat`, zlib + shuffle | 294 | 44 | 4.6 | 32 | 202.4 |
+| jdai `.pmat`, lz4 + shuffle | 135 | 41 | 4.5 | 8.9 | 205.4 |
+| HDF5 (h5py), zstd | 584 | 289 | 36 | 66 | 248.5 |
+| Arrow IPC (pyarrow), zstd | 147 | 51 | 29 | 218 | 253.3 |
+| Parquet (pyarrow), zstd | 320 | 88 | 13.7 | 413 | 203.7 |
+| Blosc2 (python-blosc2), zstd | 548 | 85 | 11.2 | 632 | 199.6 |
+| numpy `.npz`, compressed | 7113 | 955 | 120 | 8063 | 242.1 |
 
 The compressed jdai rows are of the default blocks, and of one payload per array where `chunks=False`
 is named. A changed array that no longer fits its old place is added at the end of the file, and
@@ -490,18 +490,18 @@ the old place is unused until `jdai.repack`.
 
 | format | save | load all | read one column | MB |
 |---|---:|---:|---:|---:|
-| jdai `.pmat`, zstd + shuffle | 91 | 97 | 2.5 | 5.9 |
-| Arrow IPC, zstd | 90 | 975 | 6.8 | 10.9 |
-| Parquet, zstd | 155 | 995 | 8.1 | 8.5 |
-| HDF5, zstd | 563 | 665 | 9.4 | 95.2 |
+| jdai `.pmat`, zstd + shuffle | 94 | 84 | 1.5 | 5.9 |
+| Arrow IPC, zstd | 94 | 987 | 9.0 | 10.9 |
+| Parquet, zstd | 157 | 1008 | 7.1 | 8.5 |
+| HDF5, zstd | 566 | 686 | 9.8 | 95.2 |
 
 **Documents of many small values** (a 25 MB list of GitHub event records):
 
 | | save | load | read one member | update one member |
 |---|---:|---:|---:|---:|
-| jdai `.pmat` | 65 | 138 | 0.97 | 2.6 |
-| orjson | 24 | 123 | 142 | 169 |
-| msgspec (MessagePack) | 22 | 107 | 128 | 154 |
+| jdai `.pmat` | 33 | 132 | 0.94 | 2.7 |
+| orjson | 24 | 124 | 145 | 173 |
+| msgspec (MessagePack) | 23 | 110 | 131 | 156 |
 
 The [main README](https://github.com/NeuroJSON/jdai#performance) has the full tables, including
 the 3-D volume read by region against Blosc2 and HDF5.
@@ -557,9 +557,10 @@ The CMake options `JDAI_WITH_ZSTD`, `JDAI_WITH_LZ4`, `JDAI_WITH_LZMA` and `JDAI_
 | `repack(path, out=None, slack=16)` | rewrite a file compactly after updates |
 | `moved_fraction(path)` | the share of a file that updates moved or left behind |
 | `threads()`, `set_threads(n)` | the number of threads |
+| `set_buffer_cache(bytes)` | the most memory freed large arrays may keep for the next ones (default 256 MiB; 0: none) |
 | `Extension(type, data)` | a BJData extension value |
 | `JdaiError` | the exception for bad input (a `ValueError`) |
-| `__version__` | the version, e.g. `'0.2.3'` |
+| `__version__` | the version, e.g. `'0.3.0'` |
 
 Each function's docstring (`help(jdai.save)`) lists its options.
 

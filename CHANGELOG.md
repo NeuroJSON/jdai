@@ -2,6 +2,37 @@
 
 The newest release comes first; the [README](README.md) introduces jdai.
 
+## jdai 0.3.0 (Master Mace Windu)
+
+Faster loads and saves, above all from Python, smaller chunk indexes, and bug fixes; upgrading is
+recommended for all users. Times are of a Ryzen 9 5900X with 8 threads.
+
+- **Compressed arrays load faster** — payloads are decompressed where they are in the input, without
+  a copy, and large freed buffers are used again. 256 MiB of shuffled doubles load in 44 ms with
+  zstd (0.2.3: 74), 44 with zlib (71) and 41 with lz4 (87); one 32 MiB array of them in 4.5-5.3 ms (8).
+- **Memory** — freed array buffers of 4 MiB or more are kept for the next arrays, at most 256 MiB of
+  them. On Linux the kernel may take that memory back when it runs short. `set_buffer_cache(bytes)`
+  (C++ and Python) changes the limit, and 0 turns it off.
+- **Documents in Python** — MessagePack is loaded straight into Python objects, as BJData and JSON
+  are: a 25 MB list of records in 114 ms (246), `citm_catalog` in 2.4 ms (8.1), `canada` in 5.1 ms
+  (20.7). Saving BJData no longer builds a tree first: the same list in 33 ms (65),
+  `citm_catalog` in 0.79 ms (6.1), `canada` in 1.4 ms (2.0). The bytes written are the same.
+- **Tables** — text and category columns load about 1.4 times faster, and a text column of many
+  distinct values no longer takes seconds to save (in C++ too).
+- **Chunk indexes of half the size** — `_ArrayChunkIndex_` is written as `uint32` when every offset
+  fits, `uint64` otherwise. jdai 0.2.3 reads the new files, finding the tiles by their headers.
+- **MessagePack annotations** — as in BJData and JSON, a JData keyword in a map makes an array only when
+  it is the map's first member (Python).
+- **Wrong text in Python (0.2.2 and 0.2.3)** — loading several documents from one input, each with an
+  enumeration, or several tables with `decode=False`, could give a string the text of an earlier
+  one. The files are right; load them again.
+- **Chunk indexes that do not match** — `load_region` crashed on an index pointing far outside the
+  file, and an array loaded with `decode=False` and saved again in Python kept the index of the old
+  file. An index is now used only when it ends where the tiles do.
+- **Mostly constant volumes** — arrays saved with `chunks={"constants": True}` and lz4 or base64 were
+  refused on load ("declares ... bytes, more than its payload can hold") when most tiles held one
+  value. The files are right, and load now.
+
 ## jdai 0.2.3 (Master Qui-Gon Jinn, Update 3)
 
 Bug fixes, and faster compressed arrays; upgrading is recommended for all users, and most of all for
