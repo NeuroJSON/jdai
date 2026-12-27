@@ -226,8 +226,7 @@ static bool jdata_infokey(const char* p, std::size_t n) {
            (n == 15 && std::memcmp(p, "x0x5F_DataInfo_", 15) == 0);
 }
 
-/** @brief v with the arrays held by owner copied; v itself when it has none */
-static Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc) {
+Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc) {
     if (JDAI_UNLIKELY(stack_low())) {       // on a new stack when this one runs low
         return stack_hop([&]() {
             return owned(v, owner, alloc);

@@ -607,6 +607,18 @@ Value load_then_drop(const std::string& doc) {
     return vb.roots().at(0);
 }
 
+/** @brief The same through a Value; keys: the members to load (all) */
+Value value_then_drop(const std::string& doc, const std::vector<std::string>& keys = std::vector<std::string>()) {
+    std::vector<std::uint8_t>* in = new std::vector<std::uint8_t>(doc.begin(), doc.end());
+    LoadOptions o;
+    o.format = Format::BJData;
+    o.keys = keys;
+    const Value v = load_bytes(in->data(), in->size(), o);
+    std::fill(in->begin(), in->end(), std::uint8_t(0xEE));
+    delete in;
+    return v;
+}
+
 NDArray ramp(std::uint64_t n) {
     NDArray a = NDArray::make(DType::Double, {n});
 
@@ -635,6 +647,11 @@ TEST(payloads_are_not_kept) {
             const Value r = load_then_drop(dump_bjdata(jdata_encode(doc, e)));
             CHECK(r["a"].nd().nbytes() == a.nbytes() && std::memcmp(r["a"].nd().bytes(), a.bytes(), a.nbytes()) == 0);
             CHECK(std::memcmp(r["l"].array_items()[0].nd().bytes(), a.bytes(), a.nbytes()) == 0);
+            const Value v = value_then_drop(dump_bjdata(jdata_encode(doc, e)));
+            CHECK(std::memcmp(v["a"].nd().bytes(), a.bytes(), a.nbytes()) == 0);
+            CHECK(std::memcmp(v["l"].array_items()[0].nd().bytes(), a.bytes(), a.nbytes()) == 0);
+            const Value k = value_then_drop(dump_bjdata(jdata_encode(doc, e)), {"a"});
+            CHECK(std::memcmp((k.is_object() ? k["a"] : k).nd().bytes(), a.bytes(), a.nbytes()) == 0);
         }
     }
 
@@ -651,13 +668,19 @@ TEST(payloads_are_not_kept) {
 
         return ok;
     };
-    const Value lone = load_then_drop(dump_bjdata(Value::object({{"x", Value(1)}, {"_ArrayZipData_", zip}})));
-    CHECK(kept(lone["_ArrayZipData_"]));
-    const Value first = load_then_drop(dump_bjdata(Value::object({{"_ArrayZipData_", list}, {"x", Value(1)}})));
-    CHECK(kept(first["_ArrayZipData_"].array_items()[1]));
-    const Value deep = load_then_drop(dump_bjdata(Value::object({{"y", Value::object({{"_ArrayZipData_", zip}})}, {"b", zip}})));
-    CHECK(kept(deep["y"]["_ArrayZipData_"]));
-    CHECK(kept(deep["b"]));
+
+    for (int tree = 0; tree < 2; ++tree) {
+        const auto load = [&](const Value & v) {
+            return tree ? value_then_drop(dump_bjdata(v)) : load_then_drop(dump_bjdata(v));
+        };
+        const Value lone = load(Value::object({{"x", Value(1)}, {"_ArrayZipData_", zip}}));
+        CHECK(kept(lone["_ArrayZipData_"]));
+        const Value first = load(Value::object({{"_ArrayZipData_", list}, {"x", Value(1)}}));
+        CHECK(kept(first["_ArrayZipData_"].array_items()[1]));
+        const Value deep = load(Value::object({{"y", Value::object({{"_ArrayZipData_", zip}})}, {"b", zip}}));
+        CHECK(kept(deep["y"]["_ArrayZipData_"]));
+        CHECK(kept(deep["b"]));
+    }
 }
 
 // freed large arrays are reused: never two arrays in one buffer, nothing left of the old contents

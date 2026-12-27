@@ -141,6 +141,7 @@ struct BjReader {
     std::string member_key(char typed) {
         skip_noop();
         std::string key = text();
+        zip = o.payloads && payload_key(key.data(), key.size());
 
         if (!typed) {
             value_after_key();
@@ -541,7 +542,7 @@ struct BjReader {
         const std::uint64_t len = count();
         need(len);
         b.key(reinterpret_cast<const char*>(p + at), static_cast<std::size_t>(len));
-        zip = o.payloads && len >= 14 && std::memcmp(p + at + len - 14, "_ArrayZipData_", 14) == 0;
+        zip = o.payloads && payload_key(reinterpret_cast<const char*>(p + at), static_cast<std::size_t>(len));
         at += static_cast<std::size_t>(len);
         value_after_key();
     }
@@ -692,7 +693,11 @@ struct BjReader {
 
     // ---- containers ----
 
-    bool zip = false;                       ///< emit(): the last key was _ArrayZipData_
+    bool zip = false;                       ///< the last key read was _ArrayZipData_ (o.payloads)
+
+    static bool payload_key(const char* k, std::size_t len) {
+        return len >= 14 && std::memcmp(k + len - 14, "_ArrayZipData_", 14) == 0;
+    }
 
     /** @brief A typed array of fixed-size elements: one NDArray (1-D char arrays become strings) */
     Value typed_array(char t, const std::vector<std::uint64_t>& dims, Order order) {

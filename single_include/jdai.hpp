@@ -6035,6 +6035,16 @@ struct Buffer;
  *  threads), or left to the threads that write them (value.cpp) */
 Buffer allocate_buffer(std::size_t n, bool touch);
 
+/** @brief Memory for a step of some work, of any size, taken from the freed buffers and given back to
+ *  them: threads that come and go would fault in new memory for each piece (value.cpp) */
+Buffer allocate_scratch(std::size_t n);
+
+class Value;
+class Allocator;
+
+/** @brief v with the arrays held by owner copied; v itself when it has none (builder.cpp) */
+Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc);
+
 #if defined(__GNUC__) || defined(__clang__)
     #define JDAI_COLD __attribute__((noinline, cold))
     #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
@@ -13757,7 +13767,11 @@ void give_buffer(const Spare& s) {
     // the kernel may take its pages back when memory runs short (they are reused as they are until then)
     const std::uintptr_t page = 4096, at = reinterpret_cast<std::uintptr_t>(s.data);
     const std::uintptr_t p0 = (at + page - 1) / page * page, p1 = (at + s.cap) / page * page;
-    ::madvise(reinterpret_cast<void*>(p0), p1 - p0, MADV_FREE);
+
+    if (s.cap >= kLarge) {
+        ::madvise(reinterpret_cast<void*>(p0), p1 - p0, MADV_FREE);
+    }
+
 #endif
     std::vector<std::uint8_t*> drop;
     BufferCache& c = buffer_cache();
@@ -13892,6 +13906,33 @@ Buffer allocate_buffer(std::size_t n, bool touch) {
 
 Buffer allocate_bytes(std::size_t n) {
     return allocate_buffer(n, true);
+}
+
+Buffer allocate_scratch(std::size_t n) {
+    if (n >= kLarge || n < (std::size_t(32) << 10)) {
+        return allocate_buffer(n, true);
+    }
+
+    Spare s;
+
+    if (!take_buffer(n, s)) {
+        s.raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+
+        if (!s.raw) {
+            throw std::bad_alloc();
+        }
+
+        s.data = s.raw + (64 - (reinterpret_cast<std::uintptr_t>(s.raw) & 63));
+        s.cap = n;
+    }
+
+    Buffer b;
+    b.data = s.data;
+    b.size = n;
+    b.owner = std::shared_ptr<void>(s.raw, [s](void*) {
+        give_buffer(s);
+    });
+    return b;
 }
 
 namespace {
@@ -15922,8 +15963,7 @@ static bool jdata_infokey(const char* p, std::size_t n) {
            (n == 15 && std::memcmp(p, "x0x5F_DataInfo_", 15) == 0);
 }
 
-/** @brief v with the arrays held by owner copied; v itself when it has none */
-static Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc) {
+Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc) {
     if (JDAI_UNLIKELY(stack_low())) {       // on a new stack when this one runs low
         return stack_hop([&]() {
             return owned(v, owner, alloc);
@@ -24260,6 +24300,7 @@ struct BjReader {
     std::string member_key(char typed) {
         skip_noop();
         std::string key = text();
+        zip = o.payloads && payload_key(key.data(), key.size());
 
         if (!typed) {
             value_after_key();
@@ -24660,7 +24701,7 @@ struct BjReader {
         const std::uint64_t len = count();
         need(len);
         b.key(reinterpret_cast<const char*>(p + at), static_cast<std::size_t>(len));
-        zip = o.payloads && len >= 14 && std::memcmp(p + at + len - 14, "_ArrayZipData_", 14) == 0;
+        zip = o.payloads && payload_key(reinterpret_cast<const char*>(p + at), static_cast<std::size_t>(len));
         at += static_cast<std::size_t>(len);
         value_after_key();
     }
@@ -24811,7 +24852,11 @@ struct BjReader {
 
     // ---- containers ----
 
-    bool zip = false;                       ///< emit(): the last key was _ArrayZipData_
+    bool zip = false;                       ///< the last key read was _ArrayZipData_ (o.payloads)
+
+    static bool payload_key(const char* k, std::size_t len) {
+        return len >= 14 && std::memcmp(k + len - 14, "_ArrayZipData_", 14) == 0;
+    }
 
     /** @brief A typed array of fixed-size elements: one NDArray (1-D char arrays become strings) */
     Value typed_array(char t, const std::vector<std::uint64_t>& dims, Order order) {
@@ -28913,7 +28958,7 @@ void inflate_into(const std::string& method, const Payload& z, std::uint8_t* dst
                 return;
             }
 
-            const Buffer tmp = allocate_bytes(size);
+            const Buffer tmp = allocate_scratch(size);
 
             if (!codec::lz4_decompress_into(z.p, z.n, tmp.data, size)) {
                 bad("a compressed array has the wrong size or is damaged");
@@ -33141,6 +33186,16 @@ Value finish(const Value& v, const LoadOptions& o) {
 
 Value load_bytes(const std::uint8_t* p, std::size_t n, const LoadOptions& o) {
     const Format f = o.format != Format::Auto ? o.format : format_of_bytes(p, n);
+
+    if (o.decode && (f == Format::BJData || f == Format::UBJSON) && !o.binary.zero_copy && !o.binary.payloads) {
+        // compressed payloads are decoded where they are in the input, not copied from it first
+        const std::shared_ptr<void> here(static_cast<void*>(nullptr), [](void*) {});
+        LoadOptions z(o);
+        z.format = f;
+        z.binary.payloads = &here;
+        const Value v = load_bytes(p, n, z);
+        return here.use_count() > 1 ? owned(v, here, o.binary.allocator) : v;
+    }
 
     if (!o.mmap || (f != Format::JSON && f != Format::BJData)) {
         Value v = parse_as(f, p, n, o);

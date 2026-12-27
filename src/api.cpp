@@ -815,6 +815,16 @@ Value finish(const Value& v, const LoadOptions& o) {
 Value load_bytes(const std::uint8_t* p, std::size_t n, const LoadOptions& o) {
     const Format f = o.format != Format::Auto ? o.format : format_of_bytes(p, n);
 
+    if (o.decode && (f == Format::BJData || f == Format::UBJSON) && !o.binary.zero_copy && !o.binary.payloads) {
+        // compressed payloads are decoded where they are in the input, not copied from it first
+        const std::shared_ptr<void> here(static_cast<void*>(nullptr), [](void*) {});
+        LoadOptions z(o);
+        z.format = f;
+        z.binary.payloads = &here;
+        const Value v = load_bytes(p, n, z);
+        return here.use_count() > 1 ? owned(v, here, o.binary.allocator) : v;
+    }
+
     if (!o.mmap || (f != Format::JSON && f != Format::BJData)) {
         Value v = parse_as(f, p, n, o);
         return finish(o.keys.empty() ? v : select_keys(v, o.keys), o);

@@ -493,7 +493,7 @@ void inflate_into(const std::string& method, const Payload& z, std::uint8_t* dst
                 return;
             }
 
-            const Buffer tmp = allocate_bytes(size);
+            const Buffer tmp = allocate_scratch(size);
 
             if (!codec::lz4_decompress_into(z.p, z.n, tmp.data, size)) {
                 bad("a compressed array has the wrong size or is damaged");

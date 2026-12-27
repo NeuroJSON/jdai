@@ -285,7 +285,11 @@ void give_buffer(const Spare& s) {
     // the kernel may take its pages back when memory runs short (they are reused as they are until then)
     const std::uintptr_t page = 4096, at = reinterpret_cast<std::uintptr_t>(s.data);
     const std::uintptr_t p0 = (at + page - 1) / page * page, p1 = (at + s.cap) / page * page;
-    ::madvise(reinterpret_cast<void*>(p0), p1 - p0, MADV_FREE);
+
+    if (s.cap >= kLarge) {
+        ::madvise(reinterpret_cast<void*>(p0), p1 - p0, MADV_FREE);
+    }
+
 #endif
     std::vector<std::uint8_t*> drop;
     BufferCache& c = buffer_cache();
@@ -420,6 +424,33 @@ Buffer allocate_buffer(std::size_t n, bool touch) {
 
 Buffer allocate_bytes(std::size_t n) {
     return allocate_buffer(n, true);
+}
+
+Buffer allocate_scratch(std::size_t n) {
+    if (n >= kLarge || n < (std::size_t(32) << 10)) {
+        return allocate_buffer(n, true);
+    }
+
+    Spare s;
+
+    if (!take_buffer(n, s)) {
+        s.raw = static_cast<std::uint8_t*>(std::malloc(n + 64));
+
+        if (!s.raw) {
+            throw std::bad_alloc();
+        }
+
+        s.data = s.raw + (64 - (reinterpret_cast<std::uintptr_t>(s.raw) & 63));
+        s.cap = n;
+    }
+
+    Buffer b;
+    b.data = s.data;
+    b.size = n;
+    b.owner = std::shared_ptr<void>(s.raw, [s](void*) {
+        give_buffer(s);
+    });
+    return b;
 }
 
 namespace {

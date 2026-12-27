@@ -309,6 +309,16 @@ struct Buffer;
  *  threads), or left to the threads that write them (value.cpp) */
 Buffer allocate_buffer(std::size_t n, bool touch);
 
+/** @brief Memory for a step of some work, of any size, taken from the freed buffers and given back to
+ *  them: threads that come and go would fault in new memory for each piece (value.cpp) */
+Buffer allocate_scratch(std::size_t n);
+
+class Value;
+class Allocator;
+
+/** @brief v with the arrays held by owner copied; v itself when it has none (builder.cpp) */
+Value owned(const Value& v, const std::shared_ptr<void>& owner, Allocator* alloc);
+
 #if defined(__GNUC__) || defined(__clang__)
     #define JDAI_COLD __attribute__((noinline, cold))
     #define JDAI_UNLIKELY(x) __builtin_expect(!!(x), 0)
