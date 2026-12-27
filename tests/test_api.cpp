@@ -19,6 +19,7 @@
 
 #include "check.hpp"
 #include "jdai/jdai.hpp"
+#include "jdai/stream.hpp"
 
 using namespace jdai;
 
@@ -738,6 +739,51 @@ TEST(buffer_cache) {
     CHECK(wrong == 0);
     set_buffer_cache(0);                    // all freed, none kept
     set_buffer_cache(std::size_t(256) << 20);
+}
+
+TEST(stream_pieces) {
+    // a long document kept in pieces: the same bytes from out(), append(), bytes() and save()
+    for (int table = 0; table < 2; ++table) {
+        SaveOptions o;
+        o.format = Format::BJData;
+        BjdataStream a(o, table != 0), b(o, table != 0);
+        std::string big(std::size_t(3) << 20, 'x'), small(1000, 'y');
+        const NDArray nd = NDArray::make(DType::UInt8, {std::uint64_t(100000)});
+        std::memset(nd.buf.data, 7, nd.nbytes());
+        std::vector<std::string> parts;
+        parts.push_back("[");
+
+        for (int k = 0; k < 2500; ++k) {
+            parts.push_back(std::string("Su") + static_cast<char>(small.size() & 0xFF) + static_cast<char>(small.size() >> 8) + small);
+        }
+
+        parts.push_back(std::string("Sm") + std::string("\0\0\x30\0", 4) + big);
+
+        for (std::size_t k = 0; k < parts.size(); ++k) {
+            a.out() += parts[k];
+            b.append(parts[k].data(), parts[k].size());
+            CHECK(a.pos() == b.pos());
+
+            if (k == 1300) {
+                a.value(Value(nd));
+                b.value(Value(nd));
+            }
+        }
+
+        a.out() += "]";
+        b.append("]", 1);
+        const std::string x = a.bytes();
+        std::string y;
+        b.bytes([&](std::size_t n) {
+            y.resize(n);
+            return &y[0];
+        });
+        CHECK(x == y && x == b.bytes());
+        b.save("test_api_stream.bjd");
+        const Value v = load("test_api_stream.bjd");
+        std::remove("test_api_stream.bjd");
+        CHECK(v.size() == 2502 && v[2501].str() == big && v[0].str() == small && v[1300].nd().numel() == 100000);
+    }
 }
 
 JDAI_TEST_MAIN

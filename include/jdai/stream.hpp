@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,6 +38,10 @@ class BjdataStream {
 
     /** @brief Where structural bytes are appended */
     std::string& out();
+
+    /** @brief n structural bytes appended, as to out(); a long document is kept in pieces, which
+     *  save() and bytes() take as they are, so that growing it copies nothing */
+    void append(const char* p, std::size_t n);
 
     /** @brief Bytes of the document so far */
     std::size_t pos() const;
@@ -62,6 +67,9 @@ class BjdataStream {
 
     /** @brief All the bytes (the table first when asked) */
     std::string bytes();
+
+    /** @brief All the bytes, written to the memory alloc(size) returns */
+    void bytes(const std::function<char* (std::size_t)>& alloc);
 
     struct Impl;
 

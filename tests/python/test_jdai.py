@@ -81,7 +81,7 @@ PLAIN = {
         -(2**63),
     ],
     "floats": [0.5, -1.25, 1e300, math.pi, 1e-310, -0.0],
-    "text": ["", "hello", "héllo wörld", "中文", 'a"b\\c\n\t\u0001', "\U0001F600"],
+    "text": ["", "hello", "héllo wörld", "中文", 'a"b\\c\n\t\u0001', "\U0001f600"],
     "nested": {"a": [1, [2, [3, {"b": None}]]], "c": {}, "d": []},
     "keys": {"": 1, "with space": 2, "é": 3},
 }
@@ -796,6 +796,31 @@ DIRECT_CASES = [
         "x": np.arange(5000.0),
         "name": ["n%d" % (i % 2000) for i in range(5000)],
     },
+    # lists of records that are, or turn out not to be, structures of arrays
+    {
+        "late": [{"a": None, "b": 1}] * 5 + [{"a": 2, "b": 3}],
+        "none": [{"a": None}] * 6,
+        "nulltext": [{"a": "x"}] * 5 + [{"a": None}],
+        "mixed": [{"a": 1}] * 5 + [{"a": 1.5}],
+        "bools": [{"a": 1}, {"a": True}],
+        "signs": [{"a": -1}] * 5 + [{"a": 2**64 - 1}],
+        "sub": [{"a": {"b": None, "c": "x"}}] * 5 + [{"a": {"b": 1, "c": "y"}}],
+        "suborder": [{"a": {"b": 1, "c": 2}}] * 5 + [{"a": {"c": 1, "b": 2}}],
+        "lists": [{"a": 1, "b": [1, 2]}] * 6,
+        "enums": [{"a": 1, "b": ["p", "q", None] * 20}] * 6,
+        "arrays": [{"a": np.arange(3)}] * 6,
+        "empty": [{}, {}],
+        "more": [{"a": 1}] * 5 + [{"a": 1, "b": 2}],
+    },
+    {"n": {1: 2, None: 3, True: 4, 2.5: {7: [1]}}, "l": [{1: 2}, {1: 3}]},
+    # text around the sizes of the writer's buffers
+    {
+        "t": [
+            "x" * n for n in (1, 254, 255, 256, 2047, 2048, 16383, 16384, 70000, 1 << 20, 3 << 20)
+        ],
+        "k" * 300: 1,
+    },
+    [{"i": k, "l": [k, "é" * (k % 200)]} for k in range(20000)],
 ]
 
 
@@ -823,6 +848,17 @@ def test_direct_bjdata_same_bytes(case, kw):
     finally:
         jdai._set_direct(True)
     assert a == b
+
+
+def test_member_names_alike():
+    # names with the same length and ends, more names than are kept at hand, and odd ones
+    d = {"abcdefgh%06dabcdefgh" % k: k for k in range(5000)}
+    d.update({"": 1, "a": 2, "a\0": 3, "é": 4, "\udc80": 5, "x" * 500: 6})
+    docs = [d, [dict(d), dict(reversed(list(d.items())))]]
+    for x in docs:
+        y = jdai.loads(jdai.dumps(x, soa=None))
+        assert y == x
+    assert list(y[1]) == list(docs[1][1])
 
 
 def test_root_list_locates_containers_only(tmp_path):

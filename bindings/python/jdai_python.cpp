@@ -638,6 +638,27 @@ class PyBuilder : public Builder {
     }
 
     void key(const char* p, std::size_t n) {
+        // the names seen lately, by their length and end bytes: no string made, nothing hashed
+        std::uint64_t h = n;
+
+        if (n >= 8) {
+            std::uint64_t a, b;
+            std::memcpy(&a, p, 8);
+            std::memcpy(&b, p + n - 8, 8);
+            h ^= a ^ (b * 0x9E3779B97F4A7C15ULL);
+        } else {
+            for (std::size_t j = 0; j < n; ++j) {
+                h = (h << 8) ^ static_cast<unsigned char>(p[j]);
+            }
+        }
+
+        Recent& r = recent_[static_cast<std::size_t>((h * 0x9E3779B97F4A7C15ULL) >> 54)];   // 1024 of them
+
+        if (r.name && r.n == n && std::memcmp(r.text, p, n) == 0) {
+            stack_.back().key = r.name;
+            return;
+        }
+
         std::string k(p, n);
         std::unordered_map<std::string, PyObject*>::iterator it = names_.find(k);
 
@@ -651,6 +672,9 @@ class PyBuilder : public Builder {
             it = names_.insert(std::make_pair(k, s)).first;
         }
 
+        r.text = it->first.data();          // (a map's nodes stay where they are)
+        r.n = n;
+        r.name = it->second;
         stack_.back().key = it->second;     // borrowed from the cache
     }
 
@@ -755,6 +779,15 @@ class PyBuilder : public Builder {
     std::vector<Frame> stack_;
     std::vector<PyObject*> roots_;
     std::unordered_map<std::string, PyObject*> names_;
+
+    /** @brief A name of names_ and its text */
+    struct Recent {
+        const char* text = nullptr;
+        std::size_t n = 0;
+        PyObject* name = nullptr;
+    };
+
+    std::vector<Recent> recent_ = std::vector<Recent>(1024);
     std::vector<std::pair<const char*, PyObject*>> strs_ = std::vector<std::pair<const char*, PyObject*>>(kSlots, std::make_pair(nullptr, nullptr));
     std::vector<std::size_t> lens_ = std::vector<std::size_t>(kSlots, 0);
     ToPython tp_;
@@ -1748,11 +1781,15 @@ py::object py_mmap(py::object path, bool scan) {
 class PyBjdataWriter {
   public:
     PyBjdataWriter(BjdataStream& s, FromPython& fp, const SaveOptions& o, bool table)
-        : s_(s), out_(&s.out()), fp_(fp), o_(o), table_(table) {
-        out_->reserve(std::size_t(1) << 16);
-    }
+        : s_(s), fp_(fp), o_(o), table_(table) {}
 
     void root(PyObject* p) {
+        document(p);
+        flush();
+    }
+
+  private:
+    void document(PyObject* p) {
         if (PyDict_CheckExact(p) && str_keys(p)) {
             // the members the Value path writes (arrays, enumerations ...): converted first and
             // encoded together, their arrays side by side on the threads (as save() encodes a tree)
@@ -1762,19 +1799,24 @@ class PyBjdataWriter {
             Py_ssize_t pos = 0;
 
             std::vector<std::pair<PyObject*, Value>> enums;   // members made enumerations here
+            std::vector<PyObject*> lists;   // members written here as lists
 
             while (PyDict_Next(p, &pos, &k, &v)) {
                 Value e;
+                const bool list = PyList_CheckExact(v) != 0;
+                const bool isenum = list && enum_candidate(v) && enumerated(v, &e);
 
-                if (PyList_CheckExact(v) && enum_candidate(v) && enumerated(v, &e) && !e.is_null()) {
+                if (isenum && !e.is_null()) {
                     enums.push_back(std::make_pair(v, std::move(e)));
-                } else if (!writes_itself(v)) {
+                } else if (list && !isenum && !hand_over(v, true)) {
+                    lists.push_back(v);
+                } else if (isenum || list || !writes_itself(v)) {
                     given.push_back(v);
                     vals.push_back(fp_(py::handle(v), 1));
                 }
             }
 
-            std::size_t nextenum = 0;
+            std::size_t nextenum = 0, nextlist = 0;
 
             Value enc;
             std::size_t next = 0;
@@ -1794,26 +1836,30 @@ class PyBjdataWriter {
                 const std::string name = text_key(k);
                 key(name.data(), name.size());
                 const std::string path = table_ ? mmap_member("$", name) : std::string();
-                const std::size_t a = s_.pos();
+                const std::size_t a = at();
 
                 if (nextenum < enums.size() && enums[nextenum].first == v) {
+                    flush();
                     s_.encoded_value(enums[nextenum].second, path);   // already as jdata_encode makes it
-                    out_ = &s_.out();
                     ++nextenum;
                 } else if (next < given.size() && given[next] == v) {
                     if (enc.is_array()) {
+                        flush();
                         s_.encoded_value(enc.array_items()[next], path);
                     } else {
+                        flush();
                         s_.value(vals[next], path);
                     }
 
-                    out_ = &s_.out();
                     ++next;
+                } else if (nextlist < lists.size() && lists[nextlist] == v) {
+                    list_items(v, 1);
+                    ++nextlist;
                 } else {
                     any(v, 1, &path);
                 }
 
-                s_.locate(path, a, s_.pos());
+                s_.locate(path, a, at());
             }
 
             put('}');
@@ -1832,20 +1878,20 @@ class PyBjdataWriter {
                     any(x, 1, nullptr);
                 } else if (PyDict_CheckExact(x) || PyList_CheckExact(x)) {
                     const std::string path = mmap_item("$", static_cast<std::uint64_t>(k));
-                    const std::size_t a = s_.pos();
+                    const std::size_t a = at();
                     any(x, 1, &path);
-                    s_.locate(path, a, s_.pos());
+                    s_.locate(path, a, at());
                 } else {
                     // anything else: converted first, located when it is a container
                     const std::string path = mmap_item("$", static_cast<std::uint64_t>(k));
                     Value v = fp_(py::handle(x), 1);
                     const bool box = v.is_array() || v.is_object() || v.is_ndarray();
-                    const std::size_t a = s_.pos();
+                    const std::size_t a = at();
+                    flush();
                     s_.value(v, box ? path : std::string());
-                    out_ = &s_.out();
 
                     if (box) {
-                        s_.locate(path, a, s_.pos());
+                        s_.locate(path, a, at());
                     }
                 }
             }
@@ -1857,27 +1903,61 @@ class PyBjdataWriter {
         give(p, 0, "$");
     }
 
-  private:
     BjdataStream& s_;
-    std::string* out_;                      ///< the stream's buffer (the same string throughout)
+    char buf_[1 << 14];                     ///< the bytes not yet in the stream
+    std::size_t used_ = 0;
     FromPython& fp_;
     const SaveOptions& o_;
     bool table_;
 
+    /** @brief The bytes so far given to the stream (before it writes something itself) */
+    void flush() {
+        if (used_) {
+            s_.append(buf_, used_);
+            used_ = 0;
+        }
+    }
+
+    std::size_t at() const {
+        return s_.pos() + used_;
+    }
+
     void put(char c) {
-        out_->push_back(c);
+        if (used_ == sizeof(buf_)) {
+            flush();
+        }
+
+        buf_[used_++] = c;
+    }
+
+    void put(const char* c, std::size_t n) {
+        if (n > sizeof(buf_) - used_ || n >= 2048) {
+            flush();
+
+            if (n >= 2048) {                // long text: copied once
+                s_.append(c, n);
+                return;
+            }
+        }
+
+        std::memcpy(buf_ + used_, c, n);
+        used_ += n;
     }
 
     /** @brief A marker and nb little-endian bytes of v, in one append */
     void marked(char m, std::uint64_t v, int nb) {
-        char b[9];
+        if (sizeof(buf_) - used_ < 9) {
+            flush();
+        }
+
+        char* b = buf_ + used_;
         b[0] = m;
 
         for (int k = 0; k < nb; ++k) {
             b[1 + k] = static_cast<char>((v >> (8 * k)) & 0xFF);
         }
 
-        out_->append(b, static_cast<std::size_t>(nb + 1));
+        used_ += static_cast<std::size_t>(nb + 1);
     }
 
     void count(std::uint64_t c) {
@@ -1893,14 +1973,29 @@ class PyBjdataWriter {
     }
 
     void key(const char* c, std::size_t n) {
+        if (n <= 255 && sizeof(buf_) - used_ >= n + 2) {
+            char* b = buf_ + used_;
+            b[0] = 'U';
+            b[1] = static_cast<char>(n);
+            std::memcpy(b + 2, c, n);
+            used_ += n + 2;
+            return;
+        }
+
         count(n);
-        out_->append(c, n);
+        put(c, n);
     }
 
     /** @brief A str's UTF-8 as FromPython makes it (lone surrogates escaped), written as a key */
     void key(PyObject* k) {
+        if (!PyUnicode_CheckExact(k)) {
+            const std::string t = FromPython::key(k);   // a number's text ...
+            key(t.data(), t.size());
+            return;
+        }
+
         Py_ssize_t n = 0;
-        const char* c = PyUnicode_AsUTF8AndSize(k, &n);
+        const char* c = text_of(k, &n);
 
         if (c) {
             key(c, static_cast<std::size_t>(n));
@@ -1911,6 +2006,16 @@ class PyBjdataWriter {
         }
     }
 
+    /** @brief A str's UTF-8 (nullptr: lone surrogates, an exception set) */
+    static const char* text_of(PyObject* s, Py_ssize_t* n) {
+        if (PyUnicode_IS_COMPACT_ASCII(s)) {
+            *n = PyUnicode_GET_LENGTH(s);
+            return static_cast<const char*>(PyUnicode_DATA(s));
+        }
+
+        return PyUnicode_AsUTF8AndSize(s, n);
+    }
+
     static std::string text_key(PyObject* k) {
         return FromPython::utf8(k);
     }
@@ -1918,8 +2023,8 @@ class PyBjdataWriter {
     /** @brief A value the Value path writes (member: its top-level path, for the locators inside) */
     void give(PyObject* p, int depth, const std::string& member) {
         Value v = fp_(py::handle(p), depth);
+        flush();
         s_.value(v, member);
-        out_ = &s_.out();
     }
 
     /** @brief Whether any() writes p itself at the top level (else it gives it to the Value path) */
@@ -1939,7 +2044,7 @@ class PyBjdataWriter {
             return true;
         }
 
-        return (PyDict_CheckExact(p) && str_keys(p)) || (PyList_CheckExact(p) && !hand_over(p));
+        return PyDict_CheckExact(p) || (PyList_CheckExact(p) && !hand_over(p));
     }
 
     /** @brief None, bool, int, float or str (exactly those types) */
@@ -2096,8 +2201,8 @@ class PyBjdataWriter {
         if (e.is_null()) {
             give(l, depth, member ? *member : std::string());   // the Value path decides
         } else {
+            flush();
             s_.encoded_value(e, member ? *member : std::string());
-            out_ = &s_.out();
         }
 
         return true;
@@ -2143,45 +2248,153 @@ class PyBjdataWriter {
             return !plain_scalar(first);    // an array (an annotation once encoded) or other: the Value path
         }
 
-        // records with the same keys in the same order
-        const Py_ssize_t nk = PyDict_Size(first);
-
-        for (Py_ssize_t r = 1; r < n; ++r) {
-            PyObject* d = PyList_GET_ITEM(l, r);
-
-            if (!PyDict_Check(d) || PyDict_Size(d) != nk) {
-                return false;
-            }
-        }
-
-        std::vector<PyObject*> names;
+        // a list in the first record (most lists of nested records end here)
         PyObject* k, *v;
         Py_ssize_t pos = 0;
 
         while (PyDict_Next(first, &pos, &k, &v)) {
-            names.push_back(k);
+            if (PyList_CheckExact(v) && !(enum_candidate(v) && enumerated(v))) {
+                return false;
+            }
         }
 
-        for (Py_ssize_t r = 1; r < n; ++r) {
-            PyObject* d = PyList_GET_ITEM(l, r);
-            pos = 0;
-            std::size_t i = 0;
+        // then the first records, then all of them
+        std::vector<PyObject*> recs;
 
-            while (PyDict_Next(d, &pos, &k, &v)) {
-                if (k != names[i]) {
-                    const int eq = PyObject_RichCompareBool(k, names[i], Py_EQ);
+        for (Py_ssize_t r = 0; r < std::min<Py_ssize_t>(n, 4); ++r) {
+            recs.push_back(PyList_GET_ITEM(l, r));
+        }
 
-                    if (eq != 1) {
-                        PyErr_Clear();
-                        return false;
-                    }
+        if (!columns(recs, 0, n > 4)) {
+            return false;
+        }
+
+        if (n > 4) {
+            recs.resize(static_cast<std::size_t>(n));
+
+            for (Py_ssize_t r = 4; r < n; ++r) {
+                recs[static_cast<std::size_t>(r)] = PyList_GET_ITEM(l, r);
+            }
+
+            return columns(recs, 0, false);
+        }
+
+        return true;
+    }
+
+    /** @brief Whether values may be a column of a structure of arrays, as the writer's soa_fields
+     *  decides it: false only when they certainly are not (it then writes the records as they are);
+     *  true also for values whose form only the Value path knows (arrays, subclasses ...).
+     *  part: more records follow these */
+    bool column(PyObject* const* col, std::size_t n, std::size_t step, int depth, bool part) const {
+        PyObject* first = nullptr;          // the first that is not None
+        bool none = false;
+
+        for (std::size_t r = 0; r < n; ++r) {
+            PyObject* x = col[r * step];
+
+            if (x == Py_None) {
+                none = true;
+            } else if (PyList_CheckExact(x)) {
+                if (!enum_candidate(x) || !enumerated(x)) {
+                    return false;           // a list stays one: no field holds it
                 }
 
+                return true;                // an object, once encoded
+            } else if (!plain_scalar(x) && !PyDict_CheckExact(x)) {
+                return true;
+            } else if (!first) {
+                first = x;
+            } else if (Py_TYPE(x) != Py_TYPE(first)) {
+                return false;               // of two kinds (an int beside a float, too)
+            }
+        }
+
+        if (!first) {
+            return part;                    // only None: no field, but the records to come may have values
+        }
+
+        if (PyUnicode_CheckExact(first)) {
+            return !none;                   // text has no null
+        }
+
+        if (PyDict_CheckExact(first)) {
+            if (none) {
+                return false;
+            }
+
+            std::vector<PyObject*> recs(n);
+
+            for (std::size_t r = 0; r < n; ++r) {
+                recs[r] = col[r * step];
+            }
+
+            return columns(recs, depth + 1, part);
+        }
+
+        return true;
+    }
+
+    /** @brief column() for each member of dicts; false too when their names differ or there are none */
+    bool columns(const std::vector<PyObject*>& recs, int depth, bool part) const {
+        if (depth > 16) {
+            return true;
+        }
+
+        std::vector<PyObject*> names, cells;   // cells: record by record
+        PyObject* k, *v;
+
+        for (std::size_t r = 0; r < recs.size(); ++r) {
+            if (!PyDict_CheckExact(recs[r])) {
+                return true;                // the Value path's check
+            }
+
+            if (r == 1) {
+                cells.reserve(recs.size() * names.size());
+            }
+
+            Py_ssize_t pos = 0;
+            std::size_t i = 0;
+
+            while (PyDict_Next(recs[r], &pos, &k, &v)) {
+                if (!PyUnicode_CheckExact(k)) {
+                    return true;            // a name made from it
+                }
+
+                if (r == 0) {
+                    names.push_back(k);
+                } else if (i >= names.size() || (k != names[i] && PyUnicode_Compare(k, names[i]) != 0)) {
+                    return false;
+                }
+
+                cells.push_back(v);
                 ++i;
+            }
+
+            if (i != names.size() || i == 0) {
+                return false;
+            }
+        }
+
+        for (std::size_t f = 0; f < names.size(); ++f) {
+            if (!column(&cells[f], recs.size(), names.size(), depth, part)) {
+                return false;
             }
         }
 
         return true;
+    }
+
+    /** @brief A list written as one */
+    void list_items(PyObject* p, int depth) {
+        const Py_ssize_t n = PyList_GET_SIZE(p);
+        put('[');
+
+        for (Py_ssize_t k = 0; k < n; ++k) {
+            any(PyList_GET_ITEM(p, k), depth + 1, nullptr);
+        }
+
+        put(']');
     }
 
     void any(PyObject* p, int depth, const std::string* member) {
@@ -2243,7 +2456,7 @@ class PyBjdataWriter {
             }
         } else if (PyUnicode_CheckExact(p)) {
             Py_ssize_t n = 0;
-            const char* c = PyUnicode_AsUTF8AndSize(p, &n);
+            const char* c = text_of(p, &n);
             std::string esc;
 
             if (!c) {
@@ -2255,12 +2468,12 @@ class PyBjdataWriter {
 
             if (n == 1 && static_cast<unsigned char>(c[0]) < 128) {
                 char b[2] = {'C', c[0]};
-                out_->append(b, 2);
+                put(b, 2);
             } else {
                 put('S');
                 key(c, static_cast<std::size_t>(n));
             }
-        } else if (depth < 900 && PyDict_CheckExact(p) && str_keys(p)) {
+        } else if (depth < 900 && PyDict_CheckExact(p)) {
             PyObject* k, *v;
             Py_ssize_t pos = 0;
             put('{');
@@ -2268,15 +2481,15 @@ class PyBjdataWriter {
             while (PyDict_Next(p, &pos, &k, &v)) {
                 // a payload (_ArrayZipData_ ...) of a top-level member gets a locator in the Value path
                 if (table_ && depth == 1 && member) {
-                    const std::string name = text_key(k);
+                    const std::string name = FromPython::key(k);
                     key(name.data(), name.size());
 
                     if (name == "_ArrayZipData_" || name == "_ArrayData_") {
-                        const std::size_t a = s_.pos();
+                        const std::size_t a = at();
                         any(v, depth + 1, nullptr);
 
-                        if (s_.pos() - a >= 4096) {
-                            s_.locate(mmap_member(*member, name), a, s_.pos());
+                        if (at() - a >= 4096) {
+                            s_.locate(mmap_member(*member, name), a, at());
                         }
 
                         continue;
@@ -2292,14 +2505,7 @@ class PyBjdataWriter {
         } else if (depth < 900 && PyList_CheckExact(p) && enum_candidate(p) && enum_or_give(p, depth, member)) {
             // an enumeration, written as jdata_encode makes it (or given to the Value path)
         } else if (depth < 900 && PyList_CheckExact(p) && !hand_over(p, enum_candidate(p))) {
-            const Py_ssize_t n = PyList_GET_SIZE(p);
-            put('[');
-
-            for (Py_ssize_t k = 0; k < n; ++k) {
-                any(PyList_GET_ITEM(p, k), depth + 1, nullptr);
-            }
-
-            put(']');
+            list_items(p, depth);
         } else {
             give(p, depth, member ? *member : std::string());
         }
@@ -2340,12 +2546,16 @@ py::object py_dumps(py::object obj, const std::string& format, bool encode, JDAI
     if (direct_bjdata(o)) {
         BjdataStream st(o, o.mmap == SaveOptions::MmapOn);
         PyBjdataWriter(st, conv, o, o.mmap == SaveOptions::MmapOn).root(obj.ptr());
-        std::string out;
+        py::object out;
         {
             py::gil_scoped_release nogil;
-            out = st.bytes();
+            st.bytes([&](std::size_t n) {   // straight into the bytes object
+                py::gil_scoped_acquire gil;
+                out = steal(PyBytes_FromStringAndSize(nullptr, static_cast<Py_ssize_t>(n)));
+                return PyBytes_AS_STRING(out.ptr());
+            });
         }
-        return py::bytes(out);
+        return out;
     }
 
     Value v = conv(obj);

@@ -49,6 +49,7 @@ namespace {
 
 using internal::Chunk;
 
+const std::size_t kPieceBytes = std::size_t(1) << 20;      // a stream's document is kept in pieces of about this size
 const std::size_t kExternalMin = std::size_t(64) << 10;   // payloads at least this large are referenced
 
 struct BjWriter {
@@ -109,7 +110,7 @@ struct BjWriter {
             Chunk c;
             c.own.swap(cur);
             flushed += c.own.size() + n;
-            chunks->push_back(c);
+            chunks->push_back(std::move(c));
             Chunk e;
             e.ext = p;
             e.n = n;
@@ -1746,6 +1747,20 @@ std::string& BjdataStream::out() {
     return d_->cur;
 }
 
+void BjdataStream::append(const char* p, std::size_t n) {
+    std::string& cur = d_->cur;
+
+    if (!cur.empty() && cur.size() + n > kPieceBytes) {
+        Chunk c;
+        c.own.swap(cur);
+        d_->flushed += c.own.size();
+        d_->chunks.push_back(std::move(c));
+        cur.reserve(std::max(n, kPieceBytes));
+    }
+
+    cur.append(p, n);
+}
+
 std::size_t BjdataStream::pos() const {
     return d_->flushed + d_->cur.size();
 }
@@ -1816,25 +1831,37 @@ void BjdataStream::save(const std::string& path) {
 }
 
 std::string BjdataStream::bytes() {
+    std::string out;
+    bytes([&](std::size_t n) {
+        out.resize(n);
+        return &out[0];
+    });
+    return out;
+}
+
+void BjdataStream::bytes(const std::function<char* (std::size_t)>& alloc) {
     const std::uint64_t docsize = pos();
 
     if (d_->table) {
         locate("$", 0, docsize);
     }
 
-    std::string out = d_->table ? mmapi::table_for_document(d_->loc, docsize, d_->w.align) : std::string();
+    const std::string head = d_->table ? mmapi::table_for_document(d_->loc, docsize, d_->w.align) : std::string();
     std::vector<Piece> ps;
+    ps.push_back(Piece(reinterpret_cast<const std::uint8_t*>(head.data()), head.size()));
     d_->pieces(ps);
+    char* to = alloc(head.size() + static_cast<std::size_t>(docsize));
 
     for (std::size_t k = 0; k < ps.size(); ++k) {
-        out.append(reinterpret_cast<const char*>(ps[k].data), ps[k].size);
+        if (ps[k].size) {
+            std::memcpy(to, ps[k].data, ps[k].size);
+            to += ps[k].size;
+        }
     }
 
     if (d_->table) {
         d_->loc.entries.pop_back();
     }
-
-    return out;
 }
 
 void save_bjdata(const std::string& path, const Value& v, const WriteOptions& o) {
