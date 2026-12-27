@@ -914,6 +914,65 @@ def test_strings_of_values_at_reused_addresses():
         assert jdai.loads(jdai.dumps(d), decode=decode) == d
 
 
+def test_lists_and_messagepack_straight_to_python():
+    msg = {
+        "n": [
+            0,
+            127,
+            128,
+            255,
+            65535,
+            2**32,
+            2**64 - 1,
+            -1,
+            -32,
+            -33,
+            -129,
+            -40000,
+            -(2**40),
+        ],
+        "x": [1.5, -0.0, float("inf"), None, True, False],
+        "t": ["", "a", "é" * 20, "x" * 31, "x" * 32, "x" * 300, "x" * 70000],
+        "l": [
+            [],
+            [[]],
+            [[1, [2, [3]]], 4],
+            {},
+            [{"a": [1, {"b": []}]}],
+            list(range(20)),
+            [0] * 70000,
+        ],
+        "m": {"k%d" % k: k for k in range(70000)},
+        "e": ["p", "q"] * 40,
+        "a": [np.arange(6.0).reshape(1, 2, 3), 7, [np.arange(3) * 1j, "z"], np.arange(5000)],
+    }
+    for fmt in ("msgpack", "bjdata", "ubjson"):
+        for kw in ({}, {"compression": "zlib", "compress_min": 0}):
+            r = jdai.loads(jdai.dumps(msg, format=fmt, **kw), format=fmt)
+            assert all(r[k] == msg[k] for k in "nxtlme") and r["a"][1] == 7 and r["a"][2][1] == "z"
+            for got, want in (
+                (r["a"][0], msg["a"][0]),
+                (r["a"][2][0], msg["a"][2][0]),
+                (r["a"][3], msg["a"][3]),
+            ):
+                assert np.array_equal(got, want) and got.shape == want.shape
+    # keys that are no text, containers of unknown length, a typed array; roots; nesting; cut data
+    assert jdai.loads(
+        b"\x83\x01\x02\xc0\x03\xcb\x3f\xf8" + bytes(6) + b"\x04", format="msgpack"
+    ) == {"1": 2, "null": 3, "1.5": 4}
+    q = b"\xc1\xc3\x01\xc1\x01\xa1k\x02\xc1\x00\xc1\xcc\x01\x00\x00\x00\x02\x05\x06\xc1\xc2"
+    r = jdai.loads(q, format="msgpack")
+    assert r[:2] == [1, {"k": 2}] and r[2].tolist() == [5, 6]
+    assert jdai.loads(b"\x01\x91\x02", format="msgpack") == [1, [2]]
+    for bad in [q[:k] for k in range(len(q))] + [
+        b"\x91" * 200000 + b"\x01",
+        b"\xdd\xff\xff\xff\xff\x01",
+        b"\xc1\xc2",
+    ]:
+        with pytest.raises(jdai.JdaiError):
+            jdai.loads(bad, format="msgpack")
+
+
 def test_root_list_locates_containers_only(tmp_path):
     p = str(tmp_path / "l.pmat")
     jdai.save([1, "a", {"x": 1}, [2, 3], 4.5, np.arange(3)], p)

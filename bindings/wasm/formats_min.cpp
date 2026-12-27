@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "jdai/bjdata.hpp"
+#include "jdai/builder.hpp"
 #include "jdai/yaml.hpp"
 
 namespace jdai {
@@ -47,6 +48,9 @@ Value parse_msgpack(const std::uint8_t*, std::size_t, std::size_t&, const ReadOp
     absent("MessagePack");
 }
 Value parse_msgpack(const std::uint8_t*, std::size_t, const ReadOptions&) {
+    absent("MessagePack");
+}
+void parse_msgpack(const std::uint8_t*, std::size_t, Builder&, const ReadOptions&) {
     absent("MessagePack");
 }
 std::string dump_msgpack(const Value&, bool, bool) {

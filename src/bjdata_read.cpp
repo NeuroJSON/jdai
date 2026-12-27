@@ -397,18 +397,75 @@ struct BjReader {
 
     // ---- into a builder: the containers and strings here, the rest through the Value readers ----
 
-    /** @brief A number read by number_at, as its builder event */
-    static void scalar(const Value& v, Builder& b) {
-        const DType t = v.dtype();
+    /** @brief The number number_at would read, as its builder event */
+    void number_to(char m, const std::uint8_t* q, Builder& b) const {
+        switch (m) {
+            case 'i':
+                b.integer(static_cast<std::int8_t>(q[0]), DType::Int8);
+                return;
 
-        if (v.is_string()) {
-            b.string(v.str().data(), v.str().size());
-        } else if (dtype_is_signed(t)) {
-            b.integer(v.as_int64(), t);
-        } else if (dtype_is_integer(t) || t == DType::Byte) {
-            b.uinteger(v.as_uint64(), t);
+            case 'U':
+                b.uinteger(q[0], DType::UInt8);
+                return;
+
+            case 'B':
+                b.uinteger(q[0], DType::Byte);
+                return;
+
+            case 'I':
+                b.integer(static_cast<std::int16_t>(word(q, 2)), DType::Int16);
+                return;
+
+            case 'u':
+                b.uinteger(word(q, 2), DType::UInt16);
+                return;
+
+            case 'l':
+                b.integer(static_cast<std::int32_t>(word(q, 4)), DType::Int32);
+                return;
+
+            case 'm':
+                b.uinteger(word(q, 4), DType::UInt32);
+                return;
+
+            case 'L':
+                b.integer(static_cast<std::int64_t>(word(q, 8)), DType::Int64);
+                return;
+
+            case 'M':
+                b.uinteger(word(q, 8), DType::UInt64);
+                return;
+
+            case 'h':
+                b.real(half_to_float(static_cast<std::uint16_t>(word(q, 2))), DType::Half);
+                return;
+
+            case 'd': {
+                const std::uint32_t w = static_cast<std::uint32_t>(word(q, 4));
+                float f;
+                std::memcpy(&f, &w, 4);
+                b.real(f, DType::Single);
+                return;
+            }
+
+            default: {                      // 'D'
+                const std::uint64_t w = word(q, 8);
+                double d;
+                std::memcpy(&d, &w, 8);
+                b.real(d, DType::Double);
+            }
+        }
+    }
+
+    /** @brief A list's item: a number at once, the rest by emit */
+    void item(Builder& b) {
+        const char m = at < n ? static_cast<char>(p[at]) : 'N';
+
+        if (depth < o.max_depth && m != 'C' && fixed_size(m)) {
+            ++at;
+            emit_of(m, b);
         } else {
-            b.real(v.as_double(), t);
+            emit(b);
         }
     }
 
@@ -441,9 +498,9 @@ struct BjReader {
 
         if (fs) {
             need(fs);
-            const Value v = number_at(m, p + at);
+            const std::uint8_t* q = p + at;
             at += fs;
-            scalar(v, b);
+            number_to(m, q, b);
             return;
         }
 
@@ -514,7 +571,7 @@ struct BjReader {
             b.begin_array(static_cast<std::size_t>(k));
 
             for (std::uint64_t i = 0; i < k; ++i) {
-                emit(b);
+                item(b);
             }
 
             b.end_array();
@@ -531,7 +588,7 @@ struct BjReader {
                 break;
             }
 
-            emit(b);
+            item(b);
         }
 
         b.end_array();

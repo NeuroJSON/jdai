@@ -929,10 +929,10 @@ Value load_bytes(const std::uint8_t* p, std::size_t n, const LoadOptions& o) {
 void load_bytes(const std::uint8_t* p, std::size_t n, Builder& b, const LoadOptions& o) {
     const Format f = o.format != Format::Auto ? o.format : format_of_bytes(p, n);
     const bool json = f == Format::JSON;
-    bool direct = o.keys.empty() && (json || f == Format::BJData || f == Format::UBJSON);
+    bool direct = o.keys.empty() && (json || f == Format::BJData || f == Format::UBJSON || f == Format::MessagePack);
     std::size_t from = 0;                   // where the builder starts: after a leading JSON-Mmap table
 
-    if (direct && o.mmap && f != Format::UBJSON) {
+    if (direct && o.mmap && (json || f == Format::BJData)) {
         // a first root that is a list starting with a list may be a JSON-Mmap table
         std::size_t at = json && n >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
         const auto skip = [&]() {
@@ -1013,6 +1013,8 @@ void load_bytes(const std::uint8_t* p, std::size_t n, Builder& b, const LoadOpti
 
     if (json) {
         parse_json(reinterpret_cast<const char*>(p), n, out, o.json);
+    } else if (f == Format::MessagePack) {
+        parse_msgpack(p, n, out, o.binary);
     } else {
         ReadOptions r(o.binary);
         r.ubjson = r.ubjson || f == Format::UBJSON;

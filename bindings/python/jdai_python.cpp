@@ -500,10 +500,10 @@ class PyBuilder : public Builder {
     ~PyBuilder() {
         for (std::size_t k = 0; k < stack_.size(); ++k) {
             Py_XDECREF(stack_[k].dict);
+        }
 
-            for (PyObject* o : stack_[k].items) {
-                Py_XDECREF(o);
-            }
+        for (PyObject* o : items_) {
+            Py_XDECREF(o);
         }
 
         for (PyObject* o : roots_) {
@@ -601,39 +601,38 @@ class PyBuilder : public Builder {
         put(tp_(Value::bignum(std::string(p, n))).release().ptr());
     }
 
-    void begin_array(std::size_t hint) {
+    void begin_array(std::size_t) {
         Frame f;
-        f.items.reserve(std::min<std::size_t>(hint, std::size_t(1) << 20));
-        stack_.push_back(std::move(f));
+        f.first = items_.size();
+        f.waits = waiting_.size();
+        stack_.push_back(f);
     }
 
     void end_array() {
-        std::vector<PyObject*> items;
-        std::vector<std::pair<std::size_t, std::size_t>> waiting;
-        items.swap(stack_.back().items);
-        waiting.swap(stack_.back().waiting);
-        stack_.pop_back();
-        PyObject* l = PyList_New(static_cast<Py_ssize_t>(items.size()));
+        const Frame f = stack_.back();
+        const std::size_t n = items_.size() - f.first;
+        PyObject* l = PyList_New(static_cast<Py_ssize_t>(n));
 
         if (!l) {
-            for (PyObject* o : items) {
-                Py_DECREF(o);
-            }
-
             throw py::error_already_set();
         }
 
-        for (std::size_t k = 0; k < items.size(); ++k) {
-            PyList_SET_ITEM(l, static_cast<Py_ssize_t>(k), items[k]);
+        stack_.pop_back();
+
+        for (std::size_t k = 0; k < n; ++k) {
+            PyList_SET_ITEM(l, static_cast<Py_ssize_t>(k), items_[f.first + k]);
         }
 
-        for (std::size_t k = 0; k < waiting.size(); ++k) {   // placeholders: now in a list
-            Slot& t = slot(waiting[k].second);
+        items_.resize(f.first);
+
+        for (std::size_t k = f.waits; k < waiting_.size(); ++k) {   // placeholders: now in a list
+            Slot& t = slot(waiting_[k].second);
             Py_INCREF(l);
             t.box = l;
-            t.index = static_cast<Py_ssize_t>(waiting[k].first);
+            t.index = static_cast<Py_ssize_t>(waiting_[k].first - f.first);
         }
 
+        waiting_.resize(f.waits);
         put(l);
     }
 
@@ -645,7 +644,7 @@ class PyBuilder : public Builder {
             throw py::error_already_set();
         }
 
-        stack_.push_back(std::move(f));
+        stack_.push_back(f);
     }
 
     void key(const char* p, std::size_t n) {
@@ -730,7 +729,7 @@ class PyBuilder : public Builder {
             t.box = stack_.back().dict;
             t.key = stack_.back().key;
         } else {
-            stack_.back().waiting.push_back(std::make_pair(stack_.back().items.size(), id));
+            waiting_.push_back(std::make_pair(items_.size(), id));
         }
 
         Py_INCREF(Py_None);
@@ -765,8 +764,8 @@ class PyBuilder : public Builder {
     struct Frame {
         PyObject* dict = nullptr;           ///< an object being built
         PyObject* key = nullptr;            ///< its next member's name (borrowed)
-        std::vector<PyObject*> items;       ///< a list's items so far (owned)
-        std::vector<std::pair<std::size_t, std::size_t>> waiting;   ///< its placeholders: (index, id)
+        std::size_t first = 0;              ///< a list: where its items begin in items_
+        std::size_t waits = 0;              ///< and its placeholders in waiting_
     };
 
     /** @brief Where a placeholder stands: a dict and name, a list and index, or roots_[index] */
@@ -788,6 +787,8 @@ class PyBuilder : public Builder {
 
     static const std::size_t kSlots = 1024;
     std::vector<Frame> stack_;
+    std::vector<PyObject*> items_;          ///< the items so far of the open lists, outer ones first (owned)
+    std::vector<std::pair<std::size_t, std::size_t>> waiting_;   ///< their placeholders: (place in items_, id)
     std::vector<PyObject*> roots_;
     std::unordered_map<std::string, PyObject*> names_;
 
@@ -824,7 +825,7 @@ class PyBuilder : public Builder {
                 throw py::error_already_set();
             }
         } else {
-            f.items.push_back(o);
+            items_.push_back(o);
         }
     }
 };

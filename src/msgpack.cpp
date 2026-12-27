@@ -24,6 +24,7 @@
 #include <limits>
 
 #include "jdai/bjdata.hpp"
+#include "jdai/builder.hpp"
 #include "threads.hpp"
 
 namespace jdai {
@@ -418,6 +419,152 @@ struct MpReader {
                 throw Error("msgpack: an unknown type byte", p - 1);
         }
     }
+
+    // ---- into a builder: containers, text and numbers here, the rest through the Value readers ----
+
+    void emit(std::size_t& p, Builder& b) {
+        need(p, 1);
+        const std::uint8_t c = s[p];
+
+        // what holds no other value needs no check of the stack
+        if (depth < o.max_depth && (c <= 0x7F || c >= 0xE0 || c == 0xCB || (c & 0xE0) == 0xA0)) {
+            ++p;
+            plain(c, p, b);
+            return;
+        }
+
+        stack_guard([&]() {
+            emit_here(p, b);
+        });
+    }
+
+    void emit_here(std::size_t& p, Builder& b) {
+        if (++depth > o.max_depth) {
+            throw Error("msgpack: the data are nested too deeply", p);
+        }
+
+        const std::uint8_t c = s[p++];
+
+        if ((c & 0xF0) == 0x80) {
+            map_to(p, c & 0x0F, b);
+        } else if ((c & 0xF0) == 0x90) {
+            list_to(p, c & 0x0F, b);
+        } else if (c == 0xDC || c == 0xDD) {
+            list_to(p, be(p, c == 0xDC ? 2 : 4), b);
+        } else if (c == 0xDE || c == 0xDF) {
+            map_to(p, be(p, c == 0xDE ? 2 : 4), b);
+        } else if (c == 0xC1) {
+            extended_to(p, b);
+        } else {
+            plain(c, p, b);
+        }
+
+        --depth;
+    }
+
+    /** @brief A value that is no container, its type byte c read */
+    void plain(std::uint8_t c, std::size_t& p, Builder& b) {
+        if (c <= 0x7F) {
+            b.uinteger(c, DType::UInt8);
+        } else if (c >= 0xE0) {
+            b.integer(static_cast<std::int8_t>(c), DType::Int8);
+        } else if ((c & 0xE0) == 0xA0) {
+            text_to(p, c & 0x1F, b);
+        } else if (c == 0xCB) {
+            const std::uint64_t u = be(p, 8);
+            double d;
+            std::memcpy(&d, &u, 8);
+            b.real(d, DType::Double);
+        } else if (c >= 0xD9 && c <= 0xDB) {
+            text_to(p, be(p, c == 0xD9 ? 1 : c == 0xDA ? 2 : 4), b);
+        } else {
+            --p;
+            jdai::emit(value_inner(p), b);  // the other numbers, booleans, nil, bin and ext
+        }
+    }
+
+    void text_to(std::size_t& p, std::uint64_t len, Builder& b) {
+        need(p, len);
+        const char* t = reinterpret_cast<const char*>(s + p);
+        p += static_cast<std::size_t>(len);
+        b.string(t, static_cast<std::size_t>(len));
+    }
+
+    void key_to(std::size_t& p, Builder& b) {
+        need(p, 1);
+        const std::uint8_t c = s[p];
+
+        if ((c & 0xE0) == 0xA0 || c == 0xD9) {
+            ++p;
+            const std::uint64_t len = c == 0xD9 ? be(p, 1) : c & 0x1F;
+            need(p, len);
+            const char* t = reinterpret_cast<const char*>(s + p);
+            p += static_cast<std::size_t>(len);
+            b.key(t, static_cast<std::size_t>(len));
+        } else {
+            const std::string k = map_key(p);
+            b.key(k.data(), k.size());
+        }
+    }
+
+    void list_to(std::size_t& p, std::uint64_t len, Builder& b) {
+        if (len > n - p) {
+            throw Error("msgpack: an array longer than the data", p);
+        }
+
+        b.begin_array(static_cast<std::size_t>(len));
+
+        for (std::uint64_t k = 0; k < len; ++k) {
+            emit(p, b);
+        }
+
+        b.end_array();
+    }
+
+    void map_to(std::size_t& p, std::uint64_t len, Builder& b) {
+        if (len > n - p) {
+            throw Error("msgpack: a map longer than the data", p);
+        }
+
+        b.begin_object(static_cast<std::size_t>(len));
+
+        for (std::uint64_t k = 0; k < len; ++k) {
+            key_to(p, b);
+            emit(p, b);
+        }
+
+        b.end_object();
+    }
+
+    /** @brief After 0xc1: a container of unknown length, or what extended() reads */
+    void extended_to(std::size_t& p, Builder& b) {
+        need(p, 1);
+
+        if (s[p] == 0xC3) {
+            ++p;
+            b.begin_array(0);
+
+            while (!end_marker(p, 0xC2)) {
+                emit(p, b);
+            }
+
+            p += 2;
+            b.end_array();
+        } else if (s[p] == 0x01) {
+            ++p;
+            b.begin_object(0);
+
+            while (!end_marker(p, 0x00)) {
+                key_to(p, b);
+                emit(p, b);
+            }
+
+            p += 2;
+            b.end_object();
+        } else {
+            jdai::emit(extended(p), b);
+        }
+    }
 };
 
 struct MpWriter {
@@ -786,6 +933,19 @@ Value parse_msgpack(const std::uint8_t* p, std::size_t n, const ReadOptions& o) 
     }
 
     return docs.size() == 1 ? docs[0] : Value::array(std::move(docs));
+}
+
+void parse_msgpack(const std::uint8_t* p, std::size_t n, Builder& b, const ReadOptions& o) {
+    MpReader r(p, n, o);
+    std::size_t at = 0;
+
+    if (!n) {
+        throw Error("msgpack: no data");
+    }
+
+    while (at < n) {
+        r.emit(at, b);
+    }
 }
 
 std::string dump_msgpack(const Value& v, bool doubles_as_int, bool packed) {

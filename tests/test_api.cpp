@@ -786,4 +786,24 @@ TEST(stream_pieces) {
     }
 }
 
+TEST(msgpack_builder_same_as_value) {
+    Value v = Value::object();
+    v.append("n", Value::array({Value(1), Value(-5), Value(300), Value(1.5), Value(), Value(true)}));
+    v.append("t", Value(std::string(300, 'x')));
+    v.append("o", Value::array({Value::object(), Value::array(), Value::array({Value::array({Value("a")})})}));
+    v.append("a", Value(NDArray::make(DType::UInt8, {std::uint64_t(5)})));
+    const std::string b = dump_msgpack(v), two = b + b;
+    ValueBuilder one, both;
+    parse_msgpack(reinterpret_cast<const std::uint8_t*>(b.data()), b.size(), one);
+    CHECK(one.complete() && one.roots().size() == 1);
+    CHECK(dump_msgpack(one.roots()[0]) == b);
+    parse_msgpack(reinterpret_cast<const std::uint8_t*>(two.data()), two.size(), both);
+    CHECK(both.roots().size() == 2 && dump_msgpack(both.roots()[1]) == b);
+
+    for (std::size_t k = 0; k < b.size(); ++k) {
+        ValueBuilder cut;
+        CHECK_THROWS(parse_msgpack(reinterpret_cast<const std::uint8_t*>(b.data()), k, cut));
+    }
+}
+
 JDAI_TEST_MAIN

@@ -102,6 +102,8 @@ class Builder {
 /** @brief Parse BJData (UBJSON with o.ubjson) into a builder: each root, in turn, at the top level.
  *  o.mmap is not filled on this path */
 void parse_bjdata(const std::uint8_t* p, std::size_t n, Builder& b, const ReadOptions& o = ReadOptions());
+/** @brief Parse MessagePack into a builder: each root, in turn, at the top level */
+void parse_msgpack(const std::uint8_t* p, std::size_t n, Builder& b, const ReadOptions& o = ReadOptions());
 /** @brief Parse JSON text into a builder: each root, in turn, at the top level (o.numeric_arrays and
  *  o.mmap do not apply) */
 void parse_json(const char* p, std::size_t n, Builder& b, const JsonReadOptions& o = JsonReadOptions());
