@@ -1776,8 +1776,8 @@ py::object py_mmap(py::object path, bool scan) {
 // ----------------------------------------------------------------------
 
 /** @brief Writes dicts, lists, str, int, float, bool and None directly, as the Value path would write
- *  them; hands everything else (numpy arrays, lists that may become enumerations or structures of
- *  arrays, unusual types) over as a Value, so the bytes are the same either way */
+ *  them; hands everything else (numpy arrays, structures of arrays with more than plain values,
+ *  unusual types) over as a Value, so the bytes are the same either way */
 class PyBjdataWriter {
   public:
     PyBjdataWriter(BjdataStream& s, FromPython& fp, const SaveOptions& o, bool table)
@@ -1799,7 +1799,7 @@ class PyBjdataWriter {
             Py_ssize_t pos = 0;
 
             std::vector<std::pair<PyObject*, Value>> enums;   // members made enumerations here
-            std::vector<PyObject*> lists;   // members written here as lists
+            std::vector<PyObject*> lists;   // lists written here
 
             while (PyDict_Next(p, &pos, &k, &v)) {
                 Value e;
@@ -1808,7 +1808,7 @@ class PyBjdataWriter {
 
                 if (isenum && !e.is_null()) {
                     enums.push_back(std::make_pair(v, std::move(e)));
-                } else if (list && !isenum && !hand_over(v, true)) {
+                } else if (list && !isenum && !holds_arrays(v)) {
                     lists.push_back(v);
                 } else if (isenum || list || !writes_itself(v)) {
                     given.push_back(v);
@@ -1853,7 +1853,7 @@ class PyBjdataWriter {
 
                     ++next;
                 } else if (nextlist < lists.size() && lists[nextlist] == v) {
-                    list_items(v, 1);
+                    list(v, 1, true, path);
                     ++nextlist;
                 } else {
                     any(v, 1, &path);
@@ -1866,7 +1866,15 @@ class PyBjdataWriter {
             return;
         }
 
-        if (PyList_CheckExact(p) && !hand_over(p)) {
+        Records t;
+        const Form f = PyList_CheckExact(p) ? form(p, false, t) : Given;
+
+        if (f == Table) {
+            write_table(t);
+            return;
+        }
+
+        if (f == Items) {
             const Py_ssize_t n = PyList_GET_SIZE(p);
             put('[');
 
@@ -2027,7 +2035,7 @@ class PyBjdataWriter {
         s_.value(v, member);
     }
 
-    /** @brief Whether any() writes p itself at the top level (else it gives it to the Value path) */
+    /** @brief Whether any() writes p, no list, itself at the top level (else it gives it to the Value path) */
     bool writes_itself(PyObject* p) const {
         if (plain_scalar(p)) {
             if (PyLong_CheckExact(p)) {
@@ -2044,7 +2052,28 @@ class PyBjdataWriter {
             return true;
         }
 
-        return PyDict_CheckExact(p) || (PyList_CheckExact(p) && !hand_over(p));
+        return PyDict_CheckExact(p);
+    }
+
+    /** @brief Whether a list (no enumeration) is for the Value path, told from its first item where that
+     *  is plain: list() has the last word */
+    bool holds_arrays(PyObject* l) const {
+        if (PyList_GET_SIZE(l) > 0 && PyDict_CheckExact(PyList_GET_ITEM(l, 0))) {
+            PyObject* k, *v;
+            Py_ssize_t pos = 0;
+            bool plain = true;
+
+            while (plain && PyDict_Next(PyList_GET_ITEM(l, 0), &pos, &k, &v)) {
+                plain = plain_scalar(v) || PyDict_CheckExact(v) || PyList_CheckExact(v);
+            }
+
+            if (plain) {
+                return false;
+            }
+        }
+
+        Records t;
+        return form(l, true, t) == Given;
     }
 
     /** @brief None, bool, int, float or str (exactly those types) */
@@ -2218,17 +2247,47 @@ class PyBjdataWriter {
         return PyUnicode_Check(x) || x == Py_None;
     }
 
-    /** @brief Whether the Value path may write a list differently: an enumeration, or a structure
-     *  of arrays (records with the same keys) */
-    bool hand_over(PyObject* l, bool enums_checked = false) const {
+    /** @brief How a list is written */
+    enum Form {
+        Items,                              ///< as a list of its items
+        Table,                              ///< as a structure of arrays, by write_table
+        Given                               ///< as the Value path decides
+    };
+
+    struct Field;
+
+    /** @brief Records of the same members: a field each; the values record by record (borrowed) */
+    struct Records {
+        std::size_t n = 0;                  ///< records
+        std::vector<PyObject*> cells;
+        std::vector<Field> fields;
+    };
+
+    /** @brief A column of a structure of arrays, of the kinds the writer's soa_fields makes from plain
+     *  values */
+    struct Field {
+        enum Kind { Bool, Int, Float, FixedText, DictText, OffsetText, Sub } kind = Bool;
+        PyObject* name = nullptr;
+        char marker = 'U';                  ///< Int: its type; DictText, OffsetText: the index type
+        int width = 1;                      ///< bytes of a value or index
+        std::size_t fixed = 0;              ///< FixedText: the bytes of each
+        std::vector<PyObject*> dict;        ///< DictText: the distinct strings, in first-seen order
+        std::vector<std::uint32_t> codes;   ///< DictText: each record's
+        std::unique_ptr<Records> sub;
+    };
+
+    /** @brief Whether the Value path may write a list differently than as its items: an enumeration,
+     *  or a structure of arrays (records with the same keys); t: the latter, when it is made of plain
+     *  values */
+    Form form(PyObject* l, bool enums_checked, Records& t) const {
         const Py_ssize_t n = PyList_GET_SIZE(l);
 
         if (!enums_checked && enum_candidate(l) && enumerated(l)) {
-            return true;
+            return Given;
         }
 
         if (o_.binary.soa == WriteOptions::SoAOff || o_.binary.soa_records_only || n < 2) {
-            return false;
+            return Items;
         }
 
         PyObject* first = PyList_GET_ITEM(l, 0);
@@ -2241,11 +2300,12 @@ class PyBjdataWriter {
                 x = PyList_Check(x) ? PyList_GET_ITEM(x, 0) : PyTuple_GET_ITEM(x, 0);
             }
 
-            return !plain_scalar(x) && !PyList_Check(x) && !PyTuple_Check(x);   // records, or what may encode as one
+            // records, or what may encode as one
+            return !plain_scalar(x) && !PyList_Check(x) && !PyTuple_Check(x) ? Given : Items;
         }
 
         if (!PyDict_Check(first)) {
-            return !plain_scalar(first);    // an array (an annotation once encoded) or other: the Value path
+            return plain_scalar(first) ? Items : Given;   // an array (an annotation once encoded) or other: the Value path
         }
 
         // a list in the first record (most lists of nested records end here)
@@ -2254,39 +2314,101 @@ class PyBjdataWriter {
 
         while (PyDict_Next(first, &pos, &k, &v)) {
             if (PyList_CheckExact(v) && !(enum_candidate(v) && enumerated(v))) {
-                return false;
+                return Items;
             }
         }
 
         // then the first records, then all of them
         std::vector<PyObject*> recs;
 
-        for (Py_ssize_t r = 0; r < std::min<Py_ssize_t>(n, 4); ++r) {
-            recs.push_back(PyList_GET_ITEM(l, r));
-        }
-
-        if (!columns(recs, 0, n > 4)) {
-            return false;
-        }
-
-        if (n > 4) {
-            recs.resize(static_cast<std::size_t>(n));
-
-            for (Py_ssize_t r = 4; r < n; ++r) {
-                recs[static_cast<std::size_t>(r)] = PyList_GET_ITEM(l, r);
+        if (n > 8) {
+            for (Py_ssize_t r = 0; r < 4; ++r) {
+                recs.push_back(PyList_GET_ITEM(l, r));
             }
 
-            return columns(recs, 0, false);
+            Records few;
+            const Form q = records(recs, 0, true, few);
+
+            if (q != Table) {
+                return q;
+            }
         }
 
-        return true;
+        recs.resize(static_cast<std::size_t>(n));
+
+        for (Py_ssize_t r = 0; r < n; ++r) {
+            recs[static_cast<std::size_t>(r)] = PyList_GET_ITEM(l, r);
+        }
+
+        const Form q = records(recs, 0, false, t);
+        return q == Table && o_.binary.soa == WriteOptions::SoARow ? Given : q;   // (row by row: the Value path)
     }
 
-    /** @brief Whether values may be a column of a structure of arrays, as the writer's soa_fields
-     *  decides it: false only when they certainly are not (it then writes the records as they are);
-     *  true also for values whose form only the Value path knows (arrays, subclasses ...).
-     *  part: more records follow these */
-    bool column(PyObject* const* col, std::size_t n, std::size_t step, int depth, bool part) const {
+    /** @brief What dicts are together, as the writer's soa() decides it: Items when they certainly are
+     *  no structure of arrays; Given when only the Value path knows (arrays, subclasses ...). part:
+     *  more records follow these (nothing but the Form is found) */
+    Form records(const std::vector<PyObject*>& recs, int depth, bool part, Records& t) const {
+        if (depth > 16) {
+            return Given;
+        }
+
+        PyObject* k, *v;
+        t.n = recs.size();
+
+        if (PyDict_CheckExact(recs[0])) {
+            t.fields.reserve(static_cast<std::size_t>(PyDict_Size(recs[0])));
+        }
+
+        for (std::size_t r = 0; r < recs.size(); ++r) {
+            if (!PyDict_CheckExact(recs[r])) {
+                return Given;
+            }
+
+            if (r == 1) {
+                t.cells.reserve(recs.size() * t.fields.size());
+            }
+
+            Py_ssize_t pos = 0;
+            std::size_t i = 0;
+
+            while (PyDict_Next(recs[r], &pos, &k, &v)) {
+                if (!PyUnicode_CheckExact(k)) {
+                    return Given;           // a name made from it
+                }
+
+                if (r == 0) {
+                    t.fields.emplace_back();
+                    t.fields.back().name = k;
+                } else if (i >= t.fields.size() || (k != t.fields[i].name && PyUnicode_Compare(k, t.fields[i].name) != 0)) {
+                    return Items;
+                }
+
+                t.cells.push_back(v);
+                ++i;
+            }
+
+            if (i != t.fields.size() || i == 0) {
+                return Items;
+            }
+        }
+
+        Form all = Table;
+
+        for (std::size_t f = 0; f < t.fields.size(); ++f) {
+            const Form q = column(&t.cells[f], t.n, t.fields.size(), depth, part, t.fields[f]);
+
+            if (q == Items) {
+                return Items;
+            }
+
+            all = q == Given ? Given : all;
+        }
+
+        return all;
+    }
+
+    /** @brief records() for one member's values */
+    Form column(PyObject* const* col, std::size_t n, std::size_t step, int depth, bool part, Field& f) const {
         PyObject* first = nullptr;          // the first that is not None
         bool none = false;
 
@@ -2295,94 +2417,366 @@ class PyBjdataWriter {
 
             if (x == Py_None) {
                 none = true;
+            } else if (first && Py_TYPE(x) == Py_TYPE(first)) {
+                continue;
             } else if (PyList_CheckExact(x)) {
-                if (!enum_candidate(x) || !enumerated(x)) {
-                    return false;           // a list stays one: no field holds it
-                }
-
-                return true;                // an object, once encoded
+                // a list stays one, and no field holds it; an enumeration is an object once encoded
+                return enum_candidate(x) && enumerated(x) ? Given : Items;
             } else if (!plain_scalar(x) && !PyDict_CheckExact(x)) {
-                return true;
-            } else if (!first) {
+                return Given;
+            } else if (first) {
+                return Items;               // of two kinds (an int beside a float, too)
+            } else {
                 first = x;
-            } else if (Py_TYPE(x) != Py_TYPE(first)) {
-                return false;               // of two kinds (an int beside a float, too)
             }
         }
 
         if (!first) {
-            return part;                    // only None: no field, but the records to come may have values
+            return part ? Table : Items;    // only None: no field, but the records to come may have values
         }
 
-        if (PyUnicode_CheckExact(first)) {
-            return !none;                   // text has no null
+        if (none && (PyUnicode_CheckExact(first) || PyDict_CheckExact(first))) {
+            return Items;                   // these have no null
         }
 
         if (PyDict_CheckExact(first)) {
-            if (none) {
-                return false;
-            }
-
             std::vector<PyObject*> recs(n);
 
             for (std::size_t r = 0; r < n; ++r) {
                 recs[r] = col[r * step];
             }
 
-            return columns(recs, depth + 1, part);
+            f.kind = Field::Sub;
+            f.sub.reset(new Records());
+            return records(recs, depth + 1, part, *f.sub);
         }
 
-        return true;
+        if (part) {
+            return Table;
+        }
+
+        if (PyUnicode_CheckExact(first)) {
+            return text_column(col, n, step, f);
+        }
+
+        if (PyLong_CheckExact(first)) {
+            return int_column(col, n, step, f);
+        }
+
+        f.kind = PyFloat_CheckExact(first) ? Field::Float : Field::Bool;
+        return Table;
     }
 
-    /** @brief column() for each member of dicts; false too when their names differ or there are none */
-    bool columns(const std::vector<PyObject*>& recs, int depth, bool part) const {
-        if (depth > 16) {
-            return true;
+    /** @brief The smallest type that holds all the integers (the writer's int_column) */
+    static Form int_column(PyObject* const* col, std::size_t n, std::size_t step, Field& f) {
+        long long lo = 0, hi = 0;
+
+        for (std::size_t r = 0; r < n; ++r) {
+            if (col[r * step] == Py_None) {
+                continue;
+            }
+
+            int overflow = 0;
+            const long long i = PyLong_AsLongLongAndOverflow(col[r * step], &overflow);
+
+            if (overflow || (i == -1 && PyErr_Occurred())) {
+                PyErr_Clear();
+                return Given;               // beyond int64
+            }
+
+            lo = std::min(lo, i);
+            hi = std::max(hi, i);
         }
 
-        std::vector<PyObject*> names, cells;   // cells: record by record
-        PyObject* k, *v;
+        f.kind = Field::Int;
 
-        for (std::size_t r = 0; r < recs.size(); ++r) {
-            if (!PyDict_CheckExact(recs[r])) {
-                return true;                // the Value path's check
+        if (lo < 0) {
+            f.width = lo >= -128 && hi <= 127 ? 1 : lo >= -32768 && hi <= 32767 ? 2 : lo >= -2147483647LL - 1 && hi <= 2147483647LL ? 4 : 8;
+            f.marker = f.width == 1 ? 'i' : f.width == 2 ? 'I' : f.width == 4 ? 'l' : 'L';
+        } else {
+            f.width = hi < 256 ? 1 : hi < 65536 ? 2 : hi <= 4294967295LL ? 4 : 8;
+            f.marker = hi < 256 ? 'U' : hi < 32768 ? 'I' : hi < 65536 ? 'u' : hi <= 2147483647LL ? 'l' : hi <= 4294967295LL ? 'm' : 'L';
+        }
+
+        return Table;
+    }
+
+    static void index_type(std::uint64_t most, Field& f) {
+        f.width = most <= 255 ? 1 : most <= 65535 ? 2 : most <= 4294967295ULL ? 4 : 8;
+        f.marker = f.width == 1 ? 'U' : f.width == 2 ? 'u' : f.width == 4 ? 'm' : 'M';
+    }
+
+    /** @brief Text of a fixed length, a dictionary's, or with offsets: chosen as the writer's soa_fields
+     *  chooses */
+    Form text_column(PyObject* const* col, std::size_t n, std::size_t step, Field& f) const {
+        const double ratio_max = o_.binary.soa_threshold * static_cast<double>(n);
+        const std::size_t dict_max = ratio_max >= 65535.0 ? 65535 : ratio_max > 0 ? static_cast<std::size_t>(ratio_max) : 0;
+        std::uint64_t maxlen = 0, total = 0;
+        bool few = true;                    // no more distinct strings than a dictionary may have
+        py::object index;                   // of a longer dictionary: string -> code
+
+        for (std::size_t r = 0; r < n; ++r) {
+            PyObject* x = col[r * step];
+            Py_ssize_t len = 0;
+            const char* c = text_of(x, &len);
+
+            if (!c) {
+                PyErr_Clear();
+                return Given;               // lone surrogates
             }
 
-            if (r == 1) {
-                cells.reserve(recs.size() * names.size());
+            maxlen = std::max(maxlen, static_cast<std::uint64_t>(len));
+            total += static_cast<std::uint64_t>(len);
+
+            if (!few) {
+                continue;
             }
 
-            Py_ssize_t pos = 0;
-            std::size_t i = 0;
+            std::size_t code = f.dict.size();
 
-            while (PyDict_Next(recs[r], &pos, &k, &v)) {
-                if (!PyUnicode_CheckExact(k)) {
-                    return true;            // a name made from it
+            if (index) {
+                PyObject* i = PyDict_GetItemWithError(index.ptr(), x);
+
+                if (i) {
+                    code = PyLong_AsSize_t(i);
+                }
+            } else {
+                for (std::size_t d = 0; d < f.dict.size() && code == f.dict.size(); ++d) {
+                    if (f.dict[d] == x || PyUnicode_Compare(f.dict[d], x) == 0) {
+                        code = d;
+                    }
+                }
+            }
+
+            if (code == f.dict.size()) {    // a new one
+                f.dict.push_back(x);
+                few = f.dict.size() <= dict_max;
+
+                if (few && f.dict.size() == 12) {
+                    index = steal(PyDict_New());
+
+                    for (std::size_t d = 0; d < f.dict.size(); ++d) {
+                        add_code(index.ptr(), f.dict[d], d);
+                    }
+                } else if (few && index) {
+                    add_code(index.ptr(), x, code);
+                }
+            }
+
+            f.codes.push_back(static_cast<std::uint32_t>(code));
+        }
+
+        const bool force_offset = o_.binary.soa_threshold == 0;
+
+        if (!force_offset && few && static_cast<double>(f.dict.size()) / static_cast<double>(n) <= o_.binary.soa_threshold) {
+            f.kind = Field::DictText;
+            index_type(f.dict.size(), f);
+        } else if (!force_offset && maxlen <= 255) {
+            f.kind = Field::FixedText;
+            f.fixed = static_cast<std::size_t>(std::max<std::uint64_t>(maxlen, 1));
+        } else {
+            f.kind = Field::OffsetText;
+            index_type(std::max<std::uint64_t>(total, n), f);
+        }
+
+        return Table;
+    }
+
+    static void add_code(PyObject* index, PyObject* text, std::size_t code) {
+        if (PyDict_SetItem(index, text, steal(PyLong_FromSize_t(code)).ptr()) != 0) {
+            throw py::error_already_set();
+        }
+    }
+
+    /** @brief nb little-endian bytes of v */
+    void raw(std::uint64_t v, int nb) {
+        if (sizeof(buf_) - used_ < 8) {
+            flush();
+        }
+
+        char* b = buf_ + used_;
+
+        for (int k = 0; k < nb; ++k) {
+            b[k] = static_cast<char>((v >> (8 * k)) & 0xFF);
+        }
+
+        used_ += static_cast<std::size_t>(nb);
+    }
+
+    /** @brief A structure of arrays, a column after the other, as the writer's soa() makes it */
+    void write_table(const Records& t) {
+        put("{$", 2);
+        schema(t);
+        put('#');
+        count(t.n);
+        write_columns(t);
+        write_texts(t);
+    }
+
+    void schema(const Records& t) {
+        put('{');
+
+        for (const Field& f : t.fields) {
+            key(f.name);
+
+            switch (f.kind) {
+                case Field::Bool:
+                    put('T');
+                    break;
+
+                case Field::Int:
+                    put(f.marker);
+                    break;
+
+                case Field::Float:
+                    put('D');
+                    break;
+
+                case Field::FixedText:
+                    put('S');
+                    count(f.fixed);
+                    break;
+
+                case Field::DictText:
+                    put("[$S#", 4);
+                    count(f.dict.size());
+
+                    for (PyObject* d : f.dict) {
+                        key(d);
+                    }
+
+                    break;
+
+                case Field::OffsetText:
+                    put("[$", 2);
+                    put(f.marker);
+                    put(']');
+                    break;
+
+                case Field::Sub:
+                    schema(*f.sub);
+                    break;
+            }
+        }
+
+        put('}');
+    }
+
+    void write_columns(const Records& t) {
+        const std::size_t step = t.fields.size();
+
+        for (std::size_t k = 0; k < step; ++k) {
+            const Field& f = t.fields[k];
+            PyObject* const* col = &t.cells[k];
+
+            switch (f.kind) {
+                case Field::Bool:
+                    for (std::size_t r = 0; r < t.n; ++r) {
+                        put(col[r * step] == Py_True ? 'T' : 'F');
+                    }
+
+                    break;
+
+                case Field::Int:
+                    for (std::size_t r = 0; r < t.n; ++r) {
+                        PyObject* x = col[r * step];
+                        raw(x == Py_None ? 0 : static_cast<std::uint64_t>(PyLong_AsLongLong(x)), f.width);
+                    }
+
+                    break;
+
+                case Field::Float:
+                    for (std::size_t r = 0; r < t.n; ++r) {
+                        PyObject* x = col[r * step];
+                        const double d = x == Py_None ? 0.0 : PyFloat_AS_DOUBLE(x);
+                        std::uint64_t u;
+                        std::memcpy(&u, &d, 8);
+                        raw(u, 8);
+                    }
+
+                    break;
+
+                case Field::FixedText:
+                    for (std::size_t r = 0; r < t.n; ++r) {   // (at most 255 bytes each)
+                        Py_ssize_t len = 0;
+                        const char* c = text_of(col[r * step], &len);
+
+                        if (sizeof(buf_) - used_ < f.fixed) {
+                            flush();
+                        }
+
+                        std::memcpy(buf_ + used_, c, static_cast<std::size_t>(len));
+                        std::memset(buf_ + used_ + len, 0, f.fixed - static_cast<std::size_t>(len));
+                        used_ += f.fixed;
+                    }
+
+                    break;
+
+                case Field::DictText:
+                    for (std::size_t r = 0; r < t.n; ++r) {
+                        raw(f.codes[r], f.width);
+                    }
+
+                    break;
+
+                case Field::OffsetText:
+                    for (std::size_t r = 0; r < t.n; ++r) {
+                        raw(r, f.width);
+                    }
+
+                    break;
+
+                case Field::Sub:
+                    write_columns(*f.sub);
+                    break;
+            }
+        }
+    }
+
+    /** @brief The offsets and characters of the OffsetText columns, after all columns */
+    void write_texts(const Records& t) {
+        const std::size_t step = t.fields.size();
+
+        for (std::size_t k = 0; k < step; ++k) {
+            const Field& f = t.fields[k];
+
+            if (f.kind == Field::Sub) {
+                write_texts(*f.sub);
+            } else if (f.kind == Field::OffsetText) {
+                std::uint64_t at = 0;
+                Py_ssize_t len = 0;
+                raw(0, f.width);
+
+                for (std::size_t r = 0; r < t.n; ++r) {
+                    text_of(t.cells[r * step + k], &len);
+                    raw(at += static_cast<std::uint64_t>(len), f.width);
                 }
 
-                if (r == 0) {
-                    names.push_back(k);
-                } else if (i >= names.size() || (k != names[i] && PyUnicode_Compare(k, names[i]) != 0)) {
-                    return false;
+                for (std::size_t r = 0; r < t.n; ++r) {
+                    const char* c = text_of(t.cells[r * step + k], &len);
+                    put(c, static_cast<std::size_t>(len));
                 }
-
-                cells.push_back(v);
-                ++i;
-            }
-
-            if (i != names.size() || i == 0) {
-                return false;
             }
         }
+    }
 
-        for (std::size_t f = 0; f < names.size(); ++f) {
-            if (!column(&cells[f], recs.size(), names.size(), depth, part)) {
-                return false;
-            }
+    /** @brief A list in the form it takes */
+    void list(PyObject* p, int depth, bool enums_checked, const std::string& member) {
+        Records t;
+
+        switch (form(p, enums_checked, t)) {
+            case Items:
+                list_items(p, depth);
+                break;
+
+            case Table:
+                write_table(t);
+                break;
+
+            case Given:
+                give(p, depth, member);
+                break;
         }
-
-        return true;
     }
 
     /** @brief A list written as one */
@@ -2504,8 +2898,12 @@ class PyBjdataWriter {
             put('}');
         } else if (depth < 900 && PyList_CheckExact(p) && enum_candidate(p) && enum_or_give(p, depth, member)) {
             // an enumeration, written as jdata_encode makes it (or given to the Value path)
-        } else if (depth < 900 && PyList_CheckExact(p) && !hand_over(p, enum_candidate(p))) {
-            list_items(p, depth);
+        } else if (depth < 900 && PyList_CheckExact(p)) {
+            if (PyList_GET_SIZE(p) < 2 || PyFloat_CheckExact(PyList_GET_ITEM(p, 0)) || PyLong_CheckExact(PyList_GET_ITEM(p, 0))) {
+                list_items(p, depth);       // numbers (as form() would find)
+            } else {
+                list(p, depth, enum_candidate(p), member ? *member : std::string());
+            }
         } else {
             give(p, depth, member ? *member : std::string());
         }

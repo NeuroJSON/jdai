@@ -812,6 +812,40 @@ DIRECT_CASES = [
         "empty": [{}, {}],
         "more": [{"a": 1}] * 5 + [{"a": 1, "b": 2}],
     },
+    # columns of every kind: integer types at their limits, text forms, nested records
+    {
+        "ints%d" % k: [{"i": v} for v in vs]
+        for k, vs in enumerate(
+            [
+                [0, 255],
+                [0, 256],
+                [1, 32768],
+                [1, 65536],
+                [1, 2**31],
+                [1, 2**32],
+                [-128, 127],
+                [-1, 128],
+                [-129, 5],
+                [-1, 40000],
+                [-(2**31), 2**31 - 1],
+                [-1, 2**31],
+                [-(2**63), 2**63 - 1],
+                [None, 7, None],
+                [2**63, 1],
+            ]
+        )
+    },
+    {
+        "dict": [{"t": "ab"[k % 2]} for k in range(12)],
+        "dict300": [{"t": "v%d" % (k % 300)} for k in range(1000)],
+        "fixed": [{"t": "é" * k} for k in range(9)],
+        "offset": [{"t": "z" * (k * 40), "n": k, "s": {"u": "w" * (300 - k)}} for k in range(9)],
+        "blank": [{"t": ""}, {"t": ""}],
+        "surrogates": [{"t": "\udcc3\udca9"}, {"t": "é"}, {"t": "é"}, {"t": "é"}],
+        "sub": [{"a": {"b": {"c": k, "d": None if k else 1.5}}, "e": k > 2} for k in range(7)],
+        "long": [{"i": k, "x": k / 7, "t": "n%d" % k} for k in range(5000)],
+    },
+    [{"a": 1, "b": "x"}, {"a": 2, "b": "y"}],
     {"n": {1: 2, None: 3, True: 4, 2.5: {7: [1]}}, "l": [{1: 2}, {1: 3}]},
     # text around the sizes of the writer's buffers
     {
@@ -833,6 +867,8 @@ DIRECT_CASES = [
         {"compression": "zstd", "compress_min": 0, "mmap": True},
         {"soa": None},
         {"soa": "row", "mmap": True},
+        {"soa_threshold": 0},
+        {"soa_threshold": 1, "mmap": True},
         {"enum": False, "mmap": True},
         {"compression": "zlib", "compress_min": 100},
     ],

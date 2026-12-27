@@ -25829,6 +25829,7 @@ bool skip_bjdata(const std::uint8_t* p, std::size_t n, std::size_t& at, bool ubj
 #include <cstring>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 
@@ -26926,13 +26927,19 @@ struct BjWriter {
 
                     break;
 
-                case SoaField::DictString:
+                case SoaField::DictString: {
+                    std::unordered_map<std::string, std::uint64_t> code;
+
+                    for (std::size_t d = 0; d < fd.dict.size(); ++d) {
+                        code.insert(std::make_pair(fd.dict[d], d));
+                    }
+
                     for (std::size_t r = 0; r < col.size(); ++r) {
-                        const std::string t = col[r]->is_null() ? std::string() : col[r]->str();
-                        le(b, static_cast<std::uint64_t>(std::find(fd.dict.begin(), fd.dict.end(), t) - fd.dict.begin()), static_cast<std::size_t>(marker_bytes(fd.idxtype)));
+                        le(b, code.find(col[r]->str())->second, static_cast<std::size_t>(marker_bytes(fd.idxtype)));   // (no nulls: soa_fields)
                     }
 
                     break;
+                }
 
                 case SoaField::OffsetString: {
                     const std::size_t w = static_cast<std::size_t>(marker_bytes(fd.idxtype));
