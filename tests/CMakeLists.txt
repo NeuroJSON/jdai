@@ -54,13 +54,14 @@ if(JDAI_BUILD_TOOLS)
              -DOUT=${CMAKE_CURRENT_BINARY_DIR}/jdaiconv_cli -P ${CMAKE_CURRENT_SOURCE_DIR}/jdaiconv_cli.cmake)
 endif()
 
+set(JDAI_SH ${CMAKE_CURRENT_SOURCE_DIR}/single_header)
+set(JDAI_SINGLE_INCLUDE ${PROJECT_SOURCE_DIR}/single_include)
+
 # the single headers (single_include/, made by tools/amalgamate.py), built from those files alone: from C++ and
 # C99 (impl.cpp holds the implementation), and the codecs-only header (not with GCC 6: an internal compiler
 # error on the one-file implementation of jdai.hpp)
 if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 6 AND
         CMAKE_CXX_COMPILER_VERSION VERSION_LESS 7))
-set(JDAI_SH ${CMAKE_CURRENT_SOURCE_DIR}/single_header)
-set(JDAI_SINGLE_INCLUDE ${PROJECT_SOURCE_DIR}/single_include)
 add_library(jdai_single_impl OBJECT ${JDAI_SH}/impl.cpp)
 target_include_directories(jdai_single_impl PRIVATE ${JDAI_SINGLE_INCLUDE})
 add_executable(test_single_header ${JDAI_SH}/test_cpp.cpp $<TARGET_OBJECTS:jdai_single_impl>)

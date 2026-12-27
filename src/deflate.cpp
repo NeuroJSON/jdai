@@ -30,10 +30,11 @@
 #endif
 #include <thread>
 
-// AVX2 Adler-32 with per-function target attributes: GCC 4.9+ and clang on x86-64 (GCC 4.8's
-// intrinsics need -mavx2 for the whole file). Included here, at file scope: the intrinsic types
+// AVX2 Adler-32 with per-function target attributes: GCC 6+ and clang on x86-64 (GCC 4.8's intrinsics
+// need -mavx2 for the whole file; with GCC 4.9 and 5, __builtin_cpu_supports leaves a shared library
+// with an undefined __cpu_model, and it cannot be loaded). Included here, at file scope: the intrinsic types
 // declared inside a namespace are hidden from a later <intrin.h> (MinGW) by the include guard
-#if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9))))
+#if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 6))
     #define JDAI_AVX2_ADLER 1
     #include <immintrin.h>
 #else

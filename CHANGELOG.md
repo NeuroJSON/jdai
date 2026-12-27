@@ -37,6 +37,8 @@ recommended for all users. Times are of a Ryzen 9 5900X with 8 threads.
   ("cannot allocate memory in static TLS block"): Python extensions, MEX files, plugins. It loads now.
   The Python wheels, which are not affected, keep the faster access to thread-local data;
   `-DJDAI_TLS_INITIAL_EXEC` turns it on in other builds.
+- **Shared libraries built with GCC 5** — they could not be loaded ("undefined symbol: __cpu_model");
+  they load now, with a slightly slower zlib checksum. GCC 6 and later are not affected.
 
 ## jdai 0.2.3 (Master Qui-Gon Jinn, Update 3)
 
