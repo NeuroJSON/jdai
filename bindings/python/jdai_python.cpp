@@ -214,11 +214,12 @@ class ToPython {
         }
 
         for (std::size_t k = 0; k < strs_.size(); ++k) {
-            Py_XDECREF(strs_[k].second);
+            Py_XDECREF(strs_[k].o);
         }
     }
 
     py::object operator()(const Value& v) {
+        ++turn_;                            // strings of values converted before may be gone
         return steal(convert(v, 0));
     }
 
@@ -342,29 +343,39 @@ class ToPython {
     /**
      * @brief A str for a string; copies of a Value share their string, so a list made of the same
      * few (an enumeration read back) gets the same few str objects: a small cache keyed by the
-     * string's address (one compare per string, nothing kept for strings seen once)
+     * string's address (one compare per string, nothing kept for strings seen once). An address
+     * tells a string only while its Value lives: the cache holds for one conversion (turn_)
      */
     PyObject* string(const std::string& t) {
-        const std::size_t slot = (reinterpret_cast<std::uintptr_t>(&t) >> 4) & (kStrSlots - 1);
+        Str& s = strs_[(reinterpret_cast<std::uintptr_t>(&t) >> 4) & (kStrSlots - 1)];
 
-        if (strs_[slot].first == &t) {
-            Py_INCREF(strs_[slot].second);
-            return strs_[slot].second;
+        if (s.t == &t && s.turn == turn_) {
+            Py_INCREF(s.o);
+            return s.o;
         }
 
         PyObject* o = PyUnicode_DecodeUTF8(t.data(), static_cast<Py_ssize_t>(t.size()), "surrogateescape");
 
         if (o) {
-            Py_XDECREF(strs_[slot].second);
+            Py_XDECREF(s.o);
             Py_INCREF(o);
-            strs_[slot] = std::make_pair(&t, o);
+            s.t = &t;
+            s.o = o;
+            s.turn = turn_;
         }
 
         return o;
     }
 
+    struct Str {
+        const std::string* t = nullptr;
+        PyObject* o = nullptr;
+        std::uint64_t turn = 0;             ///< the conversion it was made in
+    };
+
     static const std::size_t kStrSlots = 4096;
-    std::vector<std::pair<const std::string*, PyObject*>> strs_ = std::vector<std::pair<const std::string*, PyObject*>>(kStrSlots, std::make_pair(nullptr, nullptr));
+    std::vector<Str> strs_ = std::vector<Str>(kStrSlots);
+    std::uint64_t turn_ = 0;
 
     /** @brief A member name: borrowed from the cache */
     PyObject* name(const std::string& k) {

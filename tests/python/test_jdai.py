@@ -897,6 +897,23 @@ def test_member_names_alike():
     assert list(y[1]) == list(docs[1][1])
 
 
+def test_strings_of_values_at_reused_addresses():
+    # texts of a value freed before the next one is converted: never those of the one before
+    def enum(*w):
+        return {"a": [w[i % len(w)] for i in range(40)]}
+
+    def table(c):
+        return [{"i": i, "t": "%s%d" % (c, i)} for i in range(5)]
+
+    roots = [enum("red", "blue"), enum("cat", "dog"), enum("x", "y", "z")]
+    for fmt, none in (("bjdata", b""), ("json", ""), ("msgpack", b"")):
+        many = none.join(jdai.dumps(r, format=fmt) for r in roots)
+        assert jdai.loads(many, format=fmt) == roots
+    d = [table("a"), 1, table("b"), table("c"), {"z": table("d")}]
+    for decode in (True, False):
+        assert jdai.loads(jdai.dumps(d), decode=decode) == d
+
+
 def test_root_list_locates_containers_only(tmp_path):
     p = str(tmp_path / "l.pmat")
     jdai.save([1, "a", {"x": 1}, [2, 3], 4.5, np.arange(3)], p)
