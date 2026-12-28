@@ -5,7 +5,7 @@
 - **Copyright:** (C) 2026 Qianqian Fang \<q.fang at neu.edu\>
 - **License:** BSD 3-Clause License or GNU General Public License version 3 or later, at your
   choice; see LICENSE_BSD.txt and LICENSE_GPLv3.txt
-- **Version:** 0.3.0 (Master Mace Windu)
+- **Version:** 0.3.1 (Master Mace Windu)
 - **URL:** https://neurojson.org/Page/jdai
 - **Github:** https://github.com/NeuroJSON/jdai
 - **Acknowledgement:** This project is part of the [NeuroJSON project](https://neurojson.org)
@@ -44,8 +44,12 @@
 
 ## What's New
 
-jdai 0.3.0 (Master Mace Windu) loads and saves faster, above all from Python, and fixes bugs of
-0.2.3; upgrading is recommended for all users. Compared to 0.2.3:
+jdai 0.3.1 (Master Mace Windu) is 0.3.0 with one fix: an array without elements but with a billion
+empty rows, which a file of a few bytes can declare, is an error where it would be written as plain
+lists, and no longer takes gigabytes of memory.
+
+Version 0.3.0 loads and saves faster, above all from Python, and fixes bugs of 0.2.3; upgrading is
+recommended for all users. Compared to 0.2.3:
 
 - **Faster compressed arrays** — 256 MiB of shuffled doubles load in 41-44 ms with lz4, zstd or zlib
   (0.2.3: 71-87).
