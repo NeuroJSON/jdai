@@ -23,6 +23,7 @@
 #include <cstring>
 #include <limits>
 
+#include "bits.hpp"
 #include "jdai/bjdata.hpp"
 #include "jdai/builder.hpp"
 #include "threads.hpp"
@@ -749,6 +750,10 @@ struct MpWriter {
         if (packed) {
             typed(a);
             return;
+        }
+
+        if (bits::too_many_empty_rows(a.dims)) {
+            throw Error("msgpack: an array without elements has too many empty rows for lists");
         }
 
         std::uint64_t k = 0;

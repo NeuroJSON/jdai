@@ -2,6 +2,13 @@
 
 The newest release comes first; the [README](README.md) introduces jdai.
 
+## Unreleased
+
+- **Empty arrays from hostile files** — a file of a few bytes can declare an array without elements but
+  with a billion empty rows (`1000000000 x 0`). To write it as plain lists, in JSON, MessagePack or
+  UBJSON without JData annotations (`--raw`), asked for gigabytes of memory; above 2^20 lists it is now
+  an error. With annotations, and in BJData, such arrays are read and written as before.
+
 ## jdai 0.3.0 (Master Mace Windu)
 
 Faster loads and saves, above all from Python, smaller chunk indexes, and bug fixes; upgrading is

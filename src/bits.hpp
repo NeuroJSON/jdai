@@ -5,8 +5,8 @@
  * \file    bits.hpp
  * @brief   Bit scans for GCC/Clang and MSVC: trailing zeros of a 64-bit word, the highest set bit
  *          of a 32-bit one (both for nonzero arguments); little-endian integers appended to a byte
- *          vector; the element count of array dimensions, checked against kMaxElements; doubles
- *          to 64-bit integers without undefined behaviour
+ *          vector; the element count of array dimensions, checked against kMaxElements; the
+ *          empty rows that dimensions stand for; doubles to 64-bit integers without undefined behaviour
  */
 
 #pragma once
@@ -76,6 +76,28 @@ inline bool dims_product(const std::vector<std::uint64_t>& d, std::uint64_t& n) 
     }
 
     return true;
+}
+
+/** @brief The most empty rows a structure-of-arrays may have, or an array without elements that is
+ *  written as lists, and the most zero-length elements a counted UBJSON array may have beyond the bytes left */
+const std::uint64_t kMaxEmptyRows = std::uint64_t(1) << 20;
+
+/** @brief Whether an array of these dimensions has no elements and yet stands for more than
+ *  kMaxEmptyRows lists: {1000000000, 0} is a billion of them, and a file of a few bytes can declare it */
+inline bool too_many_empty_rows(const std::vector<std::uint64_t>& d) {
+    std::uint64_t rows = 1, lists = 0;
+
+    for (std::size_t k = 0; k < d.size(); ++k) {
+        if (d[k] == 0) {
+            return lists > kMaxEmptyRows;
+        }
+
+        // (past the limit, the exact number does not matter)
+        rows = d[k] > kMaxEmptyRows || rows > kMaxEmptyRows ? kMaxEmptyRows + 1 : rows * d[k];
+        lists = lists > kMaxEmptyRows ? lists : lists + rows;
+    }
+
+    return false;
 }
 
 /** @brief d as an int64, toward zero; the nearest limit when it is out of range, 0 for NaN (a plain

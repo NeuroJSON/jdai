@@ -22,6 +22,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "bits.hpp"
 #include "fileio.hpp"
 #include "jdai/bjdata.hpp"
 #include "jdai/mmap.hpp"
@@ -424,6 +425,11 @@ struct BjWriter {
     void nested(const NDArray& a0) {
         const NDArray a = a0.order == Order::RowMajor || a0.order_free() ? a0 : a0.to_order(Order::RowMajor);
         std::vector<std::uint64_t> dims = a.dims;
+
+        if (bits::too_many_empty_rows(a.dims)) {
+            throw Error("bjdata: an array without elements has too many empty rows for lists");
+        }
+
         std::uint64_t k = 0;
         nested_level(a, dims, 0, k);
     }

@@ -1554,4 +1554,32 @@ TEST(errors_keep_the_callers_registers) {
 }
 #endif
 
+// an array without elements can stand for a billion empty rows in a file of a few bytes: as lists it
+// is an error, as an annotation or a typed array it is as small as it was
+TEST(empty_rows_as_lists) {
+    const char head[] = "[$U#[l\x00\xCA\x9A\x3BU\x00]";
+    const Value v = parse_bjdata(reinterpret_cast<const std::uint8_t*>(head), sizeof(head) - 1);
+    CHECK(v.is_ndarray() && v.nd().dims.size() == 2 && v.nd().dims[0] == 1000000000 && v.nd().numel() == 0);
+    CHECK_THROWS(dump_json(v));
+    CHECK_THROWS(dump_msgpack(v));
+    CHECK(dump_yaml(v).size() < 100);
+    WriteOptions ubj;
+    ubj.ubjson = true;
+    CHECK_THROWS(dump_bjdata(v, ubj));
+    CHECK(dump_bjdata(v).size() < 40);
+    EncodeOptions notes;
+    notes.annotate = true;
+    CHECK(dump_json(jdata_encode(v, notes)).size() < 100);
+
+    // booleans have no typed form in BJData
+    CHECK_THROWS(dump_bjdata(Value(NDArray::make(DType::Bool, {1000000000, 0}))));
+
+    // the lists of every level count, and those after a dimension of 0 do not
+    CHECK_THROWS(dump_json(Value(NDArray::make(DType::UInt8, {1024, 1024, 0}))));
+    CHECK(dump_json(Value(NDArray::make(DType::UInt8, {0, 1000000000}))) == "[]");
+    CHECK(dump_json(Value(NDArray::make(DType::UInt8, {3, 0, 1000000000}))) == "[[],[],[]]");
+    CHECK(dump_json(Value(NDArray::make(DType::UInt8, {1 << 20, 0}))).size() == (std::size_t(3) << 20) + 1);
+    CHECK_THROWS(dump_json(Value(NDArray::make(DType::UInt8, {(1 << 20) + 1, 0}))));
+}
+
 JDAI_TEST_MAIN

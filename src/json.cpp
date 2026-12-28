@@ -21,6 +21,7 @@
 #include <cstring>
 #include <limits>
 
+#include "bits.hpp"
 #include "fast_float/fast_float.h"
 #include "fileio.hpp"
 #include "jdai/bjdata.hpp"
@@ -1093,6 +1094,10 @@ struct JsonWriter {
         if (a.dtype == DType::Char && a.dims.size() == 1) {
             string(std::string(reinterpret_cast<const char*>(a.bytes()), a.nbytes()));
             return;
+        }
+
+        if (bits::too_many_empty_rows(a.dims)) {
+            throw Error("json: an array without elements has too many empty rows for lists");
         }
 
         std::uint64_t k = 0;
