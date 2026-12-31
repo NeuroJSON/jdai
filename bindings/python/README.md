@@ -258,7 +258,7 @@ Reading needs no option: the codec is named in the file.
 |---|---|---|
 | `"zlib"`, `"gzip"` | DEFLATE. jdai's zlibmt compresses and decompresses in parallel blocks, but writes one standard stream that every zlib reader opens | 1-9 (6) |
 | `"zstd"` | Zstandard (jdai's own coder), smaller files than zlib and fast to decode | 1-19 (3) |
-| `"lz4"`, `"lz4hc"` | LZ4 block format: the fastest to compress and decompress, larger files | lz4hc: 1-12 (8) |
+| `"lz4"`, `"lz4hc"` | LZ4 block format: the fastest to compress and decompress, larger files | lz4hc: 1-12 (8); lz4: below 0, e.g. `-4`, compresses noisy data faster into slightly larger files |
 | `"lzma"`, `"lzip"`, `"xz"` | LZMA: the smallest files of general data, slow | 0-9 (5) |
 | `"labelac"`, `"slabelac"` | experimental lossless coders for label arrays (see [Label volumes](#label-volumes-labelac-and-slabelac)) | |
 | `"base64"` | base64 text of the bytes | line mode |

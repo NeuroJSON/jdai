@@ -2,6 +2,16 @@
 
 The newest release comes first; the [README](README.md) introduces jdai.
 
+## Unreleased
+
+- **Faster compression** — shuffled arrays compress about 1.5 to 3 times faster in memory with lz4 (8 threads),
+  and up to 1.6 times faster with zstd and zlib on regular data: the bytes are shuffled 16 elements at a time
+  (SSE2 on x86-64, NEON on 64-bit ARM), and the chunks of an array share their working buffers. The bytes
+  written are the same. Saving to a file gains less (256 MiB of noisy doubles with lz4: about 10%), as most of
+  that time is spent writing.
+- **lz4 acceleration** — a level below 0 (`compression="lz4", level=-4`) compresses data with little to gain
+  faster, into slightly larger files that every LZ4 reader opens. The default is unchanged.
+
 ## jdai 0.3.1 (Master Mace Windu)
 
 A bug fix, for programs that read files they do not trust.

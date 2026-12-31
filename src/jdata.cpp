@@ -21,6 +21,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -1838,16 +1839,93 @@ struct Encoder {
         return Value::array(std::move(names));
     }
 
+    /** @brief A buffer that grows and is not cleared */
+    struct Room {
+        std::unique_ptr<std::uint8_t[]> data;
+        std::size_t size = 0;
+
+        std::uint8_t* get(std::size_t n) {
+            if (n > size || !data) {
+                data.reset();
+                data.reset(new std::uint8_t[std::max<std::size_t>(n, 1)]);
+                size = n;
+            }
+
+            return data.get();
+        }
+    };
+
+    /** @brief What compressing one chunk needs besides its result, used again for the next chunk */
+    struct Scratch {
+        Room tile, shuffled, packed;
+    };
+
+    /** @brief The Scratches of an array's chunks: as many as chunks are compressed at a time */
+    class ScratchPool {
+      public:
+        /** @brief A Scratch no one else uses, given back at the end of the scope */
+        class Lease {
+          public:
+            explicit Lease(ScratchPool& p) : pool(p) {
+                std::lock_guard<std::mutex> lock(pool.m);
+
+                if (pool.idle.empty()) {
+                    s.reset(new Scratch());
+                } else {
+                    s = std::move(pool.idle.back());
+                    pool.idle.pop_back();
+                }
+            }
+
+            ~Lease() {
+                std::lock_guard<std::mutex> lock(pool.m);
+
+                try {
+                    pool.idle.push_back(std::move(s));
+                } catch (...) {
+                    // no memory to keep it: it is freed
+                }
+            }
+
+            Lease(const Lease&) = delete;
+            Lease& operator=(const Lease&) = delete;
+
+            Scratch* get() const {
+                return s.get();
+            }
+
+          private:
+            ScratchPool& pool;
+            std::unique_ptr<Scratch> s;
+        };
+
+      private:
+        std::mutex m;
+        std::vector<std::unique_ptr<Scratch>> idle;
+    };
+
+    static Value bytes_value(const std::uint8_t* p, std::size_t n) {
+        NDArray b = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, n));
+
+        if (n) {
+            std::memcpy(b.buf.data, p, n);
+        }
+
+        return Value(std::move(b));
+    }
+
     /** @brief Compressed bytes of n bytes of es-byte elements; nx, ny the two fastest dimensions
-     *  (for labelac; 0: one row) */
-    Value payload(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx = 0, std::uint64_t ny = 1) const {
-        codec::Bytes shuffled;
+     *  (for labelac; 0: one row); scratch: buffers to work in (nullptr: its own) */
+    Value payload(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx = 0, std::uint64_t ny = 1,
+                  Scratch* scratch = nullptr) const {
+        Scratch own;
+        Scratch& s = scratch ? *scratch : own;
         std::size_t shuffle = label_codec() ? 0 : o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle);
 
         if (shuffle > 1 && n % shuffle == 0) {
-            shuffled.resize(n);
-            codec::shuffle_bytes(p, shuffled.data(), n / shuffle, shuffle);
-            p = shuffled.data();
+            std::uint8_t* shuffled = s.shuffled.get(n);
+            codec::shuffle_bytes(p, shuffled, n / shuffle, shuffle);
+            p = shuffled;
         }
 
         codec::CodecOptions co;
@@ -1863,6 +1941,13 @@ struct Encoder {
                 if (ms[k] == "labelac" || ms[k] == "slabelac") {
                     bad("labelac and slabelac can only be the first codec applied (the last in the list)");
                 }
+            }
+
+            if (ms.size() == 1 && !o.base64 && (m0 == "lz4" || m0 == "lz4hc") && codec::has_method(m0.c_str())) {
+                // straight into the scratch buffer: no block of the worst size made, cleared and freed
+                const std::size_t room = codec::lz4_bound(n);
+                std::uint8_t* z = s.packed.get(room);
+                return bytes_value(z, codec::lz4_compress_into(p, n, z, room, codec::lz4_level(m0, o.level)));
             }
 
             codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
@@ -1884,13 +1969,7 @@ struct Encoder {
                 return Value(std::string(t.begin(), t.end()));
             }
 
-            NDArray b = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, z.size()));
-
-            if (!z.empty()) {
-                std::memcpy(b.buf.data, z.data(), z.size());
-            }
-
-            return Value(std::move(b));
+            return bytes_value(z.data(), z.size());
         } catch (const std::invalid_argument& e) {
             bad(e.what());
         }
@@ -1935,17 +2014,18 @@ struct Encoder {
 
         std::vector<Value> parts(static_cast<std::size_t>(g->ntiles));
         const DType dt = pre.dtype;
+        ScratchPool pool;
         parallel_jobs(parts.size(), [&](std::size_t c) {
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
-            codec::Bytes tile;
+            const ScratchPool::Lease lease(pool);
             const std::uint8_t* src;
 
             if (g->planes == 1 && g->contiguous(c)) {
                 src = pre.bytes() + static_cast<std::size_t>(g->first(c)) * es;
             } else {
-                tile.resize(tb);
-                g->gather(c, pre.bytes(), tile.data());
-                src = tile.data();
+                std::uint8_t* tile = lease.get()->tile.get(tb);
+                g->gather(c, pre.bytes(), tile);
+                src = tile;
             }
 
             if (o.chunk_constants && constant_tile(src, tb, es, g->planes, dt, parts[c])) {
@@ -1966,7 +2046,7 @@ struct Encoder {
                 }
             }
 
-            parts[c] = payload(src, tb, es, nx, ny);
+            parts[c] = payload(src, tb, es, nx, ny, lease.get());
         });
         m.push_back(std::make_pair(std::string("_ArrayChunks_"), uint_row(cs)));
 

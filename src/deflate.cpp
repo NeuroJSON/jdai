@@ -25,8 +25,20 @@
 #include <new>
 #include <vector>
 
-#if defined(__SSE2__)
+// SSE2: always there on x86-64, where MSVC does not define __SSE2__
+#if defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC))
+    #define JDAI_SSE2 1
     #include <emmintrin.h>
+#else
+    #define JDAI_SSE2 0
+#endif
+
+// 64-bit ARM, little-endian: NEON is always there
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(__AARCH64EB__)
+    #define JDAI_NEON 1
+    #include <arm_neon.h>
+#else
+    #define JDAI_NEON 0
 #endif
 #include <thread>
 
@@ -1787,6 +1799,74 @@ void deflate_raw(const std::uint8_t* p, std::size_t n, int level, bool final, By
 
 namespace {
 
+#if JDAI_SSE2 || JDAI_NEON
+#if JDAI_SSE2
+typedef __m128i Bytes16;
+
+inline Bytes16 load16(const std::uint8_t* p) {
+    return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+}
+
+inline void store16(std::uint8_t* p, Bytes16 x) {
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(p), x);
+}
+
+/** @brief lo, hi: the bytes of a and b taken in turn, the first and the last 16 of them */
+inline void zip16(Bytes16 a, Bytes16 b, Bytes16& lo, Bytes16& hi) {
+    lo = _mm_unpacklo_epi8(a, b);
+    hi = _mm_unpackhi_epi8(a, b);
+}
+#else
+typedef uint8x16_t Bytes16;
+
+inline Bytes16 load16(const std::uint8_t* p) {
+    return vld1q_u8(p);
+}
+
+inline void store16(std::uint8_t* p, Bytes16 x) {
+    vst1q_u8(p, x);
+}
+
+inline void zip16(Bytes16 a, Bytes16 b, Bytes16& lo, Bytes16& hi) {
+    const uint8x16x2_t z = vzipq_u8(a, b);
+    lo = z.val[0];
+    hi = z.val[1];
+}
+#endif
+
+/** @brief Shuffle the elements i to end of ES (2, 4 or 8) bytes, 16 at a time; returns the first
+ *  element not done. Byte b of element u is at u * ES + b: taking the bytes of the two halves of the
+ *  ES registers in turn moves the top bit of that address to the bottom, so that after four rounds
+ *  the four bits of u are the low ones, b * 16 + u */
+template <std::size_t ES>
+std::size_t shuffle_run(const std::uint8_t* src, std::uint8_t* dst, std::size_t count, std::size_t i, std::size_t end) {
+    const std::size_t half = ES / 2;
+
+    for (; i + 16 <= end; i += 16) {
+        Bytes16 x[ES], y[ES];
+
+        for (std::size_t k = 0; k < ES; ++k) {
+            x[k] = load16(src + i * ES + k * 16);
+        }
+
+        for (int round = 0; round < 2; ++round) {
+            for (std::size_t k = 0; k < half; ++k) {
+                zip16(x[k], x[k + half], y[2 * k], y[2 * k + 1]);
+            }
+
+            for (std::size_t k = 0; k < half; ++k) {
+                zip16(y[k], y[k + half], x[2 * k], x[2 * k + 1]);
+            }
+        }
+
+        for (std::size_t k = 0; k < ES; ++k) {
+            store16(dst + k * count + i, x[k]);
+        }
+    }
+
+    return i;
+}
+#endif
 
 } // namespace
 
@@ -1794,7 +1874,20 @@ void shuffle_bytes(const std::uint8_t* src, std::uint8_t* dst, std::size_t count
     // byte b of element i goes to b * count + i; elements in ranges, one range per task
     const std::size_t range = std::size_t(1) << 16, ranges = (count + range - 1) / range;
     on_threads(ranges, [&](std::size_t r) {
-        const std::size_t i0 = r * range, i1 = std::min(count, i0 + range);
+        const std::size_t i1 = std::min(count, r * range + range);
+        std::size_t i0 = r * range;
+
+#if JDAI_SSE2 || JDAI_NEON
+
+        if (es == 8) {
+            i0 = shuffle_run<8>(src, dst, count, i0, i1);
+        } else if (es == 4) {
+            i0 = shuffle_run<4>(src, dst, count, i0, i1);
+        } else if (es == 2) {
+            i0 = shuffle_run<2>(src, dst, count, i0, i1);
+        }
+
+#endif
 
         for (std::size_t b = 0; b < es; ++b) {
             std::uint8_t* d = dst + b * count;
@@ -1812,7 +1905,7 @@ namespace {
  *  8x16, 4x16 or 2x16 byte transpose per 16 elements for the common sizes) */
 void unshuffle_run(const std::uint8_t* const* planes, std::uint8_t* d, std::size_t run, std::size_t es) {
     std::size_t u = 0;
-#if defined(__SSE2__)
+#if JDAI_SSE2
     auto ld = [&](std::size_t b) {
         return _mm_loadu_si128(reinterpret_cast<const __m128i*>(planes[b] + u));
     };

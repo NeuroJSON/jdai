@@ -269,6 +269,10 @@ bool has_method(const char* method) {
     return known(method) && built_in(method);
 }
 
+int lz4_level(const std::string& method, int level) {
+    return method == "lz4" ? std::min(level, 0) : level > 0 ? level : 8;
+}
+
 Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int level, const CodecOptions& o) {
     const std::string m(method);
     check(m);
@@ -295,7 +299,7 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
     }
 
     if (m == "lz4" || m == "lz4hc") {
-        return lz4_compress(p, n, m == "lz4" ? 0 : (level > 0 ? level : 8));
+        return lz4_compress(p, n, lz4_level(m, level));
     }
 
     if (m == "lzma") {

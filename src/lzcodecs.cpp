@@ -181,23 +181,32 @@ size_t mem_write(ISeqOutStreamPtr pp, const void* buf, size_t size) {
 // ----------------------------------------------------------------------
 
 #ifndef JDAI_NO_LZ4
-Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level) {
+std::size_t lz4_bound(std::size_t n) {
     if (n > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE)) {
         throw BadData("the input is too large for an LZ4 block");
     }
 
-    Bytes out(static_cast<std::size_t>(LZ4_compressBound(static_cast<int>(n))));
+    return static_cast<std::size_t>(LZ4_compressBound(static_cast<int>(n)));
+}
+
+std::size_t lz4_compress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t room, int hc_level) {
+    const char* in = reinterpret_cast<const char*>(p);
+    char* out = reinterpret_cast<char*>(dst);
+    const int size = static_cast<int>(n), cap = static_cast<int>(std::min(room, lz4_bound(n)));
     const int k = hc_level > 0
-                  ? LZ4_compress_HC(reinterpret_cast<const char*>(p), reinterpret_cast<char*>(out.data()), static_cast<int>(n),
-                                    static_cast<int>(out.size()), hc_level)
-                  : LZ4_compress_default(reinterpret_cast<const char*>(p), reinterpret_cast<char*>(out.data()),
-                                         static_cast<int>(n), static_cast<int>(out.size()));
+                  ? LZ4_compress_HC(in, out, size, cap, hc_level)
+                  : LZ4_compress_fast(in, out, size, cap, hc_level < 0 ? -std::max(hc_level, -65537) : 1);
 
     if (k <= 0 && n > 0) {
         throw BadData("LZ4 compression failed");
     }
 
-    out.resize(static_cast<std::size_t>(std::max(k, 0)));
+    return static_cast<std::size_t>(std::max(k, 0));
+}
+
+Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level) {
+    Bytes out(lz4_bound(n));
+    out.resize(lz4_compress_into(p, n, out.data(), out.size(), hc_level));
     return out;
 }
 
@@ -239,6 +248,14 @@ bool lz4_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst
     return k >= 0 && static_cast<std::size_t>(k) == size;
 }
 #else
+std::size_t lz4_bound(std::size_t) {
+    absent("lz4");
+}
+
+std::size_t lz4_compress_into(const std::uint8_t*, std::size_t, std::uint8_t*, std::size_t, int) {
+    absent("lz4");
+}
+
 Bytes lz4_compress(const std::uint8_t*, std::size_t, int) {
     absent("lz4");
 }

@@ -1936,8 +1936,15 @@ Bytes gzip_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 
 // The bundled codecs (lzcodecs.cpp): LZ4 blocks, .lzma, .lzip, .xz
 // ----------------------------------------------------------------------
 
-/** @brief A raw LZ4 block; hc_level > 0 uses the high-compression coder */
+/** @brief A raw LZ4 block; hc_level > 0 uses the high-compression coder, hc_level < 0 the fast one with
+ *  an acceleration of -hc_level (LZ4_compress_fast: faster on data that compress little, a larger block) */
 Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level = 0);
+
+/** @brief The most bytes an LZ4 block of n bytes takes; throws BadData when n is too large for one */
+std::size_t lz4_bound(std::size_t n);
+
+/** @brief lz4_compress into the room bytes at dst (lz4_bound(n) are always enough); returns the block's size */
+std::size_t lz4_compress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t room, int hc_level = 0);
 
 /** @brief A raw LZ4 block; `expected` is the decompressed size when known (0: found by growing) */
 Bytes lz4_decompress(const std::uint8_t* p, std::size_t n, std::size_t expected = 0, std::size_t limit = 0);
@@ -2015,9 +2022,12 @@ Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limi
  *  JDAI_WITH_LZ4, JDAI_WITH_LABELAC off), whose functions throw */
 bool has_method(const char* method);
 
+/** @brief The hc_level lz4_compress takes for "lz4" (0, or below 0 its acceleration) or "lz4hc" (default 8) at a level */
+int lz4_level(const std::string& method, int level);
+
 /**
  * @brief Compress by zmat method name; level 0 means the method's default (zlib/gzip 6, lz4hc 8,
- * lzma/lzip/xz 5, zstd 3; for base64 the line mode, default 1). Unknown or unsupported methods
+ * lzma/lzip/xz 5, zstd 3; lz4 below 0: its acceleration, -level; for base64 the line mode, default 1). Unknown or unsupported methods
  * (blosc2*) throw std::invalid_argument; empty input gives empty output.
  */
 Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int level = 0, const CodecOptions& o = CodecOptions());
@@ -6772,8 +6782,20 @@ inline std::uint64_t to_u64(double d) {
 #include <new>
 #include <vector>
 
-#if defined(__SSE2__)
+// SSE2: always there on x86-64, where MSVC does not define __SSE2__
+#if defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC))
+    #define JDAI_SSE2 1
     #include <emmintrin.h>
+#else
+    #define JDAI_SSE2 0
+#endif
+
+// 64-bit ARM, little-endian: NEON is always there
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(__AARCH64EB__)
+    #define JDAI_NEON 1
+    #include <arm_neon.h>
+#else
+    #define JDAI_NEON 0
 #endif
 #include <thread>
 
@@ -8534,6 +8556,74 @@ void deflate_raw(const std::uint8_t* p, std::size_t n, int level, bool final, By
 
 namespace {
 
+#if JDAI_SSE2 || JDAI_NEON
+#if JDAI_SSE2
+typedef __m128i Bytes16;
+
+inline Bytes16 load16(const std::uint8_t* p) {
+    return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+}
+
+inline void store16(std::uint8_t* p, Bytes16 x) {
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(p), x);
+}
+
+/** @brief lo, hi: the bytes of a and b taken in turn, the first and the last 16 of them */
+inline void zip16(Bytes16 a, Bytes16 b, Bytes16& lo, Bytes16& hi) {
+    lo = _mm_unpacklo_epi8(a, b);
+    hi = _mm_unpackhi_epi8(a, b);
+}
+#else
+typedef uint8x16_t Bytes16;
+
+inline Bytes16 load16(const std::uint8_t* p) {
+    return vld1q_u8(p);
+}
+
+inline void store16(std::uint8_t* p, Bytes16 x) {
+    vst1q_u8(p, x);
+}
+
+inline void zip16(Bytes16 a, Bytes16 b, Bytes16& lo, Bytes16& hi) {
+    const uint8x16x2_t z = vzipq_u8(a, b);
+    lo = z.val[0];
+    hi = z.val[1];
+}
+#endif
+
+/** @brief Shuffle the elements i to end of ES (2, 4 or 8) bytes, 16 at a time; returns the first
+ *  element not done. Byte b of element u is at u * ES + b: taking the bytes of the two halves of the
+ *  ES registers in turn moves the top bit of that address to the bottom, so that after four rounds
+ *  the four bits of u are the low ones, b * 16 + u */
+template <std::size_t ES>
+std::size_t shuffle_run(const std::uint8_t* src, std::uint8_t* dst, std::size_t count, std::size_t i, std::size_t end) {
+    const std::size_t half = ES / 2;
+
+    for (; i + 16 <= end; i += 16) {
+        Bytes16 x[ES], y[ES];
+
+        for (std::size_t k = 0; k < ES; ++k) {
+            x[k] = load16(src + i * ES + k * 16);
+        }
+
+        for (int round = 0; round < 2; ++round) {
+            for (std::size_t k = 0; k < half; ++k) {
+                zip16(x[k], x[k + half], y[2 * k], y[2 * k + 1]);
+            }
+
+            for (std::size_t k = 0; k < half; ++k) {
+                zip16(y[k], y[k + half], x[2 * k], x[2 * k + 1]);
+            }
+        }
+
+        for (std::size_t k = 0; k < ES; ++k) {
+            store16(dst + k * count + i, x[k]);
+        }
+    }
+
+    return i;
+}
+#endif
 
 } // namespace
 
@@ -8541,7 +8631,20 @@ void shuffle_bytes(const std::uint8_t* src, std::uint8_t* dst, std::size_t count
     // byte b of element i goes to b * count + i; elements in ranges, one range per task
     const std::size_t range = std::size_t(1) << 16, ranges = (count + range - 1) / range;
     on_threads(ranges, [&](std::size_t r) {
-        const std::size_t i0 = r * range, i1 = std::min(count, i0 + range);
+        const std::size_t i1 = std::min(count, r * range + range);
+        std::size_t i0 = r * range;
+
+#if JDAI_SSE2 || JDAI_NEON
+
+        if (es == 8) {
+            i0 = shuffle_run<8>(src, dst, count, i0, i1);
+        } else if (es == 4) {
+            i0 = shuffle_run<4>(src, dst, count, i0, i1);
+        } else if (es == 2) {
+            i0 = shuffle_run<2>(src, dst, count, i0, i1);
+        }
+
+#endif
 
         for (std::size_t b = 0; b < es; ++b) {
             std::uint8_t* d = dst + b * count;
@@ -8559,7 +8662,7 @@ namespace {
  *  8x16, 4x16 or 2x16 byte transpose per 16 elements for the common sizes) */
 void unshuffle_run(const std::uint8_t* const* planes, std::uint8_t* d, std::size_t run, std::size_t es) {
     std::size_t u = 0;
-#if defined(__SSE2__)
+#if JDAI_SSE2
     auto ld = [&](std::size_t b) {
         return _mm_loadu_si128(reinterpret_cast<const __m128i*>(planes[b] + u));
     };
@@ -9128,6 +9231,10 @@ bool has_method(const char* method) {
     return known(method) && built_in(method);
 }
 
+int lz4_level(const std::string& method, int level) {
+    return method == "lz4" ? std::min(level, 0) : level > 0 ? level : 8;
+}
+
 Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int level, const CodecOptions& o) {
     const std::string m(method);
     check(m);
@@ -9154,7 +9261,7 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
     }
 
     if (m == "lz4" || m == "lz4hc") {
-        return lz4_compress(p, n, m == "lz4" ? 0 : (level > 0 ? level : 8));
+        return lz4_compress(p, n, lz4_level(m, level));
     }
 
     if (m == "lzma") {
@@ -12117,23 +12224,32 @@ size_t mem_write(ISeqOutStreamPtr pp, const void* buf, size_t size) {
 // ----------------------------------------------------------------------
 
 #ifndef JDAI_NO_LZ4
-Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level) {
+std::size_t lz4_bound(std::size_t n) {
     if (n > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE)) {
         throw BadData("the input is too large for an LZ4 block");
     }
 
-    Bytes out(static_cast<std::size_t>(LZ4_compressBound(static_cast<int>(n))));
+    return static_cast<std::size_t>(LZ4_compressBound(static_cast<int>(n)));
+}
+
+std::size_t lz4_compress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t room, int hc_level) {
+    const char* in = reinterpret_cast<const char*>(p);
+    char* out = reinterpret_cast<char*>(dst);
+    const int size = static_cast<int>(n), cap = static_cast<int>(std::min(room, lz4_bound(n)));
     const int k = hc_level > 0
-                  ? LZ4_compress_HC(reinterpret_cast<const char*>(p), reinterpret_cast<char*>(out.data()), static_cast<int>(n),
-                                    static_cast<int>(out.size()), hc_level)
-                  : LZ4_compress_default(reinterpret_cast<const char*>(p), reinterpret_cast<char*>(out.data()),
-                                         static_cast<int>(n), static_cast<int>(out.size()));
+                  ? LZ4_compress_HC(in, out, size, cap, hc_level)
+                  : LZ4_compress_fast(in, out, size, cap, hc_level < 0 ? -std::max(hc_level, -65537) : 1);
 
     if (k <= 0 && n > 0) {
         throw BadData("LZ4 compression failed");
     }
 
-    out.resize(static_cast<std::size_t>(std::max(k, 0)));
+    return static_cast<std::size_t>(std::max(k, 0));
+}
+
+Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level) {
+    Bytes out(lz4_bound(n));
+    out.resize(lz4_compress_into(p, n, out.data(), out.size(), hc_level));
     return out;
 }
 
@@ -12175,6 +12291,14 @@ bool lz4_decompress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst
     return k >= 0 && static_cast<std::size_t>(k) == size;
 }
 #else
+std::size_t lz4_bound(std::size_t) {
+    absent("lz4");
+}
+
+std::size_t lz4_compress_into(const std::uint8_t*, std::size_t, std::uint8_t*, std::size_t, int) {
+    absent("lz4");
+}
+
 Bytes lz4_compress(const std::uint8_t*, std::size_t, int) {
     absent("lz4");
 }
@@ -28865,6 +28989,7 @@ std::string dump_msgpack(const Value& v, bool doubles_as_int, bool packed) {
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -30676,16 +30801,93 @@ struct Encoder {
         return Value::array(std::move(names));
     }
 
+    /** @brief A buffer that grows and is not cleared */
+    struct Room {
+        std::unique_ptr<std::uint8_t[]> data;
+        std::size_t size = 0;
+
+        std::uint8_t* get(std::size_t n) {
+            if (n > size || !data) {
+                data.reset();
+                data.reset(new std::uint8_t[std::max<std::size_t>(n, 1)]);
+                size = n;
+            }
+
+            return data.get();
+        }
+    };
+
+    /** @brief What compressing one chunk needs besides its result, used again for the next chunk */
+    struct Scratch {
+        Room tile, shuffled, packed;
+    };
+
+    /** @brief The Scratches of an array's chunks: as many as chunks are compressed at a time */
+    class ScratchPool {
+      public:
+        /** @brief A Scratch no one else uses, given back at the end of the scope */
+        class Lease {
+          public:
+            explicit Lease(ScratchPool& p) : pool(p) {
+                std::lock_guard<std::mutex> lock(pool.m);
+
+                if (pool.idle.empty()) {
+                    s.reset(new Scratch());
+                } else {
+                    s = std::move(pool.idle.back());
+                    pool.idle.pop_back();
+                }
+            }
+
+            ~Lease() {
+                std::lock_guard<std::mutex> lock(pool.m);
+
+                try {
+                    pool.idle.push_back(std::move(s));
+                } catch (...) {
+                    // no memory to keep it: it is freed
+                }
+            }
+
+            Lease(const Lease&) = delete;
+            Lease& operator=(const Lease&) = delete;
+
+            Scratch* get() const {
+                return s.get();
+            }
+
+          private:
+            ScratchPool& pool;
+            std::unique_ptr<Scratch> s;
+        };
+
+      private:
+        std::mutex m;
+        std::vector<std::unique_ptr<Scratch>> idle;
+    };
+
+    static Value bytes_value(const std::uint8_t* p, std::size_t n) {
+        NDArray b = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, n));
+
+        if (n) {
+            std::memcpy(b.buf.data, p, n);
+        }
+
+        return Value(std::move(b));
+    }
+
     /** @brief Compressed bytes of n bytes of es-byte elements; nx, ny the two fastest dimensions
-     *  (for labelac; 0: one row) */
-    Value payload(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx = 0, std::uint64_t ny = 1) const {
-        codec::Bytes shuffled;
+     *  (for labelac; 0: one row); scratch: buffers to work in (nullptr: its own) */
+    Value payload(const std::uint8_t* p, std::size_t n, std::size_t es, std::uint64_t nx = 0, std::uint64_t ny = 1,
+                  Scratch* scratch = nullptr) const {
+        Scratch own;
+        Scratch& s = scratch ? *scratch : own;
         std::size_t shuffle = label_codec() ? 0 : o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle);
 
         if (shuffle > 1 && n % shuffle == 0) {
-            shuffled.resize(n);
-            codec::shuffle_bytes(p, shuffled.data(), n / shuffle, shuffle);
-            p = shuffled.data();
+            std::uint8_t* shuffled = s.shuffled.get(n);
+            codec::shuffle_bytes(p, shuffled, n / shuffle, shuffle);
+            p = shuffled;
         }
 
         codec::CodecOptions co;
@@ -30701,6 +30903,13 @@ struct Encoder {
                 if (ms[k] == "labelac" || ms[k] == "slabelac") {
                     bad("labelac and slabelac can only be the first codec applied (the last in the list)");
                 }
+            }
+
+            if (ms.size() == 1 && !o.base64 && (m0 == "lz4" || m0 == "lz4hc") && codec::has_method(m0.c_str())) {
+                // straight into the scratch buffer: no block of the worst size made, cleared and freed
+                const std::size_t room = codec::lz4_bound(n);
+                std::uint8_t* z = s.packed.get(room);
+                return bytes_value(z, codec::lz4_compress_into(p, n, z, room, codec::lz4_level(m0, o.level)));
             }
 
             codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
@@ -30722,13 +30931,7 @@ struct Encoder {
                 return Value(std::string(t.begin(), t.end()));
             }
 
-            NDArray b = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, z.size()));
-
-            if (!z.empty()) {
-                std::memcpy(b.buf.data, z.data(), z.size());
-            }
-
-            return Value(std::move(b));
+            return bytes_value(z.data(), z.size());
         } catch (const std::invalid_argument& e) {
             bad(e.what());
         }
@@ -30773,17 +30976,18 @@ struct Encoder {
 
         std::vector<Value> parts(static_cast<std::size_t>(g->ntiles));
         const DType dt = pre.dtype;
+        ScratchPool pool;
         parallel_jobs(parts.size(), [&](std::size_t c) {
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
-            codec::Bytes tile;
+            const ScratchPool::Lease lease(pool);
             const std::uint8_t* src;
 
             if (g->planes == 1 && g->contiguous(c)) {
                 src = pre.bytes() + static_cast<std::size_t>(g->first(c)) * es;
             } else {
-                tile.resize(tb);
-                g->gather(c, pre.bytes(), tile.data());
-                src = tile.data();
+                std::uint8_t* tile = lease.get()->tile.get(tb);
+                g->gather(c, pre.bytes(), tile);
+                src = tile;
             }
 
             if (o.chunk_constants && constant_tile(src, tb, es, g->planes, dt, parts[c])) {
@@ -30804,7 +31008,7 @@ struct Encoder {
                 }
             }
 
-            parts[c] = payload(src, tb, es, nx, ny);
+            parts[c] = payload(src, tb, es, nx, ny, lease.get());
         });
         m.push_back(std::make_pair(std::string("_ArrayChunks_"), uint_row(cs)));
 

@@ -268,6 +268,58 @@ TEST(unshuffle_sizes_and_lengths) {
     }
 }
 
+TEST(shuffle_sizes_and_lengths) {
+    // as unshuffle_sizes_and_lengths; the last length is cut into ranges on several threads
+    for (std::size_t es = 1; es <= 17; ++es) {
+        for (std::size_t n = 0; n <= 134; ++n) {
+            const std::size_t count = n == 134 ? (std::size_t(1) << 17) + 21 : n;
+            Bytes in(count * es + 1), want(count * es), out(count * es + 4, 0xA5);
+
+            for (std::size_t i = 0; i < in.size(); ++i) {
+                in[i] = static_cast<std::uint8_t>((i * 2654435761u) >> 13);
+            }
+
+            for (std::size_t u = 0; u < count; ++u) {
+                for (std::size_t b = 0; b < es; ++b) {
+                    want[b * count + u] = in[1 + u * es + b];
+                }
+            }
+
+            codec::shuffle_bytes(in.data() + 1, out.data() + 1, count, es);
+            CHECK(std::equal(want.begin(), want.end(), out.begin() + 1));
+            CHECK(out[0] == 0xA5 && out[count * es + 1] == 0xA5 && out[count * es + 3] == 0xA5);   // nothing outside
+        }
+    }
+}
+
+TEST(lz4_into_and_acceleration) {
+    if (!codec::has_method("lz4")) {
+        CHECK_THROWS(codec::lz4_bound(1));
+        return;
+    }
+
+    Bytes x(300000);
+
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        x[i] = static_cast<std::uint8_t>(i % 7 ? (i * i) >> 9 : i * 2654435761u >> 20);
+    }
+
+    for (int level : {
+                0, -1, -8, -1000000, 9
+            }) {
+        const Bytes z = codec::lz4_compress(x.data(), x.size(), level);
+        CHECK(codec::lz4_decompress(z.data(), z.size(), x.size()) == x);
+        Bytes to(codec::lz4_bound(x.size()));
+        to.resize(codec::lz4_compress_into(x.data(), x.size(), to.data(), to.size(), level));
+        CHECK(to == z);
+        CHECK_THROWS(codec::lz4_compress_into(x.data(), x.size(), to.data(), 10, level));
+    }
+
+    CHECK(codec::compress("lz4", x.data(), x.size(), -8) == codec::lz4_compress(x.data(), x.size(), -8));
+    CHECK(codec::compress("lz4", x.data(), x.size(), 5) == codec::lz4_compress(x.data(), x.size()));   // no levels above 0
+    CHECK(codec::compress("lz4hc", x.data(), x.size(), -8) == codec::lz4_compress(x.data(), x.size(), 8));
+}
+
 TEST(decompress_into_and_shuffle) {
     std::vector<double> x(1 << 20);
 

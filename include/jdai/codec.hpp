@@ -101,8 +101,15 @@ Bytes gzip_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 
 // The bundled codecs (lzcodecs.cpp): LZ4 blocks, .lzma, .lzip, .xz
 // ----------------------------------------------------------------------
 
-/** @brief A raw LZ4 block; hc_level > 0 uses the high-compression coder */
+/** @brief A raw LZ4 block; hc_level > 0 uses the high-compression coder, hc_level < 0 the fast one with
+ *  an acceleration of -hc_level (LZ4_compress_fast: faster on data that compress little, a larger block) */
 Bytes lz4_compress(const std::uint8_t* p, std::size_t n, int hc_level = 0);
+
+/** @brief The most bytes an LZ4 block of n bytes takes; throws BadData when n is too large for one */
+std::size_t lz4_bound(std::size_t n);
+
+/** @brief lz4_compress into the room bytes at dst (lz4_bound(n) are always enough); returns the block's size */
+std::size_t lz4_compress_into(const std::uint8_t* p, std::size_t n, std::uint8_t* dst, std::size_t room, int hc_level = 0);
 
 /** @brief A raw LZ4 block; `expected` is the decompressed size when known (0: found by growing) */
 Bytes lz4_decompress(const std::uint8_t* p, std::size_t n, std::size_t expected = 0, std::size_t limit = 0);
@@ -180,9 +187,12 @@ Bytes slabelac_decompress(const std::uint8_t* p, std::size_t n, std::size_t limi
  *  JDAI_WITH_LZ4, JDAI_WITH_LABELAC off), whose functions throw */
 bool has_method(const char* method);
 
+/** @brief The hc_level lz4_compress takes for "lz4" (0, or below 0 its acceleration) or "lz4hc" (default 8) at a level */
+int lz4_level(const std::string& method, int level);
+
 /**
  * @brief Compress by zmat method name; level 0 means the method's default (zlib/gzip 6, lz4hc 8,
- * lzma/lzip/xz 5, zstd 3; for base64 the line mode, default 1). Unknown or unsupported methods
+ * lzma/lzip/xz 5, zstd 3; lz4 below 0: its acceleration, -level; for base64 the line mode, default 1). Unknown or unsupported methods
  * (blosc2*) throw std::invalid_argument; empty input gives empty output.
  */
 Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int level = 0, const CodecOptions& o = CodecOptions());
