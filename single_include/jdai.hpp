@@ -9866,7 +9866,7 @@ const FseTable& default_table(int which) {
 
 struct HufTable {
     int maxbits = 0;
-    std::vector<std::uint16_t> entry;          // symbol | bits << 8, indexed by the next maxbits bits
+    std::vector<std::uint16_t> entry;          // bits | symbol << 8, indexed by the next maxbits bits
 };
 
 /** @brief The decoding table from weights (the last symbol's weight is implied) */
@@ -9912,7 +9912,7 @@ HufTable build_huf(std::vector<int> w) {
             const std::uint32_t span = 1u << (weight - 1);
 
             for (std::uint32_t k = 0; k < span; ++k) {
-                h.entry[pos + k] = static_cast<std::uint16_t>(s | (maxbits + 1 - weight) << 8);
+                h.entry[pos + k] = static_cast<std::uint16_t>(static_cast<unsigned>(maxbits + 1 - weight) | s << 8);
             }
 
             pos += span;
@@ -10003,8 +10003,8 @@ inline std::uint8_t huf_symbol(const HufTable& h, BackReader& br) {
     }
 
     const std::uint16_t e = h.entry[static_cast<std::size_t>(v)];
-    br.used += e >> 8;
-    return static_cast<std::uint8_t>(e);
+    br.used += e & 255;
+    return static_cast<std::uint8_t>(e >> 8);
 }
 
 void huf_check(const BackReader& br) {
@@ -10039,38 +10039,58 @@ void huf_four(const HufTable& h, const std::uint8_t* const p[4], const std::size
     // fewer than 8 bits used and five symbols of at most 11 bits fit in the box.
     const unsigned mb = static_cast<unsigned>(h.maxbits), sh = 64 - mb;
     const std::uint16_t* te = h.entry.data();
-    auto far = [](const BackReader & r) {
-        return r.ptr - r.start >= 8;
-    };
-#define MIMA_HUF_FAST(r, o)                                    \
-    do {                                                       \
-        const std::uint16_t e = te[(r.box << r.used) >> sh];   \
-        r.used += e >> 8;                                      \
-        o = static_cast<std::uint8_t>(e);                      \
-    } while (0)
-#define MIMA_HUF_RELOAD(r)          \
-    do {                            \
-        r.ptr -= r.used >> 3;       \
-        r.used &= 7;                \
-        r.box = rd64(r.ptr);        \
-    } while (0)
+    // The boxes here are shifted as their bits are used; a 1 put in the lowest bit (never one of the 62 bits
+    // looked at) moves along and tells at the next reload how many were used.
+    const std::uint8_t* q0 = r0.ptr, *q1 = r1.ptr, *q2 = r2.ptr, *q3 = r3.ptr;
+    unsigned u0 = r0.used, u1 = r1.used, u2 = r2.used, u3 = r3.used;
 
-    for (; k + 5 <= both && far(r0) && far(r1) && far(r2) && far(r3); k += 5) {
-        MIMA_HUF_RELOAD(r0);
-        MIMA_HUF_RELOAD(r1);
-        MIMA_HUF_RELOAD(r2);
-        MIMA_HUF_RELOAD(r3);
+#define JDAI_HUF_OPEN(b, q, u)                         \
+    q -= u >> 3;                                       \
+    std::uint64_t b = (rd64(q) | 1) << (u & 7)
+#define JDAI_HUF_SYMBOL(b, o)                          \
+    do {                                               \
+        const std::uint16_t e = te[b >> sh];           \
+        b <<= e & 63;                                  \
+        o = static_cast<std::uint8_t>(e >> 8);         \
+    } while (0)
+#define JDAI_HUF_FOUR(j)                               \
+    JDAI_HUF_SYMBOL(b0, o0[k + j]);                    \
+    JDAI_HUF_SYMBOL(b1, o1[k + j]);                    \
+    JDAI_HUF_SYMBOL(b2, o2[k + j]);                    \
+    JDAI_HUF_SYMBOL(b3, o3[k + j])
 
-        for (int j = 0; j < 5; ++j) {
-            MIMA_HUF_FAST(r0, o0[k + j]);
-            MIMA_HUF_FAST(r1, o1[k + j]);
-            MIMA_HUF_FAST(r2, o2[k + j]);
-            MIMA_HUF_FAST(r3, o3[k + j]);
-        }
+    for (; k + 5 <= both && q0 - r0.start >= 8 && q1 - r1.start >= 8 && q2 - r2.start >= 8 && q3 - r3.start >= 8; k += 5) {
+        JDAI_HUF_OPEN(b0, q0, u0);
+        JDAI_HUF_OPEN(b1, q1, u1);
+        JDAI_HUF_OPEN(b2, q2, u2);
+        JDAI_HUF_OPEN(b3, q3, u3);
+        JDAI_HUF_FOUR(0);
+        JDAI_HUF_FOUR(1);
+        JDAI_HUF_FOUR(2);
+        JDAI_HUF_FOUR(3);
+        JDAI_HUF_FOUR(4);
+        u0 = static_cast<unsigned>(bits::ctz64(b0));
+        u1 = static_cast<unsigned>(bits::ctz64(b1));
+        u2 = static_cast<unsigned>(bits::ctz64(b2));
+        u3 = static_cast<unsigned>(bits::ctz64(b3));
     }
 
-#undef MIMA_HUF_FAST
-#undef MIMA_HUF_RELOAD
+#undef JDAI_HUF_OPEN
+#undef JDAI_HUF_SYMBOL
+#undef JDAI_HUF_FOUR
+
+    auto back = [](BackReader & r, const std::uint8_t* q, unsigned u) {
+        r.ptr = q;
+        r.used = u;
+        r.box = rd64(q);
+    };
+
+    if (k > 0) {
+        back(r0, q0, u0);
+        back(r1, q1, u1);
+        back(r2, q2, u2);
+        back(r3, q3, u3);
+    }
 
     for (; k < both; ++k) {
         r0.reload();
@@ -10321,9 +10341,11 @@ std::size_t table_for(FrameState& fs, int which, int mode, const std::uint8_t* p
     return used;
 }
 
-/** @brief Copy n bytes 16 at a time; may write up to 15 bytes past d + n (the buffers have slack) */
+/** @brief Copy n bytes 16 at a time; may write up to 16 bytes past d + n (the buffers have slack) */
 inline void wide_copy(std::uint8_t* d, const std::uint8_t* src, std::size_t n) {
-    for (std::size_t k = 0; k < n; k += 16) {
+    std::memcpy(d, src, 16);                // most runs are this short: one branch, rarely taken
+
+    for (std::size_t k = 16; k < n; k += 16) {
         std::memcpy(d + k, src + k, 16);
     }
 }
@@ -10412,8 +10434,9 @@ std::size_t block(FrameState& fs, const std::uint8_t* p, std::size_t n, std::uin
                 };
                 reload();
                 ofv = eo.value + get(eo.extra);
+                const unsigned extra = static_cast<unsigned>(em.extra) + el.extra;
 
-                if (eo.extra > 24) {
+                if (eo.extra + extra > 56) {
                     reload();
                 }
 
@@ -10421,7 +10444,10 @@ std::size_t block(FrameState& fs, const std::uint8_t* p, std::size_t n, std::uin
                 ll = el.value + get(el.extra);
 
                 if (k + 1 < nseq) {
-                    reload();
+                    if (eo.extra + extra > 30) {        // else 7 + 30 + 26 bits of states fit in the box
+                        reload();
+                    }
+
                     sl = el.next + get(el.nbits);
                     sm = em.next + get(em.nbits);
                     so = eo.next + get(eo.nbits);
@@ -11023,6 +11049,35 @@ Bytes zstd_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit) {
 
 namespace {
 
+/** @brief Bits written first to last into memory the caller has sized (8 bytes more than the bits need) */
+struct BitOut {
+    std::uint8_t* p;
+    std::uint64_t buf = 0;
+    int cnt = 0;
+
+    explicit BitOut(std::uint8_t* to) : p(to) {}
+
+    /** @brief Add n bits; v has no others set. At most 56 bits between two calls of flush() */
+    void add(std::uint64_t v, int n) {
+        buf |= v << cnt;
+        cnt += n;
+    }
+
+    void flush() {
+        std::memcpy(p, &buf, 8);            // little-endian hosts (the engine's targets)
+        p += cnt >> 3;
+        buf >>= cnt & ~7;
+        cnt &= 7;
+    }
+
+    /** @brief The end mark and the last byte; returns where the stream ends */
+    std::uint8_t* finish() {
+        add(1, 1);
+        flush();
+        return p + (cnt > 0);
+    }
+};
+
 /** @brief Literal-length code of a value (inverse of kLLBase/kLLBits) */
 int ll_code(std::uint32_t v) {
     static const auto table = [] {
@@ -11093,6 +11148,8 @@ struct FseEnc {
     std::vector<int> norm;                  // effective counts (a "less than one" count is 1)
     std::vector<std::uint16_t> first;       // where each symbol's states start in `states`
     std::vector<std::uint16_t> states;
+    std::vector<std::uint32_t> width;       // per symbol: (state + 2^log + width) >> 16 is the bits to write
+    std::vector<std::int32_t> base;         // per symbol: where its states start, less its count
 
     FseEnc(const std::vector<int>& counts, int lg) : log(lg), norm(counts.size()), first(counts.size() + 1, 0) {
         const FseTable t = build_fse(counts, lg);
@@ -11108,23 +11165,27 @@ struct FseEnc {
         for (std::size_t st = 0; st < t.e.size(); ++st) {
             states[fill[t.e[st].symbol]++] = static_cast<std::uint16_t>(st);
         }
+
+        width.resize(counts.size());
+        base.resize(counts.size());
+
+        for (std::size_t s = 0; s < counts.size(); ++s) {
+            if (norm[s] > 0) {
+                // k bits for the states of norm << k and above, one fewer for those below
+                const std::uint32_t c = static_cast<std::uint32_t>(norm[s]);
+                const std::uint32_t k = static_cast<std::uint32_t>(c > 1 ? log - highbit(c - 1) : log);
+                width[s] = (k << 16) - (c << k);
+                base[s] = static_cast<std::int32_t>(first[s]) - norm[s];
+            }
+        }
     }
 
     /** @brief The state that encodes symbol s and moves to state t; the bits to write */
-    std::uint16_t step(int s, std::uint32_t t, std::uint32_t& bits, int& nbits) const {
-        const std::uint32_t n = static_cast<std::uint32_t>(norm[static_cast<std::size_t>(s)]);
+    std::uint16_t step(std::size_t s, std::uint32_t t, BitOut& bw) const {
         const std::uint32_t x = t + (1u << log);
-        int k = highbit(x) - highbit(n);
-        std::uint32_t c = x >> k;
-
-        if (c < n) {
-            --k;
-            c = x >> k;
-        }
-
-        bits = x - (c << k);
-        nbits = k;
-        return states[first[static_cast<std::size_t>(s)] + c - n];
+        const std::uint32_t k = (x + width[s]) >> 16;
+        bw.add(x & ((1u << k) - 1), static_cast<int>(k));
+        return states[static_cast<std::size_t>(base[s] + static_cast<std::int32_t>(x >> k))];
     }
 
     /** @brief A first state for symbol s: its smallest counter (most bits on the next step) */
@@ -11233,11 +11294,12 @@ std::vector<int> package_merge(const std::vector<std::uint32_t>& freq, int limit
 
 /** @brief Huffman code lengths (two-queue construction); package-merge when they exceed the limit */
 std::vector<int> code_lengths(const std::vector<std::uint32_t>& freq, int limit) {
-    std::vector<std::pair<std::uint64_t, int>> leaf;
+    std::vector<std::uint64_t> leaf;        // the weight, then the symbol in the low 9 bits
+    leaf.reserve(freq.size());
 
     for (std::size_t s = 0; s < freq.size(); ++s) {
         if (freq[s]) {
-            leaf.emplace_back(freq[s], static_cast<int>(s));
+            leaf.push_back(static_cast<std::uint64_t>(freq[s]) << 9 | s);
         }
     }
 
@@ -11248,7 +11310,7 @@ std::vector<int> code_lengths(const std::vector<std::uint32_t>& freq, int limit)
     std::vector<int> parent(2 * m - 1, -1);
 
     for (std::size_t k = 0; k < m; ++k) {
-        w[k] = leaf[k].first;
+        w[k] = leaf[k] >> 9;
     }
 
     std::size_t li = 0, ni = m;
@@ -11281,7 +11343,7 @@ std::vector<int> code_lengths(const std::vector<std::uint32_t>& freq, int limit)
             return package_merge(freq, limit);
         }
 
-        len[static_cast<std::size_t>(leaf[k].second)] = depth[k];
+        len[static_cast<std::size_t>(leaf[k] & 511)] = depth[k];
     }
 
     return len;
@@ -11365,23 +11427,21 @@ bool write_weights_fse(Bytes& out, const std::vector<int>& w) {
 
     Bytes desc;
     write_fse(desc, norm, log);
-    Bytes bits;
-    BackWriter bw{bits};
+    Bytes bits(n + 16);                     // (at most 6 bits for each weight)
+    BitOut bw(bits.data());
     // the states of the last two symbols are free; walk each chain backward
     std::uint32_t st[2];
     st[(n - 1) & 1] = enc.start(w[n - 1]);
     st[(n - 2) & 1] = enc.start(w[n - 2]);
 
     for (std::size_t j = n - 2; j-- > 0;) {
-        std::uint32_t v;
-        int nb;
-        st[j & 1] = enc.step(w[j], st[j & 1], v, nb);
-        bw.put(v, nb);
+        st[j & 1] = enc.step(static_cast<std::size_t>(w[j]), st[j & 1], bw);
+        bw.flush();
     }
 
-    bw.put(st[1], log);
-    bw.put(st[0], log);
-    bw.finish();
+    bw.add(st[1], log);
+    bw.add(st[0], log);
+    bits.resize(static_cast<std::size_t>(bw.finish() - bits.data()));
 
     if (1 + desc.size() + bits.size() >= 128 || desc.size() + bits.size() > 127) {
         return false;
@@ -11426,9 +11486,31 @@ void encode_literals(Bytes& out, const std::uint8_t* lit, std::size_t n) {
     }
 
     std::vector<std::uint32_t> freq(256, 0);
+    {
+        // four tables: equal bytes in a row do not wait for each other's count
+        std::uint32_t f[4][256] = {};
+        std::size_t k = 0;
 
-    for (std::size_t k = 0; k < n; ++k) {
-        ++freq[lit[k]];
+        for (; k + 4 <= n; k += 4) {
+            ++f[0][lit[k]];
+            ++f[1][lit[k + 1]];
+            ++f[2][lit[k + 2]];
+            ++f[3][lit[k + 3]];
+        }
+
+        for (; k < n; ++k) {
+            ++f[0][lit[k]];
+        }
+
+        for (std::size_t b = 0; b < 256; ++b) {
+            freq[b] = f[0][b] + f[1][b] + f[2][b] + f[3][b];
+        }
+    }
+
+    // near-random bytes: no code shorter than 8 bits worth having
+    if (*std::max_element(freq.begin(), freq.end()) <= n / 128 + 4) {
+        raw_literals(out, lit, n);
+        return;
     }
 
     int distinct = 0, last = 0;
@@ -11505,38 +11587,60 @@ void encode_literals(Bytes& out, const std::uint8_t* lit, std::size_t n) {
         }
     }
 
-    auto stream = [&](Bytes & o, const std::uint8_t* q, std::size_t m) {
-        BackWriter bw{o};
+    std::uint32_t both[256];                // a symbol's code, and its length in the top byte
 
-        for (std::size_t k = m; k-- > 0;) {
-            bw.put(code[q[k]], len[q[k]]);
+    for (std::size_t k = 0; k < 256; ++k) {
+        both[k] = code[k] | static_cast<std::uint32_t>(k < len.size() ? len[k] : 0) << 24;
+    }
+
+    auto stream = [&](std::uint8_t* to, const std::uint8_t* q, std::size_t m) {
+        BitOut bw(to);
+        std::size_t k = m;
+
+        for (; k % 5; --k) {
+            bw.add(both[q[k - 1]] & 0xFFFF, static_cast<int>(both[q[k - 1]] >> 24));
         }
 
-        bw.finish();
+        bw.flush();
+
+        for (; k > 0; k -= 5) {             // 5 codes of at most 11 bits
+            for (std::size_t j = 1; j <= 5; ++j) {
+                const std::uint32_t c = both[q[k - j]];
+                bw.add(c & 0xFFFF, static_cast<int>(c >> 24));
+            }
+
+            bw.flush();
+        }
+
+        return bw.finish();
     };
 
-    Bytes body = tree;
+    Bytes& body = tree;
     const bool four = n >= 1024;
+    const std::size_t at = body.size();
+    body.resize(at + 6 + static_cast<std::size_t>(bits / 8) + 4 + 16);
+    std::uint8_t* const start = body.data() + at;
+    std::uint8_t* to = start;
 
     if (!four) {
-        stream(body, lit, n);
+        to = stream(to, lit, n);
     } else {
         const std::size_t seg = (n + 3) / 4;
-        Bytes s[4];
+        to += 6;
 
-        for (int k = 0; k < 4; ++k) {
-            const std::size_t from = seg * static_cast<std::size_t>(k);
-            stream(s[k], lit + from, std::min(seg, n - from));
-        }
+        for (std::size_t k = 0; k < 4; ++k) {
+            std::uint8_t* const end = stream(to, lit + seg * k, std::min(seg, n - seg * k));
 
-        put_le(body, s[0].size(), 2);
-        put_le(body, s[1].size(), 2);
-        put_le(body, s[2].size(), 2);
+            if (k < 3) {
+                start[2 * k] = static_cast<std::uint8_t>(end - to);
+                start[2 * k + 1] = static_cast<std::uint8_t>((end - to) >> 8);
+            }
 
-        for (auto& x : s) {
-            body.insert(body.end(), x.begin(), x.end());
+            to = end;
         }
     }
+
+    body.resize(at + static_cast<std::size_t>(to - start));
 
     if (body.size() + 5 >= n) {
         raw_literals(out, lit, n);
@@ -11652,52 +11756,66 @@ void encode_block(Bytes& out, const std::uint8_t* lit, std::size_t nlit, const s
     out.push_back(static_cast<std::uint8_t>(ll_mode << 6 | of_mode << 4 | m_mode << 2));
     out.insert(out.end(), desc.begin(), desc.end());
 
-    BackWriter bw{out};
-    auto extras = [&](std::size_t k) {
-        bw.put(seqs[k].ll - kLLBase[llc[k]], kLLBits[llc[k]]);
-        bw.put(seqs[k].ml - kMLBase[mlc[k]], kMLBits[mlc[k]]);
-        bw.put(ofv[k] - (1u << ofc[k]), ofc[k]);
+    std::size_t extra_bits = 0;
+
+    for (std::size_t k = 0; k < n; ++k) {
+        extra_bits += static_cast<std::size_t>(kLLBits[llc[k]] + kMLBits[mlc[k]] + ofc[k]);
+    }
+
+    const std::size_t at = out.size();
+    out.resize(at + (extra_bits + n * 26 + 64) / 8 + 16);
+    BitOut bw(out.data() + at);
+    auto extras = [&](std::size_t k) {      // at most 16 + 16 + 31 bits, rarely more than 30
+        const int a = kLLBits[llc[k]], b = kMLBits[mlc[k]], c = ofc[k];
+
+        if (a + b + c > 30) {
+            bw.flush();
+        }
+
+        bw.add(seqs[k].ll - kLLBase[llc[k]], a);
+        bw.add(seqs[k].ml - kMLBase[mlc[k]], b);
+
+        if (a + b + c > 30) {
+            bw.flush();
+        }
+
+        bw.add(ofv[k] - (1u << c), c);
+        bw.flush();
     };
     // an RLE table has one state and moves without bits
     std::uint32_t sl = tl ? tl->start(llc[n - 1]) : 0, so = to ? to->start(ofc[n - 1]) : 0,
                   sm = tm ? tm->start(mlc[n - 1]) : 0;
     extras(n - 1);
 
-    for (std::size_t k = n - 1; k-- > 0;) {
-        std::uint32_t v;
-        int nb;
-
+    for (std::size_t k = n - 1; k-- > 0;) {     // at most 8 + 9 + 9 bits of states
         if (to) {
-            so = to->step(ofc[k], so, v, nb);
-            bw.put(v, nb);
+            so = to->step(ofc[k], so, bw);
         }
 
         if (tm) {
-            sm = tm->step(mlc[k], sm, v, nb);
-            bw.put(v, nb);
+            sm = tm->step(mlc[k], sm, bw);
         }
 
         if (tl) {
-            sl = tl->step(llc[k], sl, v, nb);
-            bw.put(v, nb);
+            sl = tl->step(llc[k], sl, bw);
         }
 
         extras(k);
     }
 
     if (tm) {
-        bw.put(sm, tm->log);
+        bw.add(sm, tm->log);
     }
 
     if (to) {
-        bw.put(so, to->log);
+        bw.add(so, to->log);
     }
 
     if (tl) {
-        bw.put(sl, tl->log);
+        bw.add(sl, tl->log);
     }
 
-    bw.finish();
+    out.resize(static_cast<std::size_t>(bw.finish() - out.data()));
 }
 
 struct Params {
@@ -11716,11 +11834,11 @@ Params params(int level) {
     Params p = table[std::min(std::max(level, 1), 19)];
     // as zstd's own levels: 4-byte matches rarely pay for their offset, and taking them keeps the
     // matcher from striding over data without useful matches (random bytes, float mantissas)
-    p.minmatch = level <= 1 ? 6 : level <= 15 ? 5 : 4;
+    p.minmatch = level <= 15 ? 5 : 4;
     return p;
 }
 
-/** @brief Hash-chain LZ77 over one frame's data */
+/** @brief Hash-chain LZ77 over one frame's data (levels 4 and up) */
 struct Matcher {
     const std::uint8_t* src;
     std::size_t n;
@@ -11728,9 +11846,8 @@ struct Matcher {
     std::uint32_t wmask, hshift;
     std::vector<std::uint32_t> head, prev;     // positions + 1; 0 is empty
     std::size_t next_insert = 0;
-    int depth, lazy;                           // the search now: pr's, or less where matches gain little
 
-    Matcher(const std::uint8_t* s, std::size_t len, const Params& p) : src(s), n(len), pr(p), depth(p.depth), lazy(p.lazy) {
+    Matcher(const std::uint8_t* s, std::size_t len, const Params& p) : src(s), n(len), pr(p) {
         wmask = (1u << pr.wlog) - 1;
         hshift = 32 - static_cast<std::uint32_t>(pr.hlog);
         head.assign(std::size_t(1) << pr.hlog, 0);
@@ -11743,15 +11860,6 @@ struct Matcher {
 
     void insert_upto(std::size_t end) {
         end = std::min(end, n >= 4 ? n - 3 : 0);
-
-        if (pr.depth == 1) {
-            // no chains: only the newest position per hash is kept
-            for (; next_insert < end; ++next_insert) {
-                head[hash(next_insert)] = static_cast<std::uint32_t>(next_insert + 1);
-            }
-
-            return;
-        }
 
         for (; next_insert < end; ++next_insert) {
             const std::uint32_t h = hash(next_insert);
@@ -11784,10 +11892,6 @@ struct Matcher {
 
     /** @brief The longest match at i (ending by `end`); inserts i into the chains */
     std::size_t find(std::size_t i, std::size_t end, std::uint32_t rep0, std::uint32_t& off) {
-        if (pr.depth == 1) {
-            next_insert = std::max(next_insert, i);   // skipped literals are not indexed
-        }
-
         insert_upto(i);
         std::size_t best = 0;
         const std::size_t maxlen = end - i;
@@ -11801,7 +11905,7 @@ struct Matcher {
             const std::size_t wsize = std::size_t(1) << pr.wlog;
             std::uint32_t cand = head[hash(i)];
 
-            for (int d = 0; d < depth && cand; ++d) {
+            for (int d = 0; d < pr.depth && cand; ++d) {
                 const std::size_t c = cand - 1;
 
                 if (i - c > wsize || c >= i) {
@@ -11820,10 +11924,6 @@ struct Matcher {
                             break;
                         }
                     }
-                }
-
-                if (pr.depth == 1) {
-                    break;
                 }
 
                 const std::uint32_t nx = prev[c & wmask];
@@ -11854,11 +11954,11 @@ void parse_block(Matcher& m, std::size_t bs, std::size_t be, std::uint32_t rep0,
 
         if (!len) {
             // the longer the run without a match, the larger the step (data with no matches goes fast)
-            i += 1 + ((i - anchor) >> (m.pr.depth == 1 ? 6 : 8));
+            i += 1 + ((i - anchor) >> 8);
             continue;
         }
 
-        for (int step = 0; step < m.lazy && i + 1 < stop && len < static_cast<std::size_t>(m.pr.nice); ++step) {
+        for (int step = 0; step < m.pr.lazy && i + 1 < stop && len < static_cast<std::size_t>(m.pr.nice); ++step) {
             std::uint32_t off2 = 0;
             const std::size_t len2 = m.find(i + 1, be, rep0, off2);
 
@@ -11876,10 +11976,6 @@ void parse_block(Matcher& m, std::size_t bs, std::size_t be, std::uint32_t rep0,
         seqs.push_back({static_cast<std::uint32_t>(i - anchor), static_cast<std::uint32_t>(len), off});
         rep0 = off;
 
-        if (m.pr.depth == 1 && len > 4) {
-            m.next_insert = std::max(m.next_insert, i + len - 2);   // index only the match's tail
-        }
-
         i += len;
         anchor = i;
         m.insert_upto(std::min(i, stop));
@@ -11887,6 +11983,170 @@ void parse_block(Matcher& m, std::size_t bs, std::size_t be, std::uint32_t rep0,
 
     lit.insert(lit.end(), m.src + anchor, m.src + be);
 }
+
+/** @brief The finders of levels 1 to 3: hash tables of the newest positions only, no chains. Level 1 looks up
+ *  6 bytes; levels 2 and 3 look up 8 bytes and 5, and take the longer match */
+struct QuickMatcher {
+    const std::uint8_t* src;
+    std::size_t n, window;
+    bool two;                                       ///< both tables (levels 2 and 3)
+    int lbits, sbits;
+    std::unique_ptr<std::uint32_t[]> longs, shorts; // positions; 0 is also an empty entry (checked like any other)
+    std::uint32_t rep0 = 1, rep1 = 4;
+
+    QuickMatcher(const std::uint8_t* s, std::size_t len, const Params& p, bool both) : src(s), n(len),
+        window(std::size_t(1) << p.wlog), two(both), lbits(both ? bits_for(15, p.wlog) : 0), sbits(bits_for(14, p.wlog)) {
+        shorts = empty(sbits);
+
+        if (two) {
+            longs = empty(lbits);
+        }
+    }
+
+    /** @brief Small tables stay in the processor's nearest caches: bits for frames up to 256 KiB, up to 2 more above */
+    static int bits_for(int bits, int wlog) {
+        return std::min(wlog, bits + std::min(2, std::max(0, wlog - 18)));
+    }
+
+    static std::unique_ptr<std::uint32_t[]> empty(int bits) {
+        std::unique_ptr<std::uint32_t[]> t(new std::uint32_t[std::size_t(1) << bits]);
+        std::memset(t.get(), 0, sizeof(std::uint32_t) << bits);
+        return t;
+    }
+
+    std::uint32_t& long_at(std::uint64_t v) {
+        return longs[static_cast<std::size_t>((v * 0xCF1BBCDCB7A56463ull) >> (64 - lbits))];
+    }
+
+    /** @brief The entry of the first 6 bytes of v, or 5 with two tables */
+    std::uint32_t& short_at(std::uint64_t v) {
+        return shorts[static_cast<std::size_t>(((v << (two ? 24 : 16)) * 0x9FB21C651E98DF25ull) >> (64 - sbits))];
+    }
+
+    /** @brief Sequences for the block [bs, be) */
+    template <bool Two>
+    void parse(std::size_t bs, std::size_t be, std::vector<Seq>& seqs, Bytes& lits) {
+        seqs.clear();
+        lits.resize(be - bs + 32);
+        std::uint8_t* lit = lits.data();
+        std::size_t i = bs ? bs : 1, anchor = bs;
+        const std::size_t stop = be >= 9 ? be - 9 : 0;      // 8 bytes are read at i + 1
+
+        while (i < stop) {
+            const std::uint64_t v = rd64(src + i), v1 = rd64(src + i + 1);
+            const std::uint32_t pos = static_cast<std::uint32_t>(i);
+            std::size_t at = i, from = 0, len = 0;
+            std::uint32_t& s = short_at(v);
+            const std::size_t cs = s;
+            s = pos;
+
+            if (Two) {
+                std::uint32_t& l = long_at(v);
+                const std::size_t cl = l;
+                l = pos;
+
+                if (rep0 <= i && static_cast<std::uint32_t>(v1) == rd32(src + i + 1 - rep0)) {
+                    at = i + 1;
+                    from = at - rep0;
+                    len = 4;
+                } else if (i - cl <= window && rd64(src + cl) == v) {
+                    from = cl;
+                    len = 8;
+                } else if (i - cs <= window && ((rd64(src + cs) ^ v) << 24) == 0) {
+                    std::uint32_t& l1 = long_at(v1);
+                    const std::size_t c1 = l1;
+                    l1 = pos + 1;
+
+                    if (i + 1 - c1 <= window && rd64(src + c1) == v1) {
+                        at = i + 1;
+                        from = c1;
+                        len = 8;
+                    } else {
+                        from = cs;
+                        len = 5;
+                    }
+                }
+            } else {
+                if (rep0 <= i && static_cast<std::uint32_t>(v1) == rd32(src + i + 1 - rep0)) {
+                    at = i + 1;
+                    from = at - rep0;
+                    len = 4;
+                } else if (i - cs <= window && static_cast<std::uint32_t>(v) == rd32(src + cs)) {
+                    from = cs;
+                    len = 4;
+                }
+            }
+
+            if (!len) {
+                // the longer the run without a match, the larger the step
+                i += 1 + ((i - anchor) >> (Two ? 8 : 7)) + (Two ? 0 : 1);
+                continue;
+            }
+
+            len += Matcher::common(src + at + len, src + from + len, be - at - len);
+
+            while (at > anchor && from > 0 && src[at - 1] == src[from - 1]) {
+                --at;
+                --from;
+                ++len;
+            }
+
+            const std::size_t run = at - anchor;
+            copy_literals(lit, src + anchor, run, be);
+            lit += run;
+            const std::uint32_t off = static_cast<std::uint32_t>(at - from);
+            seqs.push_back({static_cast<std::uint32_t>(run), static_cast<std::uint32_t>(len), off});
+
+            if (off != rep0) {
+                rep1 = rep0;
+                rep0 = off;
+            }
+
+            i = anchor = at + len;
+
+            if (i >= stop) {
+                break;
+            }
+
+            // two positions inside the match, for later ones
+            index(pos + 2);
+            index(static_cast<std::uint32_t>(i - 2));
+
+            // the offset before, right after a match (two interleaved patterns): no literals between
+            while (i < stop && rep1 <= i && rd32(src + i) == rd32(src + i - rep1)) {
+                const std::size_t l2 = 4 + Matcher::common(src + i + 4, src + i + 4 - rep1, be - i - 4);
+                seqs.push_back({0, static_cast<std::uint32_t>(l2), rep1});
+                std::swap(rep0, rep1);
+                index(static_cast<std::uint32_t>(i));
+                i += l2;
+                anchor = i;
+            }
+        }
+
+        std::memcpy(lit, src + anchor, be - anchor);
+        lits.resize(static_cast<std::size_t>(lit - lits.data()) + (be - anchor));
+    }
+
+    void index(std::uint32_t i) {
+        const std::uint64_t v = rd64(src + i);
+        short_at(v) = i;
+
+        if (two) {
+            long_at(v) = i;
+        }
+    }
+
+    /** @brief Copy a run of literals, 16 bytes at a time where the block has that many more */
+    void copy_literals(std::uint8_t* to, const std::uint8_t* from, std::size_t run, std::size_t be) const {
+        if (static_cast<std::size_t>(src + be - from) >= run + 16) {
+            for (std::size_t k = 0; k < run; k += 16) {
+                std::memcpy(to + k, from + k, 16);
+            }
+        } else {
+            std::memcpy(to, from, run);
+        }
+    }
+};
 
 /** @brief One frame for n <= 2 GiB */
 void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int level) {
@@ -11917,7 +12177,15 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
 
     put_le(out, fcs_flag == 1 ? n - 256 : n, fcs_flag == 0 ? 1 : fcs_flag == 1 ? 2 : 4);
 
-    Matcher m(src, n, pr);
+    std::unique_ptr<Matcher> chains;
+    std::unique_ptr<QuickMatcher> quick;
+
+    if (level <= 3) {
+        quick.reset(new QuickMatcher(src, n, pr, level > 1));
+    } else {
+        chains.reset(new Matcher(src, n, pr));
+    }
+
     std::uint32_t rep[3] = {1, 4, 8};
     std::vector<Seq> seqs;
     Bytes lit, body;
@@ -11933,23 +12201,24 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
         })) {
             put_le(out, (last ? 1 : 0) | 1 << 1 | size << 3, 3);
             out.push_back(b[0]);
-            m.insert_upto(be >= 8 ? be - 8 : 0);
+
+            if (chains) {
+                chains->insert_upto(be >= 8 ? be - 8 : 0);
+            }
         } else {
             std::uint32_t saved[3] = {rep[0], rep[1], rep[2]};
             body.clear();
 
             if (size >= 16) {
-                parse_block(m, bs, be, rep[0], seqs, lit);
-                encode_block(body, lit.data(), lit.size(), seqs, rep);
-
-                if (level == 2 || level == 3) {
-                    // short matches that hardly pay (a byte plane of noisy doubles) are the slowest
-                    // data there is: after such a block, only the newest candidate is tried, until
-                    // a block compresses better. Higher levels search on, as they are asked to
-                    const bool poor = body.size() > size / 20 * 13;
-                    m.depth = poor ? 1 : pr.depth;
-                    m.lazy = poor ? 0 : pr.lazy;
+                if (chains) {
+                    parse_block(*chains, bs, be, rep[0], seqs, lit);
+                } else if (level > 1) {
+                    quick->parse<true>(bs, be, seqs, lit);
+                } else {
+                    quick->parse<false>(bs, be, seqs, lit);
                 }
+
+                encode_block(body, lit.data(), lit.size(), seqs, rep);
             }
 
             if (size >= 16 && body.size() < size) {
@@ -15705,14 +15974,37 @@ std::uint64_t Grid::first(std::uint64_t c) const {
 
 namespace {
 
-/** @brief Calls row(offset in the whole array, offset in the tile, elements) for each row (run along the
- *  last dimension) of the box origin+[0, ext) of an array of dimensions full; elements counted in one plane */
+/** @brief Copy a row: inline, as most rows are short (32 floats of a 32^3 tile) */
+inline void copy_row(std::uint8_t* d, const std::uint8_t* s, std::size_t n) {
+    if (n < 16 || n > 1024) {
+        std::memcpy(d, s, n);
+        return;
+    }
+
+    std::size_t k = 0;
+
+    for (; k + 32 <= n; k += 32) {
+        std::uint64_t w[4];
+        std::memcpy(w, s + k, 32);
+        std::memcpy(d + k, w, 32);
+    }
+
+    if (k + 16 < n) {
+        std::memcpy(d + k, s + k, 16);
+    }
+
+    std::memcpy(d + n - 16, s + n - 16, 16);        // the last bytes, some of them again
+}
+
+/** @brief Calls run(offset in the whole array, offset in the tile, elements in a row, rows, elements from a
+ *  row to the next in the whole array) for each plane of rows (runs along the last dimension) of the box
+ *  origin+[0, ext) of an array of dimensions full; elements counted in one plane of values */
 template <class F>
-void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_t>& origin, const std::vector<std::uint64_t>& ext, F row) {
+void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_t>& origin, const std::vector<std::uint64_t>& ext, F run) {
     const std::size_t nd = full.size();
 
     if (nd == 0) {
-        row(0, 0, 1);
+        run(0, 0, 1, 1, 0);
         return;
     }
 
@@ -15722,13 +16014,18 @@ void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_
         }
     }
 
+    if (nd == 1) {
+        run(origin[0], 0, ext[0], 1, 0);
+        return;
+    }
+
     std::vector<std::uint64_t> stride(nd, 1);
 
     for (std::size_t k = nd - 1; k-- > 0;) {
         stride[k] = stride[k + 1] * full[k + 1];
     }
 
-    const std::uint64_t len = ext[nd - 1];
+    const std::uint64_t len = ext[nd - 1], count = ext[nd - 2];
     std::vector<std::uint64_t> idx(nd, 0);
     std::uint64_t t = 0;
 
@@ -15739,9 +16036,9 @@ void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_
             off += (origin[k] + idx[k]) * stride[k];
         }
 
-        row(off, t, len);
-        t += len;
-        std::size_t k = nd - 1;
+        run(off, t, len, count, stride[nd - 2]);
+        t += len * count;
+        std::size_t k = nd - 2;
 
         for (;;) {
             if (k == 0) {
@@ -15769,8 +16066,10 @@ void Grid::scatter(std::uint64_t c, const std::uint8_t* tile_buf, std::uint8_t* 
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* src = tile_buf + p * tn * es;
         std::uint8_t* d = dst + p * n * es;
-        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len) {
-            std::memcpy(d + off * es, src + t * es, static_cast<std::size_t>(len * es));
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t count, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < count; ++k) {
+                copy_row(d + (off + k * step) * es, src + (t + k * len) * es, static_cast<std::size_t>(len * es));
+            }
         });
     }
 }
@@ -15783,8 +16082,10 @@ void Grid::gather(std::uint64_t c, const std::uint8_t* src, std::uint8_t* tile_b
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* s = src + p * n * es;
         std::uint8_t* d = tile_buf + p * tn * es;
-        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len) {
-            std::memcpy(d + t * es, s + off * es, static_cast<std::size_t>(len * es));
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t count, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < count; ++k) {
+                copy_row(d + (t + k * len) * es, s + (off + k * step) * es, static_cast<std::size_t>(len * es));
+            }
         });
     }
 }
@@ -15879,7 +16180,7 @@ void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::v
         }
 
         for (std::size_t p = 0; p < planes; ++p) {
-            std::memcpy(out + (p * rn + ro) * es, tile_buf + (p * tn + so) * es, static_cast<std::size_t>(len * es));
+            copy_row(out + (p * rn + ro) * es, tile_buf + (p * tn + so) * es, static_cast<std::size_t>(len * es));
         }
 
         std::size_t k = nd - 1;
@@ -29588,6 +29889,71 @@ void constant_fill(std::uint8_t* dst, std::size_t n, std::size_t es, DType dt, d
     }
 }
 
+/** @brief A buffer that grows and is not cleared */
+struct Room {
+    std::unique_ptr<std::uint8_t[]> data;
+    std::size_t size = 0;
+
+    std::uint8_t* get(std::size_t n) {
+        if (n > size || !data) {
+            data.reset();
+            data.reset(new std::uint8_t[std::max<std::size_t>(n, 1)]);
+            size = n;
+        }
+
+        return data.get();
+    }
+};
+
+/** @brief What compressing or decoding one chunk needs besides its result, used again for the next chunk */
+struct Scratch {
+    Room tile, shuffled, packed;
+};
+
+/** @brief The Scratches of an array's chunks: as many as chunks are worked on at a time */
+class ScratchPool {
+  public:
+    /** @brief A Scratch no one else uses, given back at the end of the scope */
+    class Lease {
+      public:
+        explicit Lease(ScratchPool& p) : pool(p) {
+            std::lock_guard<std::mutex> lock(pool.m);
+
+            if (pool.idle.empty()) {
+                s.reset(new Scratch());
+            } else {
+                s = std::move(pool.idle.back());
+                pool.idle.pop_back();
+            }
+        }
+
+        ~Lease() {
+            std::lock_guard<std::mutex> lock(pool.m);
+
+            try {
+                pool.idle.push_back(std::move(s));
+            } catch (...) {
+                // no memory to keep it: it is freed
+            }
+        }
+
+        Lease(const Lease&) = delete;
+        Lease& operator=(const Lease&) = delete;
+
+        Scratch* get() const {
+            return s.get();
+        }
+
+      private:
+        ScratchPool& pool;
+        std::unique_ptr<Scratch> s;
+    };
+
+  private:
+    std::mutex m;
+    std::vector<std::unique_ptr<Scratch>> idle;
+};
+
 /** @brief One chunk element of a chunked array into its tile buffer (bytes long, planes planes of
  *  elements of type dt): a compressed byte stream (or base64 text), or a special chunk: one value
  *  (see constant_value: every element is it; imaginary parts 0), null (every element _ArrayFillValue_, else 0), or
@@ -29913,17 +30279,30 @@ struct Decoder {
         const std::size_t sh = static_cast<std::size_t>(shuffle);
         // the tiles, each on its own (on jdai's threads); a tile that is a range of the whole array is
         // decoded in place, any other through a buffer
-        parallel_jobs(static_cast<std::size_t>(g->ntiles), [&](std::size_t c) {
-            const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
+        ScratchPool pool;
+        // neighbours along the last dimension write to the same cache lines: one thread takes them all, as
+        // long as there is enough work for every thread
+        const std::size_t tiles = static_cast<std::size_t>(g->ntiles);
+        std::size_t group = g->contiguous(0) || g->count.empty() ? 1 : static_cast<std::size_t>(std::max<std::uint64_t>(1, g->count.back()));
 
-            if (g->planes == 1 && g->contiguous(c)) {
-                tile_into(zd.array_items()[c], method, sh, dst + static_cast<std::size_t>(g->first(c)) * es, tb, es, dt, 1, fill);
-                return;
+        if (tiles / group < 2 * static_cast<std::size_t>(threads())) {
+            group = 1;
+        }
+
+        parallel_jobs((tiles + group - 1) / group, [&](std::size_t j) {
+            for (std::size_t c = j * group; c < std::min(tiles, (j + 1) * group); ++c) {
+                const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
+
+                if (g->planes == 1 && g->contiguous(c)) {
+                    tile_into(zd.array_items()[c], method, sh, dst + static_cast<std::size_t>(g->first(c)) * es, tb, es, dt, 1, fill);
+                    continue;
+                }
+
+                const ScratchPool::Lease lease(pool);
+                std::uint8_t* const tile = lease.get()->tile.get(tb);
+                tile_into(zd.array_items()[c], method, sh, tile, tb, es, dt, g->planes, fill);
+                g->scatter(c, tile, dst);
             }
-
-            codec::Bytes tile(tb);
-            tile_into(zd.array_items()[c], method, sh, tile.data(), tb, es, dt, g->planes, fill);
-            g->scatter(c, tile.data(), dst);
         });
     }
 
@@ -30046,13 +30425,15 @@ struct Decoder {
         codec::Bytes buf(static_cast<std::size_t>(rn) * es * planes);
         const std::vector<std::uint64_t> need = g->meeting(lo, hi);
         const Value* fill = jdata_field(a, "_ArrayFillValue_");
+        ScratchPool pool;
         parallel_jobs(need.size(), [&](std::size_t j) {
             const std::uint64_t c = need[j];
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * planes;
-            codec::Bytes tile(tb);
+            const ScratchPool::Lease lease(pool);
+            std::uint8_t* const tile = lease.get()->tile.get(tb);
             const Value el = fetch ? fetch(c) : zd->array_items()[static_cast<std::size_t>(c)];
-            tile_into(el, method, static_cast<std::size_t>(shuffle), tile.data(), tb, es, dt, planes, fill);
-            g->to_region(c, tile.data(), lo, hi, buf.data());
+            tile_into(el, method, static_cast<std::size_t>(shuffle), tile, tb, es, dt, planes, fill);
+            g->to_region(c, tile, lo, hi, buf.data());
         });
 
         if (big) {
@@ -30801,71 +31182,6 @@ struct Encoder {
 
         return Value::array(std::move(names));
     }
-
-    /** @brief A buffer that grows and is not cleared */
-    struct Room {
-        std::unique_ptr<std::uint8_t[]> data;
-        std::size_t size = 0;
-
-        std::uint8_t* get(std::size_t n) {
-            if (n > size || !data) {
-                data.reset();
-                data.reset(new std::uint8_t[std::max<std::size_t>(n, 1)]);
-                size = n;
-            }
-
-            return data.get();
-        }
-    };
-
-    /** @brief What compressing one chunk needs besides its result, used again for the next chunk */
-    struct Scratch {
-        Room tile, shuffled, packed;
-    };
-
-    /** @brief The Scratches of an array's chunks: as many as chunks are compressed at a time */
-    class ScratchPool {
-      public:
-        /** @brief A Scratch no one else uses, given back at the end of the scope */
-        class Lease {
-          public:
-            explicit Lease(ScratchPool& p) : pool(p) {
-                std::lock_guard<std::mutex> lock(pool.m);
-
-                if (pool.idle.empty()) {
-                    s.reset(new Scratch());
-                } else {
-                    s = std::move(pool.idle.back());
-                    pool.idle.pop_back();
-                }
-            }
-
-            ~Lease() {
-                std::lock_guard<std::mutex> lock(pool.m);
-
-                try {
-                    pool.idle.push_back(std::move(s));
-                } catch (...) {
-                    // no memory to keep it: it is freed
-                }
-            }
-
-            Lease(const Lease&) = delete;
-            Lease& operator=(const Lease&) = delete;
-
-            Scratch* get() const {
-                return s.get();
-            }
-
-          private:
-            ScratchPool& pool;
-            std::unique_ptr<Scratch> s;
-        };
-
-      private:
-        std::mutex m;
-        std::vector<std::unique_ptr<Scratch>> idle;
-    };
 
     static Value bytes_value(const std::uint8_t* p, std::size_t n) {
         NDArray b = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, n));

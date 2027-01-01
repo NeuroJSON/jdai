@@ -625,6 +625,71 @@ void constant_fill(std::uint8_t* dst, std::size_t n, std::size_t es, DType dt, d
     }
 }
 
+/** @brief A buffer that grows and is not cleared */
+struct Room {
+    std::unique_ptr<std::uint8_t[]> data;
+    std::size_t size = 0;
+
+    std::uint8_t* get(std::size_t n) {
+        if (n > size || !data) {
+            data.reset();
+            data.reset(new std::uint8_t[std::max<std::size_t>(n, 1)]);
+            size = n;
+        }
+
+        return data.get();
+    }
+};
+
+/** @brief What compressing or decoding one chunk needs besides its result, used again for the next chunk */
+struct Scratch {
+    Room tile, shuffled, packed;
+};
+
+/** @brief The Scratches of an array's chunks: as many as chunks are worked on at a time */
+class ScratchPool {
+  public:
+    /** @brief A Scratch no one else uses, given back at the end of the scope */
+    class Lease {
+      public:
+        explicit Lease(ScratchPool& p) : pool(p) {
+            std::lock_guard<std::mutex> lock(pool.m);
+
+            if (pool.idle.empty()) {
+                s.reset(new Scratch());
+            } else {
+                s = std::move(pool.idle.back());
+                pool.idle.pop_back();
+            }
+        }
+
+        ~Lease() {
+            std::lock_guard<std::mutex> lock(pool.m);
+
+            try {
+                pool.idle.push_back(std::move(s));
+            } catch (...) {
+                // no memory to keep it: it is freed
+            }
+        }
+
+        Lease(const Lease&) = delete;
+        Lease& operator=(const Lease&) = delete;
+
+        Scratch* get() const {
+            return s.get();
+        }
+
+      private:
+        ScratchPool& pool;
+        std::unique_ptr<Scratch> s;
+    };
+
+  private:
+    std::mutex m;
+    std::vector<std::unique_ptr<Scratch>> idle;
+};
+
 /** @brief One chunk element of a chunked array into its tile buffer (bytes long, planes planes of
  *  elements of type dt): a compressed byte stream (or base64 text), or a special chunk: one value
  *  (see constant_value: every element is it; imaginary parts 0), null (every element _ArrayFillValue_, else 0), or
@@ -950,17 +1015,30 @@ struct Decoder {
         const std::size_t sh = static_cast<std::size_t>(shuffle);
         // the tiles, each on its own (on jdai's threads); a tile that is a range of the whole array is
         // decoded in place, any other through a buffer
-        parallel_jobs(static_cast<std::size_t>(g->ntiles), [&](std::size_t c) {
-            const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
+        ScratchPool pool;
+        // neighbours along the last dimension write to the same cache lines: one thread takes them all, as
+        // long as there is enough work for every thread
+        const std::size_t tiles = static_cast<std::size_t>(g->ntiles);
+        std::size_t group = g->contiguous(0) || g->count.empty() ? 1 : static_cast<std::size_t>(std::max<std::uint64_t>(1, g->count.back()));
 
-            if (g->planes == 1 && g->contiguous(c)) {
-                tile_into(zd.array_items()[c], method, sh, dst + static_cast<std::size_t>(g->first(c)) * es, tb, es, dt, 1, fill);
-                return;
+        if (tiles / group < 2 * static_cast<std::size_t>(threads())) {
+            group = 1;
+        }
+
+        parallel_jobs((tiles + group - 1) / group, [&](std::size_t j) {
+            for (std::size_t c = j * group; c < std::min(tiles, (j + 1) * group); ++c) {
+                const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * g->planes;
+
+                if (g->planes == 1 && g->contiguous(c)) {
+                    tile_into(zd.array_items()[c], method, sh, dst + static_cast<std::size_t>(g->first(c)) * es, tb, es, dt, 1, fill);
+                    continue;
+                }
+
+                const ScratchPool::Lease lease(pool);
+                std::uint8_t* const tile = lease.get()->tile.get(tb);
+                tile_into(zd.array_items()[c], method, sh, tile, tb, es, dt, g->planes, fill);
+                g->scatter(c, tile, dst);
             }
-
-            codec::Bytes tile(tb);
-            tile_into(zd.array_items()[c], method, sh, tile.data(), tb, es, dt, g->planes, fill);
-            g->scatter(c, tile.data(), dst);
         });
     }
 
@@ -1083,13 +1161,15 @@ struct Decoder {
         codec::Bytes buf(static_cast<std::size_t>(rn) * es * planes);
         const std::vector<std::uint64_t> need = g->meeting(lo, hi);
         const Value* fill = jdata_field(a, "_ArrayFillValue_");
+        ScratchPool pool;
         parallel_jobs(need.size(), [&](std::size_t j) {
             const std::uint64_t c = need[j];
             const std::size_t tb = static_cast<std::size_t>(g->tile_numel(c)) * es * planes;
-            codec::Bytes tile(tb);
+            const ScratchPool::Lease lease(pool);
+            std::uint8_t* const tile = lease.get()->tile.get(tb);
             const Value el = fetch ? fetch(c) : zd->array_items()[static_cast<std::size_t>(c)];
-            tile_into(el, method, static_cast<std::size_t>(shuffle), tile.data(), tb, es, dt, planes, fill);
-            g->to_region(c, tile.data(), lo, hi, buf.data());
+            tile_into(el, method, static_cast<std::size_t>(shuffle), tile, tb, es, dt, planes, fill);
+            g->to_region(c, tile, lo, hi, buf.data());
         });
 
         if (big) {
@@ -1838,71 +1918,6 @@ struct Encoder {
 
         return Value::array(std::move(names));
     }
-
-    /** @brief A buffer that grows and is not cleared */
-    struct Room {
-        std::unique_ptr<std::uint8_t[]> data;
-        std::size_t size = 0;
-
-        std::uint8_t* get(std::size_t n) {
-            if (n > size || !data) {
-                data.reset();
-                data.reset(new std::uint8_t[std::max<std::size_t>(n, 1)]);
-                size = n;
-            }
-
-            return data.get();
-        }
-    };
-
-    /** @brief What compressing one chunk needs besides its result, used again for the next chunk */
-    struct Scratch {
-        Room tile, shuffled, packed;
-    };
-
-    /** @brief The Scratches of an array's chunks: as many as chunks are compressed at a time */
-    class ScratchPool {
-      public:
-        /** @brief A Scratch no one else uses, given back at the end of the scope */
-        class Lease {
-          public:
-            explicit Lease(ScratchPool& p) : pool(p) {
-                std::lock_guard<std::mutex> lock(pool.m);
-
-                if (pool.idle.empty()) {
-                    s.reset(new Scratch());
-                } else {
-                    s = std::move(pool.idle.back());
-                    pool.idle.pop_back();
-                }
-            }
-
-            ~Lease() {
-                std::lock_guard<std::mutex> lock(pool.m);
-
-                try {
-                    pool.idle.push_back(std::move(s));
-                } catch (...) {
-                    // no memory to keep it: it is freed
-                }
-            }
-
-            Lease(const Lease&) = delete;
-            Lease& operator=(const Lease&) = delete;
-
-            Scratch* get() const {
-                return s.get();
-            }
-
-          private:
-            ScratchPool& pool;
-            std::unique_ptr<Scratch> s;
-        };
-
-      private:
-        std::mutex m;
-        std::vector<std::unique_ptr<Scratch>> idle;
-    };
 
     static Value bytes_value(const std::uint8_t* p, std::size_t n) {
         NDArray b = NDArray::make(DType::UInt8, std::vector<std::uint64_t>(1, n));

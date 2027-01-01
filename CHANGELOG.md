@@ -16,6 +16,14 @@ The newest release comes first; the [README](README.md) introduces jdai.
   (SSE2 on x86-64, NEON on 64-bit ARM), and the chunks of an array share their working buffers. The bytes
   written are the same. Saving to a file gains less (256 MiB of noisy doubles with lz4: about 10%), as most of
   that time is spent writing.
+- **Faster zstd compression** — levels 1 to 3 (3 is the default) find matches in one pass with small
+  tables, and the entropy coder writes 64 bits at a time. Shuffled arrays compress 2 to 4.5 times faster
+  at the default level (8 threads, Ryzen 9 5900X). Most files keep their size within 1%; very regular
+  data (a linspace, a counter's bit pattern) can come out up to 3 times larger than before, still 25 to
+  100 times smaller than the array. The frames are standard zstd; levels 4 and up write the same bytes
+  as before.
+- **Tiled arrays load faster** — a 181 x 217 x 181 volume in 32^3 tiles decodes in 2.0 ms instead of 4.4 with
+  zstd: tiles that share cache lines are decoded by one thread, and their rows are copied inline.
 - **lz4 acceleration** — a level below 0 (`compression="lz4", level=-4`) compresses data with little to gain
   faster, into slightly larger files that every LZ4 reader opens. The default is unchanged.
 

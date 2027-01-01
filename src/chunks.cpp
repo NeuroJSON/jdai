@@ -99,14 +99,37 @@ std::uint64_t Grid::first(std::uint64_t c) const {
 
 namespace {
 
-/** @brief Calls row(offset in the whole array, offset in the tile, elements) for each row (run along the
- *  last dimension) of the box origin+[0, ext) of an array of dimensions full; elements counted in one plane */
+/** @brief Copy a row: inline, as most rows are short (32 floats of a 32^3 tile) */
+inline void copy_row(std::uint8_t* d, const std::uint8_t* s, std::size_t n) {
+    if (n < 16 || n > 1024) {
+        std::memcpy(d, s, n);
+        return;
+    }
+
+    std::size_t k = 0;
+
+    for (; k + 32 <= n; k += 32) {
+        std::uint64_t w[4];
+        std::memcpy(w, s + k, 32);
+        std::memcpy(d + k, w, 32);
+    }
+
+    if (k + 16 < n) {
+        std::memcpy(d + k, s + k, 16);
+    }
+
+    std::memcpy(d + n - 16, s + n - 16, 16);        // the last bytes, some of them again
+}
+
+/** @brief Calls run(offset in the whole array, offset in the tile, elements in a row, rows, elements from a
+ *  row to the next in the whole array) for each plane of rows (runs along the last dimension) of the box
+ *  origin+[0, ext) of an array of dimensions full; elements counted in one plane of values */
 template <class F>
-void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_t>& origin, const std::vector<std::uint64_t>& ext, F row) {
+void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_t>& origin, const std::vector<std::uint64_t>& ext, F run) {
     const std::size_t nd = full.size();
 
     if (nd == 0) {
-        row(0, 0, 1);
+        run(0, 0, 1, 1, 0);
         return;
     }
 
@@ -116,13 +139,18 @@ void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_
         }
     }
 
+    if (nd == 1) {
+        run(origin[0], 0, ext[0], 1, 0);
+        return;
+    }
+
     std::vector<std::uint64_t> stride(nd, 1);
 
     for (std::size_t k = nd - 1; k-- > 0;) {
         stride[k] = stride[k + 1] * full[k + 1];
     }
 
-    const std::uint64_t len = ext[nd - 1];
+    const std::uint64_t len = ext[nd - 1], count = ext[nd - 2];
     std::vector<std::uint64_t> idx(nd, 0);
     std::uint64_t t = 0;
 
@@ -133,9 +161,9 @@ void rows(const std::vector<std::uint64_t>& full, const std::vector<std::uint64_
             off += (origin[k] + idx[k]) * stride[k];
         }
 
-        row(off, t, len);
-        t += len;
-        std::size_t k = nd - 1;
+        run(off, t, len, count, stride[nd - 2]);
+        t += len * count;
+        std::size_t k = nd - 2;
 
         for (;;) {
             if (k == 0) {
@@ -163,8 +191,10 @@ void Grid::scatter(std::uint64_t c, const std::uint8_t* tile_buf, std::uint8_t* 
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* src = tile_buf + p * tn * es;
         std::uint8_t* d = dst + p * n * es;
-        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len) {
-            std::memcpy(d + off * es, src + t * es, static_cast<std::size_t>(len * es));
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t count, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < count; ++k) {
+                copy_row(d + (off + k * step) * es, src + (t + k * len) * es, static_cast<std::size_t>(len * es));
+            }
         });
     }
 }
@@ -177,8 +207,10 @@ void Grid::gather(std::uint64_t c, const std::uint8_t* src, std::uint8_t* tile_b
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* s = src + p * n * es;
         std::uint8_t* d = tile_buf + p * tn * es;
-        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len) {
-            std::memcpy(d + t * es, s + off * es, static_cast<std::size_t>(len * es));
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t count, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < count; ++k) {
+                copy_row(d + (t + k * len) * es, s + (off + k * step) * es, static_cast<std::size_t>(len * es));
+            }
         });
     }
 }
@@ -273,7 +305,7 @@ void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::v
         }
 
         for (std::size_t p = 0; p < planes; ++p) {
-            std::memcpy(out + (p * rn + ro) * es, tile_buf + (p * tn + so) * es, static_cast<std::size_t>(len * es));
+            copy_row(out + (p * rn + ro) * es, tile_buf + (p * tn + so) * es, static_cast<std::size_t>(len * es));
         }
 
         std::size_t k = nd - 1;
