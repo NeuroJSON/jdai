@@ -631,9 +631,23 @@ Value ramp_doc(std::size_t n, double first) {
 
 bool is_ramp_doc(const Value& v, std::size_t n, double first) {
     const NDArray& a = v["x"].nd();
-    const double* x = a.data<double>();
-    return a.dims.size() == 1 && a.dims[0] == n && x[0] == first && x[n / 2] == first + static_cast<double>(n / 2)
-           && x[n - 1] == first + static_cast<double>(n - 1);
+
+    if (a.dims.size() != 1 || a.dims[0] != n) {
+        return false;
+    }
+
+    const std::size_t at[] = {0, n / 2, n - 1};
+
+    for (std::size_t k = 0; k < 3; ++k) {
+        double x;
+        std::memcpy(&x, a.bytes() + at[k] * sizeof(x), sizeof(x));      // (a view may not be aligned)
+
+        if (x != first + static_cast<double>(at[k])) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 } // namespace
