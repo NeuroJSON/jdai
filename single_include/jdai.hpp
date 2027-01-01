@@ -15793,17 +15793,42 @@ NDArray cast(const NDArray& a, DType to, Allocator* alloc) {
     return r;
 }
 
-void join_complex(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* dst, std::size_t n, std::size_t es) {
+namespace {
+
+// (es a constant where these are called for the usual types: each copy is then one load and one store)
+inline void join_pairs(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* dst, std::size_t n, std::size_t es) {
     for (std::size_t k = 0; k < n; ++k) {
         std::memcpy(dst + 2 * k * es, re + k * es, es);
         std::memcpy(dst + (2 * k + 1) * es, im + k * es, es);
     }
 }
 
-void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es) {
+inline void split_pairs(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es) {
     for (std::size_t k = 0; k < n; ++k) {
         std::memcpy(re + k * es, src + 2 * k * es, es);
         std::memcpy(im + k * es, src + (2 * k + 1) * es, es);
+    }
+}
+
+} // namespace
+
+void join_complex(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* dst, std::size_t n, std::size_t es) {
+    if (es == 8) {
+        join_pairs(re, im, dst, n, 8);
+    } else if (es == 4) {
+        join_pairs(re, im, dst, n, 4);
+    } else {
+        join_pairs(re, im, dst, n, es);
+    }
+}
+
+void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es) {
+    if (es == 8) {
+        split_pairs(src, re, im, n, 8);
+    } else if (es == 4) {
+        split_pairs(src, re, im, n, 4);
+    } else {
+        split_pairs(src, re, im, n, es);
     }
 }
 
@@ -15827,7 +15852,9 @@ void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, 
  *
  * Everything is in the array's storage order, taken as row-major (a column-major array passes its
  * dimensions reversed). A buffer holds `planes` planes one after another (2 for complex arrays: the
- * real parts, then the imaginary parts), in the whole array and in each tile alike.
+ * real parts, then the imaginary parts), in the whole array and in each tile alike. With `pairs`
+ * (2 planes) only the tiles do: the whole array, or the region, holds the two values of each element
+ * next to each other, as complex arrays are in memory.
  */
 
 #pragma once
@@ -15846,6 +15873,7 @@ struct Grid {
     std::uint64_t ntiles = 0;
     std::size_t es = 1;                     ///< bytes per element
     std::size_t planes = 1;
+    bool pairs = false;                     ///< the whole array or region is interleaved (planes == 2)
 
     /** @brief full: dimensions; shape: tile shape (missing trailing entries: the full extent) */
     Grid(const std::vector<std::uint64_t>& full, std::vector<std::uint64_t> shape, std::size_t es, std::size_t planes);
@@ -16063,6 +16091,16 @@ void Grid::scatter(std::uint64_t c, const std::uint8_t* tile_buf, std::uint8_t* 
     tile(c, o, e);
     const std::uint64_t tn = tile_numel(c), n = numel();
 
+    if (pairs) {
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t nrows, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < nrows; ++k) {
+                const std::uint8_t* const re = tile_buf + (t + k * len) * es;
+                nd::join_complex(re, re + tn * es, dst + 2 * (off + k * step) * es, static_cast<std::size_t>(len), es);
+            }
+        });
+        return;
+    }
+
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* src = tile_buf + p * tn * es;
         std::uint8_t* d = dst + p * n * es;
@@ -16078,6 +16116,16 @@ void Grid::gather(std::uint64_t c, const std::uint8_t* src, std::uint8_t* tile_b
     std::vector<std::uint64_t> o, e;
     tile(c, o, e);
     const std::uint64_t tn = tile_numel(c), n = numel();
+
+    if (pairs) {
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t nrows, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < nrows; ++k) {
+                std::uint8_t* const re = tile_buf + (t + k * len) * es;
+                nd::split_complex(src + 2 * (off + k * step) * es, re, re + tn * es, static_cast<std::size_t>(len), es);
+            }
+        });
+        return;
+    }
 
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* s = src + p * n * es;
@@ -16179,7 +16227,11 @@ void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::v
             ro += (rat[k] + idx[k]) * rs[k];
         }
 
-        for (std::size_t p = 0; p < planes; ++p) {
+        if (pairs) {
+            nd::join_complex(tile_buf + so * es, tile_buf + (tn + so) * es, out + 2 * ro * es, static_cast<std::size_t>(len), es);
+        }
+
+        for (std::size_t p = 0; p < planes && !pairs; ++p) {
             copy_row(out + (p * rn + ro) * es, tile_buf + (p * tn + so) * es, static_cast<std::size_t>(len * es));
         }
 
@@ -30239,7 +30291,7 @@ struct Decoder {
     /** @brief The pre-processed array's bytes (row-major), from _ArrayZipData_ (one payload or chunks) */
     void inflated(const Value& a, const Value& zd, const std::string& method, std::uint8_t* dst, std::size_t total, std::size_t es,
                   const std::vector<std::uint64_t>& zipsize, const std::vector<std::uint64_t>* dense = nullptr, bool colmajor = false,
-                  std::size_t planes = 1, DType dt = DType::UInt8) const {
+                  std::size_t planes = 1, DType dt = DType::UInt8, bool pairs = false) const {
         const Value* shv = jdata_field(a, "_ArrayShuffle_");
         long shuffle = 0;
 
@@ -30270,6 +30322,8 @@ struct Decoder {
         } catch (const std::invalid_argument& e) {
             bad(e.what());
         }
+
+        g->pairs = pairs;
 
         if (zd.size() != g->ntiles) {
             bad("the number of chunks does not match _ArrayChunks_");
@@ -30402,6 +30456,8 @@ struct Decoder {
             bad(e.what());
         }
 
+        g->pairs = cpx;
+
         if (!fetch && zd->size() != g->ntiles) {
             bad("the number of chunks does not match _ArrayChunks_");
         }
@@ -30443,17 +30499,13 @@ struct Decoder {
         const Order order = colmajor ? Order::ColMajor : Order::RowMajor;
         NDArray r = NDArray::make(dt, rdims, order, cpx, o.allocator);
 
-        if (cpx) {
-            nd::join_complex(buf.data(), buf.data() + static_cast<std::size_t>(rn) * es, r.buf.data, static_cast<std::size_t>(rn), es);
-        } else {
-            if (!buf.empty()) {
-                std::memcpy(r.buf.data, buf.data(), buf.size());
-            }
+        if (!buf.empty()) {
+            std::memcpy(r.buf.data, buf.data(), buf.size());
+        }
 
-            if (dt == DType::Bool) {
-                for (std::size_t k = 0; k < buf.size(); ++k) {
-                    r.buf.data[k] = r.buf.data[k] != 0;
-                }
+        if (dt == DType::Bool && !cpx) {
+            for (std::size_t k = 0; k < buf.size(); ++k) {
+                r.buf.data[k] = r.buf.data[k] != 0;
             }
         }
 
@@ -30561,6 +30613,20 @@ struct Decoder {
                 for (std::size_t k = 0; k < total; ++k) {
                     r.buf.data[k] = r.buf.data[k] != 0;
                 }
+            }
+
+            out = finish(r);
+            return true;
+        }
+
+        // a complex array in N-D tiles: each tile's planes go straight into the result
+        if (cpx && zd && zd->is_array() && jdata_field(a, "_ArrayChunks_") && uint_list(jdata_field(a, "_ArrayChunks_"), "_ArrayChunks_").size() > 1) {
+            ChunkAllocator chunked;
+            NDArray r = NDArray::make(dt, size, order, true, loose ? static_cast<Allocator*>(&untouched) : &chunked);
+            inflated(a, *zd, method, r.buf.data, total, es, zipsize, &size, order == Order::ColMajor, 2, st, true);
+
+            if (big) {
+                swap_elements(r.buf.data, static_cast<std::size_t>(count), es);
             }
 
             out = finish(r);
@@ -31258,7 +31324,8 @@ struct Encoder {
      *  buffer pre (one-element cs), else N-D tiles of a's own dimensions (in _ArraySize_
      *  coordinates; missing trailing entries the full extent), each tile compressed on its own, on
      *  jdai's threads. With o.chunk_constants a tile of one value is that number; with o.chunk_index
-     *  an _ArrayChunkIndex_ (filled in by the BJData writer) comes before _ArrayZipData_ */
+     *  an _ArrayChunkIndex_ (filled in by the BJData writer) comes before _ArrayZipData_. pre has no data
+     *  for N-D tiles of a complex array */
     Value chunked(const NDArray& a, const NDArray& pre, bool colmajor, std::size_t es, const std::vector<std::uint64_t>& zs, Members m,
                   std::vector<std::uint64_t> cs) const {
         const bool flat = cs.size() == 1;
@@ -31286,10 +31353,14 @@ struct Encoder {
         std::unique_ptr<chunks::Grid> g;
 
         try {
-            g.reset(new chunks::Grid(chunk_grid(cs, pre.nbytes(), es, zs, flat ? nullptr : &a.dims, colmajor, a.complex ? 2 : 1)));
+            g.reset(new chunks::Grid(chunk_grid(cs, a.nbytes(), es, zs, flat ? nullptr : &a.dims, colmajor, a.complex ? 2 : 1)));
         } catch (const std::invalid_argument& e) {
             bad(e.what());
         }
+
+        // N-D tiles of a complex array are split into their planes one by one, from the array itself
+        g->pairs = a.complex && !flat;
+        const std::uint8_t* const all = g->pairs ? a.bytes() : pre.bytes();
 
         std::vector<Value> parts(static_cast<std::size_t>(g->ntiles));
         const DType dt = pre.dtype;
@@ -31300,10 +31371,10 @@ struct Encoder {
             const std::uint8_t* src;
 
             if (g->planes == 1 && g->contiguous(c)) {
-                src = pre.bytes() + static_cast<std::size_t>(g->first(c)) * es;
+                src = all + static_cast<std::size_t>(g->first(c)) * es;
             } else {
                 std::uint8_t* tile = lease.get()->tile.get(tb);
-                g->gather(c, pre.bytes(), tile);
+                g->gather(c, all, tile);
                 src = tile;
             }
 
@@ -31415,9 +31486,17 @@ struct Encoder {
 
         // the pre-processed array: the flat data, or [real parts; imaginary parts]
         const DType dt = a.dtype == DType::Bool || a.dtype == DType::Byte ? DType::UInt8 : a.dtype;
+        const bool zip = !o.compression.empty() && numel > o.compress_min;
+        const std::size_t eb = es * (a.complex ? 2 : 1);
+        const std::vector<std::uint64_t> cs = !zip ? std::vector<std::uint64_t>()
+                                              : o.chunk_auto ? auto_chunks(a.dims, eb)
+                                              : o.chunks.empty() && in_blocks(static_cast<std::size_t>(numel) * es) ? block_chunks(a.dims, es, o.block_bytes, keep)
+                                              : o.chunks;
         NDArray pre;
 
-        if (a.complex) {
+        if (a.complex && cs.size() > 1) {
+            pre.dtype = dt;                 // (the tiles are made from a: see chunked)
+        } else if (a.complex) {
             pre = NDArray::make(dt, {2, numel});
             nd::split_complex(a.bytes(), pre.buf.data, pre.buf.data + static_cast<std::size_t>(numel) * es, static_cast<std::size_t>(numel), es);
         } else {
@@ -31426,8 +31505,6 @@ struct Encoder {
             pre.dims.assign(1, numel);
             pre.order = Order::RowMajor;
         }
-
-        const bool zip = !o.compression.empty() && numel > o.compress_min;
 
         if (!zip) {
             m.push_back(std::make_pair(std::string("_ArrayData_"), Value(pre)));
@@ -31443,11 +31520,6 @@ struct Encoder {
         zs.push_back(numel);
         m.push_back(std::make_pair(std::string("_ArrayZipSize_"), uint_row(zs)));
         m.push_back(std::make_pair(std::string("_ArrayZipType_"), zip_type()));
-
-        const std::size_t eb = es * (a.complex ? 2 : 1);
-        const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, eb)
-                                              : o.chunks.empty() && in_blocks(pre.nbytes() / (a.complex ? 2 : 1)) ? block_chunks(a.dims, es, o.block_bytes, keep)
-                                              : o.chunks;
 
         if (!cs.empty()) {
             return chunked(a, pre, keep, es, zs, std::move(m), cs);
@@ -34886,7 +34958,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         }
     }
 
-    // the box in the stored element type and order, its planes one after another
+    // the box in the stored element type and order
     NDArray box = box0;
     const Order want = d.colmajor ? Order::ColMajor : Order::RowMajor;
 
@@ -34895,15 +34967,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
     }
 
     const std::size_t es = dtype_size(d.dt), planes = d.cpx ? 2 : 1;
-    const std::uint64_t bn = box.numel();
-    codec::Bytes pl;
-    const std::uint8_t* src = box.bytes();
-
-    if (d.cpx) {
-        pl.resize(static_cast<std::size_t>(bn) * es * 2);
-        nd::split_complex(box.bytes(), pl.data(), pl.data() + static_cast<std::size_t>(bn) * es, static_cast<std::size_t>(bn), es);
-        src = pl.data();
-    }
+    const std::uint8_t* const src = box.bytes();
 
     std::vector<std::uint64_t> full = d.size, cs = d.cs, bdims = box.dims, b0 = blo;
 
@@ -34914,7 +34978,9 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         std::reverse(b0.begin(), b0.end());
     }
 
-    const chunks::Grid g(full, cs, es, planes), gb(bdims, cs, es, planes);
+    const chunks::Grid g(full, cs, es, planes);
+    chunks::Grid gb(bdims, cs, es, planes);
+    gb.pairs = d.cpx;
 
     if (d.off.size() != g.ntiles) {
         return false;
@@ -36846,6 +36912,7 @@ jdai_value* jdai_from_dlpack_unversioned(DLManagedTensor* t) {
 
 /** \file fileio.cpp  @brief Reading files whole (memory-mapped where possible) and writing them */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -36863,6 +36930,7 @@ jdai_value* jdai_from_dlpack_unversioned(DLManagedTensor* t) {
 #endif
 
 #ifdef __linux__
+    #include <sys/vfs.h>
     #include <sys/xattr.h>
 #endif
 
@@ -37075,12 +37143,98 @@ bool has_attributes(const std::string& path) {
     return false;
 }
 
-/** @brief Write the pieces to a new file next to the existing file target, then rename it over target:
- *  arrays viewing the old file keep their data, and a save that fails leaves the old file as it was.
+/** @brief The bytes of all pieces */
+std::size_t total_size(const std::vector<Piece>& pieces) {
+    std::size_t n = 0;
+
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        n += pieces[k].size;
+    }
+
+    return n;
+}
+
+/** @brief Whether n bytes are written faster by several threads to the file system of fd. Writes to one file
+ *  take turns in the kernel, but threads can fill a shared mapping together. That is safe only where
+ *  fallocate sets aside the space (a page with no room left ends the program), and on a RAM disk it is slower */
+bool fills_faster(int fd, std::size_t n) {
+#ifdef __linux__
+    struct statfs fs;
+    return n >= (std::size_t(16) << 20) && threads() > 1 && ::fstatfs(fd, &fs) == 0 &&
+           (static_cast<unsigned long>(fs.f_type) == 0xEF53ul || static_cast<unsigned long>(fs.f_type) == 0x58465342ul);     // ext4, XFS
+#else
+    (void)fd;
+    (void)n;
+    return false;
+#endif
+}
+
+/** @brief Fill the new, empty file fd (open for reading and writing) with the pieces, on jdai's threads;
+ *  false, the file empty again, when it has to be written the usual way */
+bool fill_mapped(int fd, const std::vector<Piece>& pieces) {
+#ifdef __linux__
+    const std::size_t n = total_size(pieces), block = std::size_t(1) << 20;
+
+    if (!fills_faster(fd, n)) {
+        return false;
+    }
+
+    void* m = MAP_FAILED;
+    bool ok = ::fallocate(fd, 0, 0, static_cast<off_t>(n)) == 0;
+
+    if (ok) {
+        m = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        ok = m != MAP_FAILED;
+    }
+
+    if (ok) {
+        try {
+            std::vector<std::size_t> start(1, 0);       // of each piece in the file, and the end
+
+            for (std::size_t k = 0; k < pieces.size(); ++k) {
+                start.push_back(start.back() + pieces[k].size);
+            }
+
+            std::uint8_t* const dst = static_cast<std::uint8_t*>(m);
+            parallel_jobs((n + block - 1) / block, [&](std::size_t j) {
+                std::size_t at = j * block;
+                const std::size_t end = std::min(n, at + block);
+                std::size_t k = static_cast<std::size_t>(std::upper_bound(start.begin(), start.end(), at) - start.begin()) - 1;
+
+                for (; at < end; ++k) {
+                    const std::size_t len = std::min(end, start[k + 1]) - at;
+
+                    if (len) {
+                        std::memcpy(dst + at, pieces[k].data + (at - start[k]), len);
+                        at += len;
+                    }
+                }
+            });
+        } catch (...) {
+            ok = false;             // (no memory, no threads)
+        }
+
+        ::munmap(m, n);
+    }
+
+    if (!ok && ::ftruncate(fd, 0) != 0) {
+        // (the file keeps its reserved size: writing it the usual way covers that)
+    }
+
+    return ok;
+#else
+    (void)fd;
+    (void)pieces;
+    return false;
+#endif
+}
+
+/** @brief Write the pieces to a new file next to target, then rename it to target. old: the file there now, or
+ *  nullptr: arrays viewing the old file keep their data, and a save that fails leaves it as it was.
  *  False when the file must be written in place instead (the folder takes no new files, another
  *  owner, hard links, ...); throws when writing fails */
-bool write_replacing(const std::string& path, const std::string& target, const struct stat& old, const std::vector<Piece>& pieces) {
-    if (old.st_nlink > 1 || has_attributes(target)) {
+bool write_replacing(const std::string& path, const std::string& target, const struct stat* old, const std::vector<Piece>& pieces) {
+    if (old && (old->st_nlink > 1 || has_attributes(target))) {
         return false;
     }
 
@@ -37090,7 +37244,7 @@ bool write_replacing(const std::string& path, const std::string& target, const s
 
     for (int k = 0; k < 100 && fd < 0; ++k) {
         tmp = target + ".tmp-" + std::to_string(static_cast<long>(::getpid())) + "-" + std::to_string(count++);
-        fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+        fd = ::open(tmp.c_str(), O_RDWR | O_CREAT | O_EXCL, old ? 0600 : 0666);
 
         if (fd < 0 && errno != EEXIST) {
             return false;
@@ -37106,11 +37260,11 @@ bool write_replacing(const std::string& path, const std::string& target, const s
     // the owner, the group and then the permissions (chown clears some of them) of the old file
     bool ok = ::fstat(fd, &st) == 0;
 
-    if (ok && (st.st_uid != old.st_uid || st.st_gid != old.st_gid)) {
-        ok = ::fchown(fd, st.st_uid != old.st_uid ? old.st_uid : static_cast<uid_t>(-1), old.st_gid) == 0;
+    if (ok && old && (st.st_uid != old->st_uid || st.st_gid != old->st_gid)) {
+        ok = ::fchown(fd, st.st_uid != old->st_uid ? old->st_uid : static_cast<uid_t>(-1), old->st_gid) == 0;
     }
 
-    ok = ok && ::fchmod(fd, old.st_mode & 07777) == 0;
+    ok = ok && (!old || ::fchmod(fd, old->st_mode & 07777) == 0);
     std::FILE* f = ok ? ::fdopen(fd, "wb") : nullptr;
 
     if (!f) {
@@ -37119,11 +37273,11 @@ bool write_replacing(const std::string& path, const std::string& target, const s
         return false;
     }
 
-    if (!put_pieces(f, pieces)) {
+    if (!put_pieces(f, fill_mapped(fd, pieces) ? std::vector<Piece>() : pieces)) {
         const int e = errno;
         ::unlink(tmp.c_str());
         errno = e;
-        io_error("cannot write (the file there before is unchanged)", path);
+        io_error(old ? "cannot write (the file there before is unchanged)" : "cannot write", path);
     }
 
     if (!replace_file(tmp, target)) {
@@ -37157,24 +37311,31 @@ void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
         const std::string target = real ? real : "";
         std::free(real);
 
-        if (!target.empty() && write_replacing(path, target, old, pieces)) {
+        if (!target.empty() && write_replacing(path, target, &old, pieces)) {
             return;
         }
 
         // in place: opening empties the file, and the pieces may be views of it
-        std::size_t n = 0;
-
-        for (std::size_t k = 0; k < pieces.size(); ++k) {
-            n += pieces[k].size;
-        }
-
-        copy.reserve(n);
+        copy.reserve(total_size(pieces));
 
         for (std::size_t k = 0; k < pieces.size(); ++k) {
             copy.insert(copy.end(), pieces[k].data, pieces[k].data + pieces[k].size);
         }
 
         ps.assign(1, Piece(copy.data(), copy.size()));
+    } else if (::lstat(path.c_str(), &old) != 0 && errno == ENOENT) {
+        // a new file: under another name while threads fill it, as no one may shorten a mapped file
+        const std::size_t slash = path.rfind('/');
+        const int dir = ::open(slash == std::string::npos ? "." : path.substr(0, slash + 1).c_str(), O_RDONLY);
+        const bool fast = dir >= 0 && fills_faster(dir, total_size(pieces));
+
+        if (dir >= 0) {
+            ::close(dir);
+        }
+
+        if (fast && write_replacing(path, path, nullptr, pieces)) {
+            return;
+        }
     }
 
 #endif

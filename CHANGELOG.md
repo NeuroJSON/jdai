@@ -26,6 +26,14 @@ The newest release comes first; the [README](README.md) introduces jdai.
   zstd: tiles that share cache lines are decoded by one thread, and their rows are copied inline.
 - **lz4 acceleration** — a level below 0 (`compression="lz4", level=-4`) compresses data with little to gain
   faster, into slightly larger files that every LZ4 reader opens. The default is unchanged.
+- **Faster saves of large files to a local disk** — on Linux with ext4 or XFS, files of 16 MiB and more are
+  filled by several threads at once: 256 MiB of noisy doubles save in 83-95 ms with lz4 instead of 130 ms
+  to an NVMe disk, 116 instead of 200 ms over an existing file (AMD Ryzen 9 5900X, 8 threads). Such a file,
+  also a new one, is written under a temporary name and renamed when it is complete. Other file systems and
+  RAM disks are written as before.
+- **Complex arrays load twice as fast** — and compress 1.7 to 2.3 times faster in memory with zstd and lz4: the real and
+  imaginary parts are joined and split chunk by chunk, without a second copy of the whole array. The bytes
+  written are the same.
 
 ## jdai 0.3.1 (Master Mace Windu)
 

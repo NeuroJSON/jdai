@@ -718,6 +718,66 @@ TEST(save_over_its_own_views) {
     ::rmdir(dir.c_str());
 }
 
+TEST(save_large_files) {
+    // large enough to be written by several threads (on ext4 and XFS: see fill_mapped in fileio.cpp)
+    const std::string dir = std::string(JDAI_TEST_OUT) + "/io_large";
+    ::mkdir(dir.c_str(), 0700);
+    const std::string path = dir + "/v.pmat";
+    const std::size_t n = 3000000;
+    const int threads0 = threads();
+    const mode_t mask = ::umask(027);
+    LoadOptions view;
+    view.binary.zero_copy = true;
+    std::string one;
+
+    for (int t = 1; t <= 4; t += 3) {
+        set_threads(t);
+        std::remove(path.c_str());
+        save(path, ramp_doc(n, 5));
+        struct stat st;
+        CHECK(::stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0640);
+        CHECK(static_cast<std::size_t>(st.st_size) > n * 8);
+        const std::string bytes = read_file(path);
+
+        if (t == 1) {
+            one = bytes;
+        } else {
+            CHECK(bytes == one);
+        }
+
+        const Value v = load(path, view);
+        save(path, v);                              // over its own views
+        CHECK(is_ramp_doc(v, n, 5));
+        CHECK(is_ramp_doc(load(path), n, 5));
+        CHECK(count_files(dir) == 1);
+    }
+
+    // no room for it: an error, and the old file stays
+    struct rlimit was, small;
+    ::getrlimit(RLIMIT_FSIZE, &was);
+    small = was;
+    small.rlim_cur = 1 << 24;
+    void (*handler)(int) = ::signal(SIGXFSZ, SIG_IGN);
+    ::setrlimit(RLIMIT_FSIZE, &small);
+    int failed = 0;
+
+    try {
+        save(path, ramp_doc(n, 9));
+    } catch (const Error&) {
+        ++failed;
+    }
+
+    ::setrlimit(RLIMIT_FSIZE, &was);
+    ::signal(SIGXFSZ, handler);
+    CHECK(failed == 1);
+    CHECK(is_ramp_doc(load(path), n, 5));
+    CHECK(count_files(dir) == 1);
+    std::remove(path.c_str());
+    ::rmdir(dir.c_str());
+    ::umask(mask);
+    set_threads(threads0);
+}
+
 #endif
 
 namespace {

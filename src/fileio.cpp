@@ -3,6 +3,7 @@
 
 /** \file fileio.cpp  @brief Reading files whole (memory-mapped where possible) and writing them */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,8 @@
 
 #include "fileio.hpp"
 #include "jdai/bjdata.hpp"
+#include "jdai/codec.hpp"
+#include "threads.hpp"
 
 #if defined(__unix__) || defined(__APPLE__)
     #define JDAI_HAVE_MMAP 1
@@ -22,6 +25,7 @@
 #endif
 
 #ifdef __linux__
+    #include <sys/vfs.h>
     #include <sys/xattr.h>
 #endif
 
@@ -234,12 +238,98 @@ bool has_attributes(const std::string& path) {
     return false;
 }
 
-/** @brief Write the pieces to a new file next to the existing file target, then rename it over target:
- *  arrays viewing the old file keep their data, and a save that fails leaves the old file as it was.
+/** @brief The bytes of all pieces */
+std::size_t total_size(const std::vector<Piece>& pieces) {
+    std::size_t n = 0;
+
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        n += pieces[k].size;
+    }
+
+    return n;
+}
+
+/** @brief Whether n bytes are written faster by several threads to the file system of fd. Writes to one file
+ *  take turns in the kernel, but threads can fill a shared mapping together. That is safe only where
+ *  fallocate sets aside the space (a page with no room left ends the program), and on a RAM disk it is slower */
+bool fills_faster(int fd, std::size_t n) {
+#ifdef __linux__
+    struct statfs fs;
+    return n >= (std::size_t(16) << 20) && threads() > 1 && ::fstatfs(fd, &fs) == 0 &&
+           (static_cast<unsigned long>(fs.f_type) == 0xEF53ul || static_cast<unsigned long>(fs.f_type) == 0x58465342ul);     // ext4, XFS
+#else
+    (void)fd;
+    (void)n;
+    return false;
+#endif
+}
+
+/** @brief Fill the new, empty file fd (open for reading and writing) with the pieces, on jdai's threads;
+ *  false, the file empty again, when it has to be written the usual way */
+bool fill_mapped(int fd, const std::vector<Piece>& pieces) {
+#ifdef __linux__
+    const std::size_t n = total_size(pieces), block = std::size_t(1) << 20;
+
+    if (!fills_faster(fd, n)) {
+        return false;
+    }
+
+    void* m = MAP_FAILED;
+    bool ok = ::fallocate(fd, 0, 0, static_cast<off_t>(n)) == 0;
+
+    if (ok) {
+        m = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        ok = m != MAP_FAILED;
+    }
+
+    if (ok) {
+        try {
+            std::vector<std::size_t> start(1, 0);       // of each piece in the file, and the end
+
+            for (std::size_t k = 0; k < pieces.size(); ++k) {
+                start.push_back(start.back() + pieces[k].size);
+            }
+
+            std::uint8_t* const dst = static_cast<std::uint8_t*>(m);
+            parallel_jobs((n + block - 1) / block, [&](std::size_t j) {
+                std::size_t at = j * block;
+                const std::size_t end = std::min(n, at + block);
+                std::size_t k = static_cast<std::size_t>(std::upper_bound(start.begin(), start.end(), at) - start.begin()) - 1;
+
+                for (; at < end; ++k) {
+                    const std::size_t len = std::min(end, start[k + 1]) - at;
+
+                    if (len) {
+                        std::memcpy(dst + at, pieces[k].data + (at - start[k]), len);
+                        at += len;
+                    }
+                }
+            });
+        } catch (...) {
+            ok = false;             // (no memory, no threads)
+        }
+
+        ::munmap(m, n);
+    }
+
+    if (!ok && ::ftruncate(fd, 0) != 0) {
+        // (the file keeps its reserved size: writing it the usual way covers that)
+    }
+
+    return ok;
+#else
+    (void)fd;
+    (void)pieces;
+    return false;
+#endif
+}
+
+/** @brief Write the pieces to a new file next to target, then rename it to target. old: the file there now, or
+ *  nullptr: arrays viewing the old file keep their data, and a save that fails leaves it as it was.
  *  False when the file must be written in place instead (the folder takes no new files, another
  *  owner, hard links, ...); throws when writing fails */
-bool write_replacing(const std::string& path, const std::string& target, const struct stat& old, const std::vector<Piece>& pieces) {
-    if (old.st_nlink > 1 || has_attributes(target)) {
+bool write_replacing(const std::string& path, const std::string& target, const struct stat* old, const std::vector<Piece>& pieces) {
+    if (old && (old->st_nlink > 1 || has_attributes(target))) {
         return false;
     }
 
@@ -249,7 +339,7 @@ bool write_replacing(const std::string& path, const std::string& target, const s
 
     for (int k = 0; k < 100 && fd < 0; ++k) {
         tmp = target + ".tmp-" + std::to_string(static_cast<long>(::getpid())) + "-" + std::to_string(count++);
-        fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+        fd = ::open(tmp.c_str(), O_RDWR | O_CREAT | O_EXCL, old ? 0600 : 0666);
 
         if (fd < 0 && errno != EEXIST) {
             return false;
@@ -265,11 +355,11 @@ bool write_replacing(const std::string& path, const std::string& target, const s
     // the owner, the group and then the permissions (chown clears some of them) of the old file
     bool ok = ::fstat(fd, &st) == 0;
 
-    if (ok && (st.st_uid != old.st_uid || st.st_gid != old.st_gid)) {
-        ok = ::fchown(fd, st.st_uid != old.st_uid ? old.st_uid : static_cast<uid_t>(-1), old.st_gid) == 0;
+    if (ok && old && (st.st_uid != old->st_uid || st.st_gid != old->st_gid)) {
+        ok = ::fchown(fd, st.st_uid != old->st_uid ? old->st_uid : static_cast<uid_t>(-1), old->st_gid) == 0;
     }
 
-    ok = ok && ::fchmod(fd, old.st_mode & 07777) == 0;
+    ok = ok && (!old || ::fchmod(fd, old->st_mode & 07777) == 0);
     std::FILE* f = ok ? ::fdopen(fd, "wb") : nullptr;
 
     if (!f) {
@@ -278,11 +368,11 @@ bool write_replacing(const std::string& path, const std::string& target, const s
         return false;
     }
 
-    if (!put_pieces(f, pieces)) {
+    if (!put_pieces(f, fill_mapped(fd, pieces) ? std::vector<Piece>() : pieces)) {
         const int e = errno;
         ::unlink(tmp.c_str());
         errno = e;
-        io_error("cannot write (the file there before is unchanged)", path);
+        io_error(old ? "cannot write (the file there before is unchanged)" : "cannot write", path);
     }
 
     if (!replace_file(tmp, target)) {
@@ -316,24 +406,31 @@ void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
         const std::string target = real ? real : "";
         std::free(real);
 
-        if (!target.empty() && write_replacing(path, target, old, pieces)) {
+        if (!target.empty() && write_replacing(path, target, &old, pieces)) {
             return;
         }
 
         // in place: opening empties the file, and the pieces may be views of it
-        std::size_t n = 0;
-
-        for (std::size_t k = 0; k < pieces.size(); ++k) {
-            n += pieces[k].size;
-        }
-
-        copy.reserve(n);
+        copy.reserve(total_size(pieces));
 
         for (std::size_t k = 0; k < pieces.size(); ++k) {
             copy.insert(copy.end(), pieces[k].data, pieces[k].data + pieces[k].size);
         }
 
         ps.assign(1, Piece(copy.data(), copy.size()));
+    } else if (::lstat(path.c_str(), &old) != 0 && errno == ENOENT) {
+        // a new file: under another name while threads fill it, as no one may shorten a mapped file
+        const std::size_t slash = path.rfind('/');
+        const int dir = ::open(slash == std::string::npos ? "." : path.substr(0, slash + 1).c_str(), O_RDONLY);
+        const bool fast = dir >= 0 && fills_faster(dir, total_size(pieces));
+
+        if (dir >= 0) {
+            ::close(dir);
+        }
+
+        if (fast && write_replacing(path, path, nullptr, pieces)) {
+            return;
+        }
     }
 
 #endif
