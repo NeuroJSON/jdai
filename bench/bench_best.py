@@ -13,7 +13,8 @@ block-parallel zlib, zstd and lz4 on 8 threads with or without byte shuffling, i
 members and paths (jdai.update), and enumerations for string columns. Every other format is given its
 own best: numpy's npz; HDF5 (h5py; compressed datasets in chunks of about 4 MiB) with gzip and,
 through hdf5plugin, zstd, lz4 and Blosc2 (8 threads, shuffled); Blosc2 itself (a DictStore .b2z of
-NDArrays with Blosc2's own chunks and blocks, 8 threads, shuffled); Apache Arrow IPC memory-mapped (one
+NDArrays with Blosc2's own chunks and blocks, 8 threads, shuffled; and, the _files engines, its fastest
+setup: a folder with one memory-mapped .b2nd file per array, level 1); Apache Arrow IPC memory-mapped (one
 record batch: zero-copy columns) and Parquet (floats byte_stream_split without a dictionary),
 with text columns as lists of str as jdai returns them, and (the _np engines) as numpy object arrays,
 as Arrow converts them fastest; MessagePack by
@@ -22,7 +23,9 @@ pysimdjson (lazy: one value read without building the rest) and the json module;
 BJData C extension.
 
 Payloads: float_arrays (8 arrays of 2048 x 2048 doubles, a smooth signal plus noise, 256 MiB, and a
-short string), int_arrays (8 of 2048 x 2048 int32, smooth with noise), complex_arrays (4 of 1024 x 1024
+short string), regular_arrays (4 of 64 MiB with long repeats, the data Blosc2's own benchmarks use: a
+linspace, a counter, rounded float32 fields mostly zero, and the bit pattern of c-blosc2's b2bench),
+int_arrays (8 of 2048 x 2048 int32, smooth with noise), complex_arrays (4 of 1024 x 1024
 complex128), many_small (10000 arrays of 100 doubles), table (1 million rows, 7 columns: int64, two
 float64, int32, bool, a 20-value category, 50000 names) and each JSON document given (trees).
 
@@ -41,6 +44,7 @@ import gc
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -88,6 +92,8 @@ repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 documents = sys.argv[3:]
 NOTE = "the small member"
 SMALL = bool(os.environ.get("JDAI_BENCH_SMALL"))  # tiny payloads: a quick check of the harness
+PAYLOADS = os.environ.get("JDAI_BENCH_PAYLOADS", "").split()  # only these (default: all)
+ENGINES = os.environ.get("JDAI_BENCH_ENGINES", "")  # only the engines whose name this pattern finds
 N2, N1, NS, NT = (64, 32, 100, 2000) if SMALL else (2048, 1024, 10000, 10**6)
 
 
@@ -126,6 +132,25 @@ def float_arrays():
     }
     d["note"] = NOTE
     return d
+
+
+def regular_arrays():
+    n = 2 * N2 * N2  # doubles in 64 MiB
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal((150, 150))
+    for ax in (0, 1):  # a smooth field, its lower part cut to zero and the rest rounded: like rain
+        a = sum(np.roll(a, k, ax) for k in range(-8, 9)) / 17
+    a = np.round(np.clip(a - a.std() * 0.5, 0, None) / a.std() * 64) / 64
+    i = np.arange(2 * n, dtype=np.uint32)
+    return {
+        "linspace": np.linspace(0, 1, n).reshape(-1, N2),
+        "count": np.arange(n, dtype=np.int64).reshape(-1, N2),
+        "a3": np.resize(a, 2 * n).astype(np.float32).reshape(-1, N2),
+        "bits": (((i << 26) ^ (i << 18) ^ (i << 11) ^ (i << 3) ^ i) & ((1 << 19) - 1))
+        .astype(np.int32)
+        .reshape(-1, N2),
+        "note": NOTE,
+    }
 
 
 def int_arrays():
@@ -584,6 +609,46 @@ class Blosc2(Engine):
             return self.value(s["/" + key])
 
 
+class Blosc2Files(Blosc2):
+    """Blosc2 at its fastest: a folder with one .b2nd file per array, memory-mapped when read, level 1"""
+
+    ext = "b2nd.d"
+    kinds = ("arrays",)
+    why = dict(Blosc2.why, small="a file for each of the small arrays")
+
+    def cparams(self):
+        c = Blosc2.cparams(self)
+        c.clevel = 1
+        return c
+
+    def put(self, p, k, v):
+        text = isinstance(v, str)
+        a = np.frombuffer(v.encode(), dtype=np.uint8) if text else v
+        a = blosc2.asarray(
+            a, urlpath=os.path.join(p, k + ".b2nd"), mode="w", cparams=self.cparams()
+        )
+        if text:
+            a.vlmeta["text"] = 1
+
+    def save(self, p, d):
+        os.makedirs(p, exist_ok=True)
+        for k, v in d.items():
+            self.put(p, k, v)
+
+    def load(self, p):
+        return {f[:-5]: self.read(p, f[:-5]) for f in os.listdir(p)}
+
+    def read(self, p, key):
+        return self.value(
+            blosc2.open(
+                os.path.join(p, key + ".b2nd"), mode="r", mmap_mode="r", dparams=self.dparams()
+            )
+        )
+
+    def update(self, p, key, v):  # the array's own file, written again
+        self.put(p, key, v)
+
+
 class Packed(Engine):
     """MessagePack, arrays as raw bytes with their type and shape (as msgpack-numpy does)"""
 
@@ -770,7 +835,12 @@ def engines():
         ]
     if blosc2:
         blosc2.set_nthreads(8)
-        e += [Blosc2("blosc2_lz4", "lz4"), Blosc2("blosc2_zstd", "zstd")]
+        e += [
+            Blosc2("blosc2_lz4", "lz4"),
+            Blosc2("blosc2_zstd", "zstd"),
+            Blosc2Files("blosc2_lz4_files", "lz4"),
+            Blosc2Files("blosc2_zstd_files", "zstd"),
+        ]
     for lib, m in (("msgpack", msgpack), ("ormsgpack", ormsgpack), ("msgspec", msgspec)):
         if m:
             e.append(Packed(lib + "_msgpack" if lib != "msgpack" else "msgpack", lib))
@@ -806,7 +876,21 @@ def partial(eng):
 
 
 def in_place(eng):
-    return isinstance(eng, H5) or (isinstance(eng, Jdai) and eng.ext != "msgpack")
+    return isinstance(eng, (H5, Blosc2Files)) or (isinstance(eng, Jdai) and eng.ext != "msgpack")
+
+
+def file_size(p):
+    """Bytes of a file, or of the files in a folder (one file per array)"""
+    if os.path.isdir(p):
+        return sum(os.path.getsize(os.path.join(p, f)) for f in os.listdir(p))
+    return os.path.getsize(p)
+
+
+def discard(p):
+    if os.path.isdir(p):
+        shutil.rmtree(p)
+    elif os.path.exists(p):
+        os.remove(p)
 
 
 def report(payload, eng, op, t, path, status=""):
@@ -815,7 +899,7 @@ def report(payload, eng, op, t, path, status=""):
             status = "whole file parsed"
         elif op.startswith("update") and not in_place(eng):
             status = "whole file written again"
-    size = os.path.getsize(path) if path and os.path.exists(path) else 0
+    size = file_size(path) if path and os.path.exists(path) else 0
     print(
         "%s,%s,%s,%s,%s,%d,%s"
         % (
@@ -867,6 +951,8 @@ def timed(payload, eng, op, f, path):
 
 def run(payload, kind, data, one, newone):
     for eng in engines():
+        if not re.search(ENGINES, eng.name):
+            continue
         if (
             eng.family == "jdai"
             and kind not in eng.kinds
@@ -952,8 +1038,7 @@ def run(payload, kind, data, one, newone):
 
         timed(payload, eng, "update_one", update(one, newone), p)
         if one not in done:  # no update at all (a parser without a writer)
-            if os.path.exists(p):
-                os.remove(p)
+            discard(p)
             continue
         if "note" in data and kind != "tree":
             timed(payload, eng, "update_small", update("note", "changed!"), p)
@@ -972,8 +1057,7 @@ def run(payload, kind, data, one, newone):
             )
         back = None
         gc.collect()
-        if os.path.exists(p):
-            os.remove(p)
+        discard(p)
 
 
 def fetch(eng, p, key, kind):
@@ -1020,6 +1104,7 @@ print(
                 np,
                 h5py,
                 hdf5plugin,
+                blosc2,
                 pa,
                 orjson,
                 msgpack,
@@ -1044,11 +1129,14 @@ if pa:
 
 for name, kind, make in (
     ("float_arrays", "arrays", float_arrays),
+    ("regular_arrays", "arrays", regular_arrays),
     ("int_arrays", "arrays", int_arrays),
     ("complex_arrays", "complex", complex_arrays),
     ("many_small", "small", many_small),
     ("table", "table", table),
 ):
+    if PAYLOADS and name not in PAYLOADS:
+        continue
     d = make()
     one = "a3" if kind in ("arrays", "complex") else "v%05d" % (NS // 2) if kind == "small" else "x"
     new = d[one] * 2 if one != "x" else d["x"][::-1].copy()

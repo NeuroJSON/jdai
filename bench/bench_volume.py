@@ -1,5 +1,6 @@
 """Reading a 3-D volume stored in chunks: jdai (.pmat, JData N-D tiles) against Blosc2 NDim (.b2nd)
-and HDF5 (chunked datasets), the same tile shapes and codecs on each.
+and HDF5 (chunked datasets), the same tile shapes and codecs on each; and Blosc2 as it is fastest,
+the whole volume one chunk of 32^3 blocks (only the blocks a region meets are decompressed).
 
 The volume is the colin27 T1 atlas (181 x 217 x 181 float32) read from its .bnii file. Each engine
 saves it, then reads it back from a fresh open of the file: the whole volume, single slices across
@@ -17,14 +18,10 @@ machine) for the atlas, where the .bnii file is not at hand (CI, bench/compare.s
 JDAI_BENCH_THREADS (default: the cores, at most 8), JDAI_BENCH_REPEAT (default 7), JDAI_BENCH_DIR (the
 folder for the files, default /dev/shm/jdaibench_$USER/vol).
 """
+import contextlib
 import os
 import sys
 import time
-
-# Blosc2 inside HDF5 on one thread: HDF5 runs the filter once per 32^3 chunk (128 KiB), and starting
-# threads for each chunk costs more than it saves (whole volume: 127 ms on 8 threads, 14 ms on one).
-# Blosc2 NDim sets its own threads (blosc2.set_nthreads) and is not affected.
-os.environ.setdefault("BLOSC_NTHREADS", "1")
 
 import numpy as np
 
@@ -40,6 +37,23 @@ try:
     import hdf5plugin
 except ImportError:
     h5py = None
+
+
+@contextlib.contextmanager
+def plugin_threads():
+    """Blosc2 inside HDF5 on one thread: HDF5 runs the filter once per 32^3 chunk (128 KiB), and starting
+    threads for each chunk costs more than it saves (whole volume: 127 ms on 8 threads, 14 ms on one).
+    Only while HDF5 runs: the variable overrides the threads Blosc2 itself is given, too"""
+    old = os.environ.get("BLOSC_NTHREADS")
+    os.environ["BLOSC_NTHREADS"] = "1"
+    try:
+        yield
+    finally:
+        if old is None:
+            del os.environ["BLOSC_NTHREADS"]
+        else:
+            os.environ["BLOSC_NTHREADS"] = old
+
 
 THREADS = int(os.environ.get("JDAI_BENCH_THREADS", min(8, os.cpu_count() or 1)))
 DIR = os.environ.get("JDAI_BENCH_DIR", "/dev/shm/jdaibench_" + os.environ.get("USER", "u") + "/vol")
@@ -149,10 +163,11 @@ class Jdai:
 class Blosc2:
     family = "blosc2"
 
-    def __init__(self, codec, tiles, clevel):
-        self.codec, self.tiles, self.clevel = codec, tiles, clevel
-        self.name = "blosc2 %s%d %s" % (codec, clevel, "x".join(map(str, tiles)))
-        self.path = os.path.join(DIR, "v_%s%d_%s.b2nd" % (codec, clevel, "x".join(map(str, tiles))))
+    def __init__(self, codec, tiles, clevel, blocks=None):
+        self.codec, self.tiles, self.clevel, self.blocks = codec, tiles, clevel, blocks
+        t = "x".join(map(str, blocks)) + " blocks" if blocks else "x".join(map(str, tiles))
+        self.name = "blosc2 %s%d %s" % (codec, clevel, t)
+        self.path = os.path.join(DIR, "v_%s%d_%s.b2nd" % (codec, clevel, t.replace(" ", "_")))
 
     def save(self, v):
         if os.path.exists(self.path):
@@ -163,7 +178,9 @@ class Blosc2:
             "filters": [blosc2.Filter.SHUFFLE],
             "nthreads": THREADS,
         }
-        blosc2.asarray(v, chunks=self.tiles, urlpath=self.path, mode="w", cparams=cp)
+        blosc2.asarray(
+            v, chunks=self.tiles, blocks=self.blocks, urlpath=self.path, mode="w", cparams=cp
+        )
 
     def read(self, r):
         a = blosc2.open(self.path, mode="r", mmap_mode="r", dparams={"nthreads": THREADS})
@@ -205,15 +222,15 @@ class H5:
                 else hdf5plugin.LZ4()
             )
             shuffle = True
-        with h5py.File(self.path, "w") as h:
+        with plugin_threads(), h5py.File(self.path, "w") as h:
             h.create_dataset("img", data=v, chunks=self.tiles, shuffle=shuffle, **f)
 
     def read(self, r):
-        with h5py.File(self.path, "r") as h:
+        with plugin_threads(), h5py.File(self.path, "r") as h:
             return h["img"][r]
 
     def write(self, r, val):
-        with h5py.File(self.path, "r+") as h:
+        with plugin_threads(), h5py.File(self.path, "r+") as h:
             h["img"][r] = val
         return None
 
@@ -246,6 +263,9 @@ def main():
                 engines.append(H5(codec, tiles))
         if h5py:
             engines.append(H5("blosc2_zstd", tiles))
+    if blosc2:
+        for codec, clevel in (("zstd", 1), ("zstd", 5), ("lz4", 5)):
+            engines.append(Blosc2(codec, v.shape, clevel, (32, 32, 32)))
     rows = []
     meta = "# volume %s %s %s (%.1f MB); jdai %s, blosc2 %s, h5py %s; %d threads; best of %d" % (
         os.path.basename(src),
