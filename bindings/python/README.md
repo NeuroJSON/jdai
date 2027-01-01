@@ -383,7 +383,10 @@ With `view=True`, the uncompressed numeric arrays of a BJData file (little-endia
 memory order) are numpy views of the memory-mapped file: they cost no time or memory until they
 are used, and pages are read when touched. Compressed, complex and boolean arrays are decoded and
 copied as usual. The mapping is private: writing to a view changes the process's copy only, never
-the file. Later in-place updates of the file may or may not show in a view still held.
+the file. Later in-place updates of the file may or may not show in a view still held. Saving
+over the file is safe on Linux and macOS: the new file replaces the old one once it is complete, and
+views keep the old data (not for a file with hard links or an access control list, which is
+written in place: copy the views you still need first).
 
 `align=N` (BJData) inserts no-op bytes before each uncompressed array so that its elements start
 at a multiple of `N` bytes in the file (64 is a cache line). The views are then aligned, as SIMD

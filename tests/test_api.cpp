@@ -13,6 +13,9 @@
 #include <vector>
 
 #ifndef _WIN32
+    #include <dirent.h>
+    #include <signal.h>
+    #include <sys/resource.h>
     #include <sys/stat.h>
     #include <unistd.h>
 #endif
@@ -593,6 +596,129 @@ TEST(file_io_paths) {
 
 #endif
 }
+
+#ifndef _WIN32
+
+namespace {
+
+/** @brief The names in a folder (without . and ..) */
+std::size_t count_files(const std::string& dir) {
+    std::size_t n = 0;
+
+    if (DIR* d = ::opendir(dir.c_str())) {
+        while (const dirent* e = ::readdir(d)) {
+            n += e->d_name[0] != '.';
+        }
+
+        ::closedir(d);
+    }
+
+    return n;
+}
+
+Value ramp_doc(std::size_t n, double first) {
+    NDArray a = NDArray::make(DType::Double, {n});
+    double* x = a.mutable_data<double>();
+
+    for (std::size_t k = 0; k < n; ++k) {
+        x[k] = first + static_cast<double>(k);
+    }
+
+    Value v = Value::object();
+    v["x"] = Value(a);
+    return v;
+}
+
+bool is_ramp_doc(const Value& v, std::size_t n, double first) {
+    const NDArray& a = v["x"].nd();
+    const double* x = a.data<double>();
+    return a.dims.size() == 1 && a.dims[0] == n && x[0] == first && x[n / 2] == first + static_cast<double>(n / 2)
+           && x[n - 1] == first + static_cast<double>(n - 1);
+}
+
+} // namespace
+
+TEST(save_over_its_own_views) {
+    const std::string dir = std::string(JDAI_TEST_OUT) + "/io_replace";
+    ::mkdir(dir.c_str(), 0700);
+    const std::string path = dir + "/v.pmat", link = dir + "/l.pmat", hard = dir + "/h.pmat";
+    const std::size_t n = 200000;
+    LoadOptions view;
+    view.binary.zero_copy = true;
+
+    for (int kind = 0; kind < 4; ++kind) {
+        // 0: a file, 1: through a symbolic link, 2: a file with a second name, 3: in a folder that takes no new files
+        std::remove(path.c_str());
+        std::remove(link.c_str());
+        std::remove(hard.c_str());
+        save(path, ramp_doc(n, 5));
+        ::chmod(path.c_str(), 0640);
+
+        if (kind == 1) {
+            CHECK(::symlink("v.pmat", link.c_str()) == 0);
+        } else if (kind == 2) {
+            CHECK(::link(path.c_str(), hard.c_str()) == 0);
+        } else if (kind == 3) {
+            ::chmod(dir.c_str(), 0500);
+        }
+
+        {
+            const Value v = load(path, view);
+            save(kind == 1 ? link : path, v);
+            CHECK(is_ramp_doc(v, n, 5));        // the views are still readable
+        }
+
+        ::chmod(dir.c_str(), 0700);
+        CHECK(is_ramp_doc(load(path), n, 5));
+        struct stat st;
+        CHECK(::stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0640);
+
+        if (kind == 1) {
+            CHECK(::lstat(link.c_str(), &st) == 0 && S_ISLNK(st.st_mode));
+        } else if (kind == 2) {
+            save(path, ramp_doc(n, 7));
+            CHECK(is_ramp_doc(load(hard), n, 7));   // both names still name one file
+        }
+
+        CHECK(count_files(dir) == (kind == 1 || kind == 2 ? 2u : 1u));
+    }
+
+    // a file that may not be written is not replaced either
+    ::chmod(path.c_str(), 0400);
+
+    if (::access(path.c_str(), W_OK) != 0) {
+        CHECK_THROWS(save(path, ramp_doc(10, 0)));
+        CHECK(is_ramp_doc(load(path), n, 5));
+    }
+
+    ::chmod(path.c_str(), 0600);
+    // a save that fails half way (files limited to 64 KiB) leaves the old file, and nothing else
+    struct rlimit was, small;
+    ::getrlimit(RLIMIT_FSIZE, &was);
+    small = was;
+    small.rlim_cur = 1 << 16;
+    void (*handler)(int) = ::signal(SIGXFSZ, SIG_IGN);
+    ::setrlimit(RLIMIT_FSIZE, &small);
+    bool failed = false;
+
+    try {
+        save(path, ramp_doc(n, 9));
+    } catch (const Error&) {
+        failed = true;
+    }
+
+    ::setrlimit(RLIMIT_FSIZE, &was);
+    ::signal(SIGXFSZ, handler);
+    CHECK(failed);
+    CHECK(is_ramp_doc(load(path), n, 5));
+    CHECK(count_files(dir) == 1);
+    std::remove(path.c_str());
+    std::remove(link.c_str());
+    std::remove(hard.c_str());
+    ::rmdir(dir.c_str());
+}
+
+#endif
 
 namespace {
 

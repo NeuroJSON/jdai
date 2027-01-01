@@ -18,6 +18,11 @@
     #include <sys/mman.h>
     #include <sys/stat.h>
     #include <unistd.h>
+    #include <atomic>
+#endif
+
+#ifdef __linux__
+    #include <sys/xattr.h>
 #endif
 
 #ifdef _WIN32
@@ -189,21 +194,156 @@ void write_file(const std::string& path, const std::string& bytes) {
     write_pieces(path, std::vector<Piece>(1, Piece(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size())));
 }
 
+namespace {
+
+/** @brief Write the pieces to an open file and close it; false (errno set) when that fails */
+bool put_pieces(std::FILE* f, const std::vector<Piece>& pieces) {
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        if (pieces[k].size && std::fwrite(pieces[k].data, 1, pieces[k].size, f) != pieces[k].size) {
+            const int e = errno;
+            std::fclose(f);
+            errno = e;
+            return false;
+        }
+    }
+
+    return std::fclose(f) == 0;
+}
+
+#ifdef JDAI_HAVE_MMAP
+
+/** @brief Does the file carry what a new file in its place would lose: an access control list, user attributes? */
+bool has_attributes(const std::string& path) {
+#ifdef __linux__
+    char names[4096];
+    const ssize_t n = ::listxattr(path.c_str(), names, sizeof(names));
+
+    if (n < 0) {
+        return errno == ERANGE;
+    }
+
+    for (ssize_t k = 0; k < n; k += static_cast<ssize_t>(std::strlen(names + k)) + 1) {
+        if (std::strncmp(names + k, "user.", 5) == 0 || std::strcmp(names + k, "system.posix_acl_access") == 0) {
+            return true;
+        }
+    }
+
+#else
+    (void)path;
+#endif
+    return false;
+}
+
+/** @brief Write the pieces to a new file next to the existing file target, then rename it over target:
+ *  arrays viewing the old file keep their data, and a save that fails leaves the old file as it was.
+ *  False when the file must be written in place instead (the folder takes no new files, another
+ *  owner, hard links, ...); throws when writing fails */
+bool write_replacing(const std::string& path, const std::string& target, const struct stat& old, const std::vector<Piece>& pieces) {
+    if (old.st_nlink > 1 || has_attributes(target)) {
+        return false;
+    }
+
+    static std::atomic<unsigned> count(0);
+    std::string tmp;
+    int fd = -1;
+
+    for (int k = 0; k < 100 && fd < 0; ++k) {
+        tmp = target + ".tmp-" + std::to_string(static_cast<long>(::getpid())) + "-" + std::to_string(count++);
+        fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+
+        if (fd < 0 && errno != EEXIST) {
+            return false;
+        }
+    }
+
+    if (fd < 0) {
+        return false;
+    }
+
+    struct stat st;
+
+    // the owner, the group and then the permissions (chown clears some of them) of the old file
+    bool ok = ::fstat(fd, &st) == 0;
+
+    if (ok && (st.st_uid != old.st_uid || st.st_gid != old.st_gid)) {
+        ok = ::fchown(fd, st.st_uid != old.st_uid ? old.st_uid : static_cast<uid_t>(-1), old.st_gid) == 0;
+    }
+
+    ok = ok && ::fchmod(fd, old.st_mode & 07777) == 0;
+    std::FILE* f = ok ? ::fdopen(fd, "wb") : nullptr;
+
+    if (!f) {
+        ::close(fd);
+        ::unlink(tmp.c_str());
+        return false;
+    }
+
+    if (!put_pieces(f, pieces)) {
+        const int e = errno;
+        ::unlink(tmp.c_str());
+        errno = e;
+        io_error("cannot write (the file there before is unchanged)", path);
+    }
+
+    if (!replace_file(tmp, target)) {
+        ::unlink(tmp.c_str());      // (a mount point, a sticky folder)
+        return false;
+    }
+
+    return true;
+}
+
+#endif
+
+} // namespace
+
 void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
+    std::vector<Piece> ps(pieces);
+    std::vector<std::uint8_t> copy;
+#ifdef JDAI_HAVE_MMAP
+    struct stat old;
+
+    if (::stat(path.c_str(), &old) == 0 && S_ISREG(old.st_mode) && old.st_size > 0) {
+        // (a file that may not be written stays an error, though it could be replaced)
+        const int fd = ::open(path.c_str(), O_WRONLY);
+
+        if (fd < 0) {
+            io_error("cannot create", path);
+        }
+
+        ::close(fd);
+        char* real = ::realpath(path.c_str(), nullptr);     // a symbolic link stays one
+        const std::string target = real ? real : "";
+        std::free(real);
+
+        if (!target.empty() && write_replacing(path, target, old, pieces)) {
+            return;
+        }
+
+        // in place: opening empties the file, and the pieces may be views of it
+        std::size_t n = 0;
+
+        for (std::size_t k = 0; k < pieces.size(); ++k) {
+            n += pieces[k].size;
+        }
+
+        copy.reserve(n);
+
+        for (std::size_t k = 0; k < pieces.size(); ++k) {
+            copy.insert(copy.end(), pieces[k].data, pieces[k].data + pieces[k].size);
+        }
+
+        ps.assign(1, Piece(copy.data(), copy.size()));
+    }
+
+#endif
     std::FILE* f = std::fopen(path.c_str(), "wb");
 
     if (!f) {
         io_error("cannot create", path);
     }
 
-    for (std::size_t k = 0; k < pieces.size(); ++k) {
-        if (pieces[k].size && std::fwrite(pieces[k].data, 1, pieces[k].size, f) != pieces[k].size) {
-            std::fclose(f);
-            io_error("cannot write", path);
-        }
-    }
-
-    if (std::fclose(f) != 0) {
+    if (!put_pieces(f, ps)) {
         io_error("cannot write", path);
     }
 }

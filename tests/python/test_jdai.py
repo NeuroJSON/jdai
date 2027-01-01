@@ -727,6 +727,19 @@ def test_load_view(tmp_path):
     del v, one
 
 
+def test_save_views_over_their_file(tmp_path):
+    # the views keep the old file's data while the new one is written, and after it
+    a = np.arange(200000.0)
+    p = tmp_path / "v.pmat"
+    jdai.save({"a": a, "b": a + 1}, p)
+    v = jdai.load(p, view=True)
+    jdai.save({"b": v["b"], "a": v["a"][::2]}, p)
+    assert np.array_equal(v["a"], a)
+    w = jdai.load(p)
+    assert np.array_equal(w["b"], a + 1) and np.array_equal(w["a"], a[::2])
+    assert os.listdir(tmp_path) == ["v.pmat"]
+
+
 DIRECT_CASES = [
     {
         "a": np.arange(12.0).reshape(3, 4),

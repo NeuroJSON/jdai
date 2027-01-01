@@ -4,6 +4,13 @@ The newest release comes first; the [README](README.md) introduces jdai.
 
 ## Unreleased
 
+- **Saving over an existing file is safe** — on Linux and macOS, the new file is written next to the old
+  one and then takes its name. Before, arrays loaded with `view=True` and saved back to the file they
+  came from crashed the program, and the file was lost; a save that failed or was interrupted also lost
+  it. Permissions, owner, group and symbolic links are kept. During the save, the disk needs room for
+  both files. Files with hard links, access control lists or user attributes, and those in folders that
+  take no new files, are still written in place, from a copy in memory. A program killed during a save
+  can leave a `<name>.tmp-<number>-<number>` file.
 - **Faster compression** — shuffled arrays compress about 1.5 to 3 times faster in memory with lz4 (8 threads),
   and up to 1.6 times faster with zstd and zlib on regular data: the bytes are shuffled 16 elements at a time
   (SSE2 on x86-64, NEON on 64-bit ARM), and the chunks of an array share their working buffers. The bytes

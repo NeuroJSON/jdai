@@ -33,7 +33,8 @@ struct Piece {
     Piece(const std::uint8_t* d, std::size_t n) : data(d), size(n) {}
 };
 
-/** @brief Write the pieces one after another to a new file */
+/** @brief Write the pieces one after another to a file. An existing file is replaced once the new one is
+ *  complete (not on Windows): the pieces may be views of it, and it survives a save that fails */
 void write_pieces(const std::string& path, const std::vector<Piece>& pieces);
 
 class Value;
