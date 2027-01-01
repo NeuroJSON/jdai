@@ -473,19 +473,18 @@ includes summing the arrays, so that lazily mapped data is read too.
 
 | format | save | load | read one array | update one array | MB |
 |---|---:|---:|---:|---:|---:|
-| jdai `.pmat`, uncompressed, `view=True` | 95 | 30 | 3.9 | 4.6 | 268.4 |
-| jdai `.pmat`, zstd + shuffle | 225 | 44 | 5.3 | 30 | 201.3 |
-| jdai `.pmat`, zstd + shuffle, `chunks=False` | 331 | 67 | 8.3 | 70 | 196.8 |
-| jdai `.pmat`, zlib + shuffle | 294 | 44 | 4.6 | 32 | 202.4 |
-| jdai `.pmat`, lz4 + shuffle | 135 | 41 | 4.5 | 8.9 | 205.4 |
-| HDF5 (h5py), zstd | 584 | 289 | 36 | 66 | 248.5 |
-| Arrow IPC (pyarrow), zstd | 147 | 51 | 29 | 218 | 253.3 |
-| Parquet (pyarrow), zstd | 320 | 88 | 13.7 | 413 | 203.7 |
-| Blosc2 (python-blosc2), zstd | 548 | 85 | 11.2 | 632 | 199.6 |
-| numpy `.npz`, compressed | 7113 | 955 | 120 | 8063 | 242.1 |
+| jdai `.pmat`, uncompressed, `view=True` | 90 | 31 | 4.0 | 4.0 | 268.4 |
+| jdai `.pmat`, zstd + shuffle | 121 | 42 | 4.8 | 9.9 | 202.4 |
+| jdai `.pmat`, zlib + shuffle | 284 | 41 | 4.4 | 30 | 202.4 |
+| jdai `.pmat`, lz4 + shuffle | 107 | 40 | 4.5 | 7.3 | 205.4 |
+| HDF5 (h5py), zstd | 606 | 288 | 37 | 69 | 248.5 |
+| Arrow IPC (pyarrow), zstd | 130 | 56 | 28 | 294 | 253.3 |
+| Parquet (pyarrow), zstd | 295 | 81 | 12.5 | 388 | 203.8 |
+| Blosc2, zstd level 1, a `.b2nd` file per array | 107 | 56 | 8.1 | 15.9 | 202.7 |
+| Blosc2, lz4 level 1, a `.b2nd` file per array | 89 | 56 | 7.6 | 14.0 | 204.7 |
+| Blosc2, zstd level 5, one `.b2z` file | 551 | 66 | 10.9 | 615 | 199.6 |
 
-The compressed jdai rows are of the default blocks, and of one payload per array where `chunks=False`
-is named. A changed array that no longer fits its old place is added at the end of the file, and
+The array table is of the version to come after 0.3.1. The jdai rows are of the default blocks. A changed array that no longer fits its old place is added at the end of the file, and
 the old place is unused until `jdai.repack`.
 
 **A table of 1 million rows** (int64, two float64, int32, bool, a 20-value category and a

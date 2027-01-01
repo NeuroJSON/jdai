@@ -23,7 +23,7 @@ pysimdjson (lazy: one value read without building the rest) and the json module;
 BJData C extension.
 
 Payloads: float_arrays (8 arrays of 2048 x 2048 doubles, a smooth signal plus noise, 256 MiB, and a
-short string), regular_arrays (4 of 64 MiB with long repeats, the data Blosc2's own benchmarks use: a
+short string), regular_arrays (4 with long repeats, 192 MiB in all, the data Blosc2's own benchmarks use: a
 linspace, a counter, rounded float32 fields mostly zero, and the bit pattern of c-blosc2's b2bench),
 int_arrays (8 of 2048 x 2048 int32, smooth with noise), complex_arrays (4 of 1024 x 1024
 complex128), many_small (10000 arrays of 100 doubles), table (1 million rows, 7 columns: int64, two
@@ -141,11 +141,11 @@ def regular_arrays():
     for ax in (0, 1):  # a smooth field, its lower part cut to zero and the rest rounded: like rain
         a = sum(np.roll(a, k, ax) for k in range(-8, 9)) / 17
     a = np.round(np.clip(a - a.std() * 0.5, 0, None) / a.std() * 64) / 64
-    i = np.arange(2 * n, dtype=np.uint32)
+    i = np.arange(n, dtype=np.uint32)
     return {
         "linspace": np.linspace(0, 1, n).reshape(-1, N2),
         "count": np.arange(n, dtype=np.int64).reshape(-1, N2),
-        "a3": np.resize(a, 2 * n).astype(np.float32).reshape(-1, N2),
+        "a3": np.resize(a, n).astype(np.float32).reshape(-1, N2),
         "bits": (((i << 26) ^ (i << 18) ^ (i << 11) ^ (i << 3) ^ i) & ((1 << 19) - 1))
         .astype(np.int32)
         .reshape(-1, N2),

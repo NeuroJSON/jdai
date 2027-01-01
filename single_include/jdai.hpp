@@ -16066,8 +16066,8 @@ void Grid::scatter(std::uint64_t c, const std::uint8_t* tile_buf, std::uint8_t* 
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* src = tile_buf + p * tn * es;
         std::uint8_t* d = dst + p * n * es;
-        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t count, std::uint64_t step) {
-            for (std::uint64_t k = 0; k < count; ++k) {
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t nrows, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < nrows; ++k) {
                 copy_row(d + (off + k * step) * es, src + (t + k * len) * es, static_cast<std::size_t>(len * es));
             }
         });
@@ -16082,8 +16082,8 @@ void Grid::gather(std::uint64_t c, const std::uint8_t* src, std::uint8_t* tile_b
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* s = src + p * n * es;
         std::uint8_t* d = tile_buf + p * tn * es;
-        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t count, std::uint64_t step) {
-            for (std::uint64_t k = 0; k < count; ++k) {
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t nrows, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < nrows; ++k) {
                 copy_row(d + (t + k * len) * es, s + (off + k * step) * es, static_cast<std::size_t>(len * es));
             }
         });
