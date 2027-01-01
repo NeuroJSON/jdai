@@ -975,7 +975,7 @@ struct Decoder {
     /** @brief The pre-processed array's bytes (row-major), from _ArrayZipData_ (one payload or chunks) */
     void inflated(const Value& a, const Value& zd, const std::string& method, std::uint8_t* dst, std::size_t total, std::size_t es,
                   const std::vector<std::uint64_t>& zipsize, const std::vector<std::uint64_t>* dense = nullptr, bool colmajor = false,
-                  std::size_t planes = 1, DType dt = DType::UInt8) const {
+                  std::size_t planes = 1, DType dt = DType::UInt8, bool pairs = false) const {
         const Value* shv = jdata_field(a, "_ArrayShuffle_");
         long shuffle = 0;
 
@@ -1006,6 +1006,8 @@ struct Decoder {
         } catch (const std::invalid_argument& e) {
             bad(e.what());
         }
+
+        g->pairs = pairs;
 
         if (zd.size() != g->ntiles) {
             bad("the number of chunks does not match _ArrayChunks_");
@@ -1138,6 +1140,8 @@ struct Decoder {
             bad(e.what());
         }
 
+        g->pairs = cpx;
+
         if (!fetch && zd->size() != g->ntiles) {
             bad("the number of chunks does not match _ArrayChunks_");
         }
@@ -1179,17 +1183,13 @@ struct Decoder {
         const Order order = colmajor ? Order::ColMajor : Order::RowMajor;
         NDArray r = NDArray::make(dt, rdims, order, cpx, o.allocator);
 
-        if (cpx) {
-            nd::join_complex(buf.data(), buf.data() + static_cast<std::size_t>(rn) * es, r.buf.data, static_cast<std::size_t>(rn), es);
-        } else {
-            if (!buf.empty()) {
-                std::memcpy(r.buf.data, buf.data(), buf.size());
-            }
+        if (!buf.empty()) {
+            std::memcpy(r.buf.data, buf.data(), buf.size());
+        }
 
-            if (dt == DType::Bool) {
-                for (std::size_t k = 0; k < buf.size(); ++k) {
-                    r.buf.data[k] = r.buf.data[k] != 0;
-                }
+        if (dt == DType::Bool && !cpx) {
+            for (std::size_t k = 0; k < buf.size(); ++k) {
+                r.buf.data[k] = r.buf.data[k] != 0;
             }
         }
 
@@ -1297,6 +1297,20 @@ struct Decoder {
                 for (std::size_t k = 0; k < total; ++k) {
                     r.buf.data[k] = r.buf.data[k] != 0;
                 }
+            }
+
+            out = finish(r);
+            return true;
+        }
+
+        // a complex array in N-D tiles: each tile's planes go straight into the result
+        if (cpx && zd && zd->is_array() && jdata_field(a, "_ArrayChunks_") && uint_list(jdata_field(a, "_ArrayChunks_"), "_ArrayChunks_").size() > 1) {
+            ChunkAllocator chunked;
+            NDArray r = NDArray::make(dt, size, order, true, loose ? static_cast<Allocator*>(&untouched) : &chunked);
+            inflated(a, *zd, method, r.buf.data, total, es, zipsize, &size, order == Order::ColMajor, 2, st, true);
+
+            if (big) {
+                swap_elements(r.buf.data, static_cast<std::size_t>(count), es);
             }
 
             out = finish(r);
@@ -1994,7 +2008,8 @@ struct Encoder {
      *  buffer pre (one-element cs), else N-D tiles of a's own dimensions (in _ArraySize_
      *  coordinates; missing trailing entries the full extent), each tile compressed on its own, on
      *  jdai's threads. With o.chunk_constants a tile of one value is that number; with o.chunk_index
-     *  an _ArrayChunkIndex_ (filled in by the BJData writer) comes before _ArrayZipData_ */
+     *  an _ArrayChunkIndex_ (filled in by the BJData writer) comes before _ArrayZipData_. pre has no data
+     *  for N-D tiles of a complex array */
     Value chunked(const NDArray& a, const NDArray& pre, bool colmajor, std::size_t es, const std::vector<std::uint64_t>& zs, Members m,
                   std::vector<std::uint64_t> cs) const {
         const bool flat = cs.size() == 1;
@@ -2022,10 +2037,14 @@ struct Encoder {
         std::unique_ptr<chunks::Grid> g;
 
         try {
-            g.reset(new chunks::Grid(chunk_grid(cs, pre.nbytes(), es, zs, flat ? nullptr : &a.dims, colmajor, a.complex ? 2 : 1)));
+            g.reset(new chunks::Grid(chunk_grid(cs, a.nbytes(), es, zs, flat ? nullptr : &a.dims, colmajor, a.complex ? 2 : 1)));
         } catch (const std::invalid_argument& e) {
             bad(e.what());
         }
+
+        // N-D tiles of a complex array are split into their planes one by one, from the array itself
+        g->pairs = a.complex && !flat;
+        const std::uint8_t* const all = g->pairs ? a.bytes() : pre.bytes();
 
         std::vector<Value> parts(static_cast<std::size_t>(g->ntiles));
         const DType dt = pre.dtype;
@@ -2036,10 +2055,10 @@ struct Encoder {
             const std::uint8_t* src;
 
             if (g->planes == 1 && g->contiguous(c)) {
-                src = pre.bytes() + static_cast<std::size_t>(g->first(c)) * es;
+                src = all + static_cast<std::size_t>(g->first(c)) * es;
             } else {
                 std::uint8_t* tile = lease.get()->tile.get(tb);
-                g->gather(c, pre.bytes(), tile);
+                g->gather(c, all, tile);
                 src = tile;
             }
 
@@ -2151,9 +2170,17 @@ struct Encoder {
 
         // the pre-processed array: the flat data, or [real parts; imaginary parts]
         const DType dt = a.dtype == DType::Bool || a.dtype == DType::Byte ? DType::UInt8 : a.dtype;
+        const bool zip = !o.compression.empty() && numel > o.compress_min;
+        const std::size_t eb = es * (a.complex ? 2 : 1);
+        const std::vector<std::uint64_t> cs = !zip ? std::vector<std::uint64_t>()
+                                              : o.chunk_auto ? auto_chunks(a.dims, eb)
+                                              : o.chunks.empty() && in_blocks(static_cast<std::size_t>(numel) * es) ? block_chunks(a.dims, es, o.block_bytes, keep)
+                                              : o.chunks;
         NDArray pre;
 
-        if (a.complex) {
+        if (a.complex && cs.size() > 1) {
+            pre.dtype = dt;                 // (the tiles are made from a: see chunked)
+        } else if (a.complex) {
             pre = NDArray::make(dt, {2, numel});
             nd::split_complex(a.bytes(), pre.buf.data, pre.buf.data + static_cast<std::size_t>(numel) * es, static_cast<std::size_t>(numel), es);
         } else {
@@ -2162,8 +2189,6 @@ struct Encoder {
             pre.dims.assign(1, numel);
             pre.order = Order::RowMajor;
         }
-
-        const bool zip = !o.compression.empty() && numel > o.compress_min;
 
         if (!zip) {
             m.push_back(std::make_pair(std::string("_ArrayData_"), Value(pre)));
@@ -2179,11 +2204,6 @@ struct Encoder {
         zs.push_back(numel);
         m.push_back(std::make_pair(std::string("_ArrayZipSize_"), uint_row(zs)));
         m.push_back(std::make_pair(std::string("_ArrayZipType_"), zip_type()));
-
-        const std::size_t eb = es * (a.complex ? 2 : 1);
-        const std::vector<std::uint64_t> cs = o.chunk_auto ? auto_chunks(a.dims, eb)
-                                              : o.chunks.empty() && in_blocks(pre.nbytes() / (a.complex ? 2 : 1)) ? block_chunks(a.dims, es, o.block_bytes, keep)
-                                              : o.chunks;
 
         if (!cs.empty()) {
             return chunked(a, pre, keep, es, zs, std::move(m), cs);

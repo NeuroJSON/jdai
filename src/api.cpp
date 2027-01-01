@@ -1562,7 +1562,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         }
     }
 
-    // the box in the stored element type and order, its planes one after another
+    // the box in the stored element type and order
     NDArray box = box0;
     const Order want = d.colmajor ? Order::ColMajor : Order::RowMajor;
 
@@ -1571,15 +1571,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
     }
 
     const std::size_t es = dtype_size(d.dt), planes = d.cpx ? 2 : 1;
-    const std::uint64_t bn = box.numel();
-    codec::Bytes pl;
-    const std::uint8_t* src = box.bytes();
-
-    if (d.cpx) {
-        pl.resize(static_cast<std::size_t>(bn) * es * 2);
-        nd::split_complex(box.bytes(), pl.data(), pl.data() + static_cast<std::size_t>(bn) * es, static_cast<std::size_t>(bn), es);
-        src = pl.data();
-    }
+    const std::uint8_t* const src = box.bytes();
 
     std::vector<std::uint64_t> full = d.size, cs = d.cs, bdims = box.dims, b0 = blo;
 
@@ -1590,7 +1582,9 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
         std::reverse(b0.begin(), b0.end());
     }
 
-    const chunks::Grid g(full, cs, es, planes), gb(bdims, cs, es, planes);
+    const chunks::Grid g(full, cs, es, planes);
+    chunks::Grid gb(bdims, cs, es, planes);
+    gb.pairs = d.cpx;
 
     if (d.off.size() != g.ntiles) {
         return false;

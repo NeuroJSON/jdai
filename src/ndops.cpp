@@ -351,17 +351,42 @@ NDArray cast(const NDArray& a, DType to, Allocator* alloc) {
     return r;
 }
 
-void join_complex(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* dst, std::size_t n, std::size_t es) {
+namespace {
+
+// (es a constant where these are called for the usual types: each copy is then one load and one store)
+inline void join_pairs(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* dst, std::size_t n, std::size_t es) {
     for (std::size_t k = 0; k < n; ++k) {
         std::memcpy(dst + 2 * k * es, re + k * es, es);
         std::memcpy(dst + (2 * k + 1) * es, im + k * es, es);
     }
 }
 
-void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es) {
+inline void split_pairs(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es) {
     for (std::size_t k = 0; k < n; ++k) {
         std::memcpy(re + k * es, src + 2 * k * es, es);
         std::memcpy(im + k * es, src + (2 * k + 1) * es, es);
+    }
+}
+
+} // namespace
+
+void join_complex(const std::uint8_t* re, const std::uint8_t* im, std::uint8_t* dst, std::size_t n, std::size_t es) {
+    if (es == 8) {
+        join_pairs(re, im, dst, n, 8);
+    } else if (es == 4) {
+        join_pairs(re, im, dst, n, 4);
+    } else {
+        join_pairs(re, im, dst, n, es);
+    }
+}
+
+void split_complex(const std::uint8_t* src, std::uint8_t* re, std::uint8_t* im, std::size_t n, std::size_t es) {
+    if (es == 8) {
+        split_pairs(src, re, im, n, 8);
+    } else if (es == 4) {
+        split_pairs(src, re, im, n, 4);
+    } else {
+        split_pairs(src, re, im, n, es);
     }
 }
 

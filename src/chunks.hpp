@@ -8,7 +8,9 @@
  *
  * Everything is in the array's storage order, taken as row-major (a column-major array passes its
  * dimensions reversed). A buffer holds `planes` planes one after another (2 for complex arrays: the
- * real parts, then the imaginary parts), in the whole array and in each tile alike.
+ * real parts, then the imaginary parts), in the whole array and in each tile alike. With `pairs`
+ * (2 planes) only the tiles do: the whole array, or the region, holds the two values of each element
+ * next to each other, as complex arrays are in memory.
  */
 
 #pragma once
@@ -27,6 +29,7 @@ struct Grid {
     std::uint64_t ntiles = 0;
     std::size_t es = 1;                     ///< bytes per element
     std::size_t planes = 1;
+    bool pairs = false;                     ///< the whole array or region is interleaved (planes == 2)
 
     /** @brief full: dimensions; shape: tile shape (missing trailing entries: the full extent) */
     Grid(const std::vector<std::uint64_t>& full, std::vector<std::uint64_t> shape, std::size_t es, std::size_t planes);

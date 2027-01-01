@@ -4,6 +4,7 @@
 /** \file chunks.cpp  @brief The tile grid of chunked arrays and the copies in and out of tiles */
 
 #include "chunks.hpp"
+#include "ndops.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -188,6 +189,16 @@ void Grid::scatter(std::uint64_t c, const std::uint8_t* tile_buf, std::uint8_t* 
     tile(c, o, e);
     const std::uint64_t tn = tile_numel(c), n = numel();
 
+    if (pairs) {
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t nrows, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < nrows; ++k) {
+                const std::uint8_t* const re = tile_buf + (t + k * len) * es;
+                nd::join_complex(re, re + tn * es, dst + 2 * (off + k * step) * es, static_cast<std::size_t>(len), es);
+            }
+        });
+        return;
+    }
+
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* src = tile_buf + p * tn * es;
         std::uint8_t* d = dst + p * n * es;
@@ -203,6 +214,16 @@ void Grid::gather(std::uint64_t c, const std::uint8_t* src, std::uint8_t* tile_b
     std::vector<std::uint64_t> o, e;
     tile(c, o, e);
     const std::uint64_t tn = tile_numel(c), n = numel();
+
+    if (pairs) {
+        rows(full, o, e, [&](std::uint64_t off, std::uint64_t t, std::uint64_t len, std::uint64_t nrows, std::uint64_t step) {
+            for (std::uint64_t k = 0; k < nrows; ++k) {
+                std::uint8_t* const re = tile_buf + (t + k * len) * es;
+                nd::split_complex(src + 2 * (off + k * step) * es, re, re + tn * es, static_cast<std::size_t>(len), es);
+            }
+        });
+        return;
+    }
 
     for (std::size_t p = 0; p < planes; ++p) {
         const std::uint8_t* s = src + p * n * es;
@@ -304,7 +325,11 @@ void Grid::to_region(std::uint64_t c, const std::uint8_t* tile_buf, const std::v
             ro += (rat[k] + idx[k]) * rs[k];
         }
 
-        for (std::size_t p = 0; p < planes; ++p) {
+        if (pairs) {
+            nd::join_complex(tile_buf + so * es, tile_buf + (tn + so) * es, out + 2 * ro * es, static_cast<std::size_t>(len), es);
+        }
+
+        for (std::size_t p = 0; p < planes && !pairs; ++p) {
             copy_row(out + (p * rn + ro) * es, tile_buf + (p * tn + so) * es, static_cast<std::size_t>(len * es));
         }
 
