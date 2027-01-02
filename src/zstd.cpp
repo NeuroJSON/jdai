@@ -2807,8 +2807,10 @@ struct QuickMatcher {
     }
 };
 
-/** @brief One frame for n <= 2 GiB */
-void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int level) {
+/** @brief One frame for n <= 2 GiB. plane > 0: the first bytes, second bytes, ... of shuffled elements follow
+ *  one another in runs of that many, the first of which ends at `first`. Runs differ much in their
+ *  statistics, so blocks (which have one code table each) end where runs do. */
+void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int level, std::size_t plane, std::size_t first) {
     Params pr = params(level);
     int need = 10;
 
@@ -2849,9 +2851,15 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
     std::vector<Seq> seqs;
     Bytes lit, body;
     const std::size_t bmax = std::size_t(128) << 10;
+    std::size_t cut = plane ? first : n;            // where the next run begins
 
-    for (std::size_t bs = 0;; bs += bmax) {
-        const std::size_t be = std::min(n, bs + bmax), size = be - bs;
+    for (std::size_t bs = 0, be = 0;; bs = be) {
+        if (bs == cut) {
+            cut += plane;
+        }
+
+        be = std::min(std::min(n, cut), bs + bmax);
+        const std::size_t size = be - bs;
         const bool last = be == n;
         const std::uint8_t* b = src + bs;
 
@@ -2900,7 +2908,8 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
 
 } // namespace
 
-Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
+Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level, std::size_t plane) {
+    plane = plane >= 4096 && plane < n ? plane : 0; // (shorter runs do not pay for a code table each)
     // large inputs: independent frames, compressed in parallel and concatenated (a zstd stream may
     // hold any number of frames), and decoded in parallel too. A frame is n/16 bytes, at least the
     // level's match window (and 1 MiB) and at most 4 MiB (or the window): frames cut no match the
@@ -2917,7 +2926,7 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
             const std::size_t at = k * chunk;
             const std::size_t len = std::min(chunk, n - std::min(n, at));
             parts[k].reserve(len / 2 + 64);
-            compress_frame(parts[k], p + at, len, level);
+            compress_frame(parts[k], p + at, len, level, plane, plane ? plane - at % plane : 0);
         }
     };
     const std::size_t nthreads = std::min<std::size_t>(nchunks, static_cast<std::size_t>(jdai::threads()));
@@ -2951,7 +2960,7 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
 namespace jdai {
 namespace codec {
 
-Bytes zstd_compress(const std::uint8_t*, std::size_t, int) {
+Bytes zstd_compress(const std::uint8_t*, std::size_t, int, std::size_t) {
     throw Error("zstd is not in this build of jdai");
 }
 

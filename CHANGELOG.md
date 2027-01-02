@@ -26,6 +26,9 @@ The newest release comes first; the [README](README.md) introduces jdai.
   file again, or `repack`, repairs it.
 - **Arrays of constant tiles** — an array whose tiles were all of one value, saved with constant chunks but no
   chunk index, could not be read back. Files written so are now read.
+- **Smaller zstd output for shuffled arrays** — blocks end where the bytes of one significance do, so each kind
+  has its own code table: 1 to 3% smaller, at the same speed, on arrays of doubles in chunks of 0.5 MB.
+  `codec::zstd_compress` and `CodecOptions` have a new argument `plane` for it.
 - **Faster compression** — shuffled arrays compress about 1.5 to 3 times faster in memory with lz4 (8 threads),
   and up to 1.6 times faster with zstd and zlib on regular data: the bytes are shuffled 16 elements at a time
   (SSE2 on x86-64, NEON on 64-bit ARM), and the chunks of an array share their working buffers. The bytes

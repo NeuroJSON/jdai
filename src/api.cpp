@@ -1638,14 +1638,15 @@ std::string chunk_element(const ChunkedArray::Impl& d, const std::uint8_t* p, st
     }
 
     codec::Bytes sh;
+    codec::CodecOptions co;
 
     if (d.shuffle > 1 && n % d.shuffle == 0) {
+        co.plane = n / d.shuffle;
         sh.resize(n);
         codec::shuffle_bytes(p, sh.data(), n / d.shuffle, d.shuffle);
         p = sh.data();
     }
 
-    codec::CodecOptions co;
     const codec::Bytes z = codec::compress(d.method.c_str(), p, n, o.level > 0 ? o.level : d.level, co);
     const std::uint64_t len = z.size();
     e.append("[$U#L", 5);

@@ -1971,15 +1971,15 @@ struct Encoder {
         Scratch own;
         Scratch& s = scratch ? *scratch : own;
         std::size_t shuffle = label_codec() ? 0 : o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle);
+        codec::CodecOptions co;
+        co.nthread = o.threads;
 
         if (shuffle > 1 && n % shuffle == 0) {
+            co.plane = n / shuffle;
             std::uint8_t* shuffled = s.shuffled.get(n);
             codec::shuffle_bytes(p, shuffled, n / shuffle, shuffle);
             p = shuffled;
         }
-
-        codec::CodecOptions co;
-        co.nthread = o.threads;
 
         try {
             // several codecs: applied from the last in the list to the first (a label codec, which
@@ -2003,6 +2003,8 @@ struct Encoder {
             codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
                              : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
                              : codec::compress(m0.c_str(), p, n, o.level, co);
+
+            co.plane = 0;
 
             for (std::size_t k = ms.size() - 1; k-- > 0;) {
                 z = codec::compress(ms[k].c_str(), z.data(), z.size(), o.level, co);

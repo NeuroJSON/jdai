@@ -126,8 +126,9 @@ Bytes xz_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0)
 
 /** @brief Zstandard frames (RFC 8878); level 1-19, no dictionaries. Inputs above twice the
  *  level's window (at least 2 MiB) are cut into frames of n/16 bytes (from the window, at least
- *  1 MiB, to 4 MiB) compressed on threads; they also decode on threads. */
-Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level = 3);
+ *  1 MiB, to 4 MiB) compressed on threads; they also decode on threads. plane: for byte-shuffled data,
+ *  the number of elements (bytes i * plane on are the i-th bytes of all): smaller output, as fast */
+Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level = 3, std::size_t plane = 0);
 /** @brief Decode one or more zstd frames (skippable frames are skipped) */
 Bytes zstd_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
 /** @brief Decode zstd frames into dst (size bytes): true when they decode to exactly that size, false
@@ -158,6 +159,7 @@ struct CodecOptions {
     int nthread = 0;                        ///< zlib/gzip/xz threads (0: all cores, at most 8)
     std::size_t blocksize = 0;              ///< zlibmt block size (0: payload/16, from 1 MiB to 4 MiB)
     std::size_t expected = 0;               ///< decompressed size when known (needed for lz4 speed)
+    std::size_t plane = 0;                  ///< zstd: the elements of byte-shuffled data (see zstd_compress)
 };
 
 /**

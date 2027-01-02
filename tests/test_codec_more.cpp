@@ -350,6 +350,45 @@ TEST(zstd_parallel_frames) {
 // zstd: the encoder's rarer choices
 // ----------------------------------------------------------------------
 
+// blocks that end where the runs of a shuffled array do: the same data, and smaller, also in several frames
+TEST(zstd_planes) {
+    for (std::size_t count : {
+                5000u, 40000u, 300000u, 1000003u
+            }) {
+        Bytes raw(count * 4), d(count * 4);
+        const Bytes low = noise(count, 5), mid = noise(count, 6, 24), high = noise(count, 7, 3);
+
+        for (std::size_t i = 0; i < count; ++i) {
+            raw[4 * i] = low[i];
+            raw[4 * i + 1] = mid[i];
+            raw[4 * i + 2] = high[i];
+            raw[4 * i + 3] = 63;
+        }
+
+        codec::shuffle_bytes(raw.data(), d.data(), count, 4);
+
+        for (int lv : {
+                    1, 3, 4, 9
+                }) {
+            const Bytes z = codec::zstd_compress(d.data(), d.size(), lv, count), y = codec::zstd_compress(d.data(), d.size(), lv);
+            CHECK(codec::zstd_decompress(z.data(), z.size()) == d);
+            CHECK(z.size() <= y.size());
+            Bytes back(raw.size());
+            CHECK(codec::zstd_decompress_into(z.data(), z.size(), back.data(), back.size(), 4) && back == raw);
+        }
+    }
+
+    // run lengths that mean nothing for the data
+    const Bytes m = mixed(300000, 4);
+
+    for (std::size_t plane : {
+                1u, 4096u, 131072u, 131073u, 299999u, 300000u, 400000u
+            }) {
+        const Bytes z = codec::zstd_compress(m.data(), m.size(), 3, plane);
+        CHECK(codec::zstd_decompress(z.data(), z.size()) == m);
+    }
+}
+
 TEST(zstd_encoder_paths) {
     // level 1 (no hash chains) over data with long and short matches
     const Bytes m = mixed(300000, 3);

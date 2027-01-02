@@ -322,7 +322,7 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
         return slabelac_compress(p, n, 1, n, 1);
     }
 
-    return zstd_compress(p, n, pick(level, 3, 19));
+    return zstd_compress(p, n, pick(level, 3, 19), o.plane);
 }
 
 Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const CodecOptions& o) {

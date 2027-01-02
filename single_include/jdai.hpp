@@ -1963,8 +1963,9 @@ Bytes xz_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0)
 
 /** @brief Zstandard frames (RFC 8878); level 1-19, no dictionaries. Inputs above twice the
  *  level's window (at least 2 MiB) are cut into frames of n/16 bytes (from the window, at least
- *  1 MiB, to 4 MiB) compressed on threads; they also decode on threads. */
-Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level = 3);
+ *  1 MiB, to 4 MiB) compressed on threads; they also decode on threads. plane: for byte-shuffled data,
+ *  the number of elements (bytes i * plane on are the i-th bytes of all): smaller output, as fast */
+Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level = 3, std::size_t plane = 0);
 /** @brief Decode one or more zstd frames (skippable frames are skipped) */
 Bytes zstd_decompress(const std::uint8_t* p, std::size_t n, std::size_t limit = 0);
 /** @brief Decode zstd frames into dst (size bytes): true when they decode to exactly that size, false
@@ -1995,6 +1996,7 @@ struct CodecOptions {
     int nthread = 0;                        ///< zlib/gzip/xz threads (0: all cores, at most 8)
     std::size_t blocksize = 0;              ///< zlibmt block size (0: payload/16, from 1 MiB to 4 MiB)
     std::size_t expected = 0;               ///< decompressed size when known (needed for lz4 speed)
+    std::size_t plane = 0;                  ///< zstd: the elements of byte-shuffled data (see zstd_compress)
 };
 
 /**
@@ -9333,7 +9335,7 @@ Bytes compress(const char* method, const std::uint8_t* p, std::size_t n, int lev
         return slabelac_compress(p, n, 1, n, 1);
     }
 
-    return zstd_compress(p, n, pick(level, 3, 19));
+    return zstd_compress(p, n, pick(level, 3, 19), o.plane);
 }
 
 Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const CodecOptions& o) {
@@ -12197,8 +12199,10 @@ struct QuickMatcher {
     }
 };
 
-/** @brief One frame for n <= 2 GiB */
-void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int level) {
+/** @brief One frame for n <= 2 GiB. plane > 0: the first bytes, second bytes, ... of shuffled elements follow
+ *  one another in runs of that many, the first of which ends at `first`. Runs differ much in their
+ *  statistics, so blocks (which have one code table each) end where runs do. */
+void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int level, std::size_t plane, std::size_t first) {
     Params pr = params(level);
     int need = 10;
 
@@ -12239,9 +12243,15 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
     std::vector<Seq> seqs;
     Bytes lit, body;
     const std::size_t bmax = std::size_t(128) << 10;
+    std::size_t cut = plane ? first : n;            // where the next run begins
 
-    for (std::size_t bs = 0;; bs += bmax) {
-        const std::size_t be = std::min(n, bs + bmax), size = be - bs;
+    for (std::size_t bs = 0, be = 0;; bs = be) {
+        if (bs == cut) {
+            cut += plane;
+        }
+
+        be = std::min(std::min(n, cut), bs + bmax);
+        const std::size_t size = be - bs;
         const bool last = be == n;
         const std::uint8_t* b = src + bs;
 
@@ -12290,7 +12300,8 @@ void compress_frame(Bytes& out, const std::uint8_t* src, std::size_t n, int leve
 
 } // namespace
 
-Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
+Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level, std::size_t plane) {
+    plane = plane >= 4096 && plane < n ? plane : 0; // (shorter runs do not pay for a code table each)
     // large inputs: independent frames, compressed in parallel and concatenated (a zstd stream may
     // hold any number of frames), and decoded in parallel too. A frame is n/16 bytes, at least the
     // level's match window (and 1 MiB) and at most 4 MiB (or the window): frames cut no match the
@@ -12307,7 +12318,7 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
             const std::size_t at = k * chunk;
             const std::size_t len = std::min(chunk, n - std::min(n, at));
             parts[k].reserve(len / 2 + 64);
-            compress_frame(parts[k], p + at, len, level);
+            compress_frame(parts[k], p + at, len, level, plane, plane ? plane - at % plane : 0);
         }
     };
     const std::size_t nthreads = std::min<std::size_t>(nchunks, static_cast<std::size_t>(jdai::threads()));
@@ -12340,7 +12351,7 @@ Bytes zstd_compress(const std::uint8_t* p, std::size_t n, int level) {
 namespace jdai {
 namespace codec {
 
-Bytes zstd_compress(const std::uint8_t*, std::size_t, int) {
+Bytes zstd_compress(const std::uint8_t*, std::size_t, int, std::size_t) {
     throw Error("zstd is not in this build of jdai");
 }
 
@@ -31351,15 +31362,15 @@ struct Encoder {
         Scratch own;
         Scratch& s = scratch ? *scratch : own;
         std::size_t shuffle = label_codec() ? 0 : o.shuffle < 0 ? es : static_cast<std::size_t>(o.shuffle);
+        codec::CodecOptions co;
+        co.nthread = o.threads;
 
         if (shuffle > 1 && n % shuffle == 0) {
+            co.plane = n / shuffle;
             std::uint8_t* shuffled = s.shuffled.get(n);
             codec::shuffle_bytes(p, shuffled, n / shuffle, shuffle);
             p = shuffled;
         }
-
-        codec::CodecOptions co;
-        co.nthread = o.threads;
 
         try {
             // several codecs: applied from the last in the list to the first (a label codec, which
@@ -31383,6 +31394,8 @@ struct Encoder {
             codec::Bytes z = m0 == "slabelac" ? codec::slabelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
                              : label_codec() ? codec::labelac_compress(p, n, es, nx ? nx : n / std::max<std::size_t>(es, 1), ny)
                              : codec::compress(m0.c_str(), p, n, o.level, co);
+
+            co.plane = 0;
 
             for (std::size_t k = ms.size() - 1; k-- > 0;) {
                 z = codec::compress(ms[k].c_str(), z.data(), z.size(), o.level, co);
@@ -35128,14 +35141,15 @@ std::string chunk_element(const ChunkedArray::Impl& d, const std::uint8_t* p, st
     }
 
     codec::Bytes sh;
+    codec::CodecOptions co;
 
     if (d.shuffle > 1 && n % d.shuffle == 0) {
+        co.plane = n / d.shuffle;
         sh.resize(n);
         codec::shuffle_bytes(p, sh.data(), n / d.shuffle, d.shuffle);
         p = sh.data();
     }
 
-    codec::CodecOptions co;
     const codec::Bytes z = codec::compress(d.method.c_str(), p, n, o.level > 0 ? o.level : d.level, co);
     const std::uint64_t len = z.size();
     e.append("[$U#L", 5);
