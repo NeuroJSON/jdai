@@ -9423,6 +9423,7 @@ Bytes decompress(const char* method, const std::uint8_t* p, std::size_t n, const
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>

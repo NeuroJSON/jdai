@@ -52,6 +52,7 @@ The newest release comes first; the [README](README.md) introduces jdai.
 - **Complex arrays load twice as fast** — and compress 1.7 to 2.3 times faster in memory with zstd and lz4: the real and
   imaginary parts are joined and split chunk by chunk, without a second copy of the whole array. The bytes
   written are the same.
+- **Builds with Emscripten 7** — `src/zstd.cpp` used `std::string` without including `<string>`.
 
 ## jdai 0.3.1 (Master Mace Windu)
 
