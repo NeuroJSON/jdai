@@ -85,6 +85,9 @@ struct SaveOptions {
     /// .pmat, .jmat, .bmmap and .jmmap files
     enum MmapMode { MmapAuto, MmapOff, MmapOn };
     MmapMode mmap = MmapAuto;
+    /// with a table: this many blank bytes before the end of the top-level object, and as many in the
+    /// table, where update() puts new members without writing the file again
+    std::size_t member_room = 0;
 };
 
 /** @brief Parse bytes (format from the options, else sniffed) */
@@ -135,6 +138,24 @@ class ChunkedArray {
      */
     bool write_tiles(const std::vector<std::uint64_t>& blo, const NDArray& box, const EncodeOptions& o, std::size_t* written = nullptr);
 
+    /** @brief The element type, and the tile shape as stored (it may be larger than the array) */
+    DType dtype() const;
+    const std::vector<std::uint64_t>& tile_shape() const;
+
+    /**
+     * @brief Change the extent along the slowest dimension of the memory (the first one; the last of a
+     *        column-major array) without writing the array again. New tiles are null chunks, zeros until
+     *        write_tiles gives them values; tiles past the new end are dropped, and a last layer of tiles
+     *        that gets longer or shorter is written again. The first time, the annotation moves to a
+     *        form that can grow: no index, sizes of fixed width, slots of 64 bytes for new chunks (which
+     *        hold a small chunk or a stub that names its record) with room for as many again, so that
+     *        later calls change a few bytes. o.jdata.chunks may give a longer tile along that dimension
+     *        while the array has one layer of them. False, and nothing written, for another dimension, an
+     *        empty array, and several codecs or big-endian data. Reopen before reading again. A crash
+     *        between the writes of one call can leave the last layer of tiles unreadable
+     */
+    bool resize(const std::vector<std::uint64_t>& size, const SaveOptions& o = SaveOptions());
+
     struct Impl;
 
   private:
@@ -160,15 +181,41 @@ void load(const std::string& path, Builder& b, const LoadOptions& o = LoadOption
 void save(const std::string& path, const Value& v, const SaveOptions& o = SaveOptions());
 
 /**
- * @brief Replace one member of the top-level object of a file with a JSON-Mmap table (written by
- * jdai, or of the same fixed-width form), without rewriting the file: the new value goes where the
- * old one was when it fits there (with its white space or no-op bytes; the rest padded), else it
- * is appended as a new root and the old place holds the reference "$k" (JSON-Mmap). The table and
- * its ReferenceFileBytes are updated in place. When that cannot be done (no room even for the
- * reference, a member the table does not list, a stale table), the file is written again, with its
- * table. Throws Error when the file has no JSON-Mmap table
+ * @brief Replace or add one value of a file with a JSON-Mmap table (written by jdai, or of the same
+ * fixed-width form), without rewriting the file. key: a top-level member's name, or the path of a value
+ * at any depth ("$.a.b[2]"). The new value goes where the old one was when it fits there (with its white
+ * space or no-op bytes; the rest padded), else it is appended as a replacement record and its old place
+ * holds a stub (JData _DataReplace_); when not even the stub fits, the closest object or list around it
+ * that has the bytes moves, if it is less than half of the file. A new member goes into the room before
+ * its object's end (SaveOptions::member_room); an object below the top one without room moves, and gets
+ * some. The table and its ReferenceFileBytes are updated in place. When none of this can be done (no
+ * room in the top-level object, which then gets some; a stale table; a value inside a typed container),
+ * the file is written again, with its table. Throws Error when the file has no JSON-Mmap table
  */
 void update(const std::string& path, const std::string& key, const Value& v, const SaveOptions& o = SaveOptions());
+
+/**
+ * @brief The region [lo, hi) (0-based) of the array at key, a member's name or a path ("$.a.b"): from the
+ *        tiles it meets, or copied from the mapped file when the elements lie in it as they are (BJData,
+ *        uncompressed), else from the whole array
+ */
+Value load_region(const std::string& path, const std::string& key, const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi,
+                  const LoadOptions& o = LoadOptions());
+
+/**
+ * @brief Write values, converted to the array's element type, into the array at key from lo on: into the
+ *        tiles they meet (write_tiles), or over the elements where they lie in the file; else the whole
+ *        array is written again as it is stored, and false returned
+ */
+bool update_region(const std::string& path, const std::string& key, const std::vector<std::uint64_t>& lo, const NDArray& values,
+                   const SaveOptions& o = SaveOptions());
+
+/**
+ * @brief Change the size of the array at key; new elements are zero. In place (ChunkedArray::resize) for
+ *        an array in tiles that changes along its slowest dimension; else the whole array is written
+ *        again, with o's chunks and compression if it has none, and false returned
+ */
+bool resize(const std::string& path, const std::string& key, const std::vector<std::uint64_t>& size, const SaveOptions& o = SaveOptions());
 
 /**
  * @brief The roots of a file as the parsers return several (a list): when the first is a JSON-Mmap

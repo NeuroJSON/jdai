@@ -55,7 +55,7 @@ Fortran and JavaScript (WebAssembly), and by other JData readers.
 - [N-D tiles (chunks)](#n-d-tiles-chunks)
 - [Label volumes: labelac and slabelac](#label-volumes-labelac-and-slabelac)
 - [JSON-Mmap: reading and updating one member](#json-mmap-reading-and-updating-one-member)
-- [Regions of tiled arrays](#regions-of-tiled-arrays)
+- [Regions of tiled arrays](#regions-of-arrays)
 - [Zero-copy views, alignment and DLPack](#zero-copy-views-alignment-and-dlpack)
 - [Tables: records, columns and enumerations](#tables-records-columns-and-enumerations)
 - [JData annotations: `encode` and `decode`](#jdata-annotations-encode-and-decode)
@@ -275,7 +275,7 @@ shuffle.
 
 An array compressed as one payload is decoded whole, even to read one value. With `chunks=`, it
 is compressed in pieces (`_ArrayChunks_`) that are decoded on several threads, and that
-[`load_region`](#regions-of-tiled-arrays) and `update_region` read and write one at a time:
+[`load_region`](#regions-of-arrays) and `update_region` read and write one at a time:
 
 | `chunks=` | tiles |
 |---|---|
@@ -342,7 +342,7 @@ jdai.mmap("data.json", scan=True)              # a table made from any file's co
 On a 25 MB document of many small values, reading one member this way takes a millisecond,
 against 100-150 ms to parse the document with orjson or msgspec.
 
-## Regions of tiled arrays
+## Regions of arrays
 
 For an array member stored in N-D tiles, `load_region` reads a numpy-style region and decodes only
 the tiles it meets; `update_region` writes one, re-encoding only those tiles:
@@ -359,14 +359,27 @@ blk = jdai.load_region("vol.pmat", "img", np.s_[0:32, 0:32, 0:32])  # one block
 jdai.update_region("vol.pmat", "img", np.s_[0:32, 0:32, 0:32], np.zeros((32, 32, 32), np.float32))
 ```
 
+- The key is a member's name, or the path of an array at any depth (`"$.scans.ct"`).
 - A region is an index (negative ones count from the end), a `slice` (with any step) or a tuple of
-  them, as in numpy; missing trailing dimensions are whole, and an index drops its dimension. Arrays
-  not stored in tiles are decoded whole and then indexed.
-- `update_region(path, key, region, values, constants=False, repack=0.0)` returns `True` when
-  every changed tile was written back in its place (its old bytes and the slack after it). When
-  a tile no longer fits, the member is rewritten whole with the same layout. `constants=True`
-  stores a tile of one value as that number.
+  them, as in numpy; missing trailing dimensions are whole, and an index drops its dimension. Of an
+  uncompressed array in a BJData file, only the region is read. Other arrays not stored in tiles are
+  decoded whole and then indexed.
+- `update_region(path, key, region, values, constants=False, repack=0.0)` returns `True` when the
+  file was changed in place: each changed tile written back where it was (its old bytes and the slack
+  after it) or appended after the document, or the elements of an uncompressed array overwritten. Any
+  other array is written again whole, with the same layout. `constants=True` stores a tile of one value
+  as that number.
+- `resize(path, key, shape)` changes an array's shape; new elements are zero. Along the first
+  dimension of an array in tiles (the last one of a column-major array) this is done in place, so rows
+  can be added one block at a time. A crash during a resize can leave the array's last rows unreadable.
 - `order=` (`"keep"`, `"C"`, `"F"`) sets the memory order of the result of `load_region`.
+
+```python
+jdai.save({"log": np.zeros((1, 8))}, "log.pmat")
+for n, row in enumerate(rows):
+    jdai.resize("log.pmat", "log", (n + 1, 8), compression="zstd", chunks=[1000, 8])
+    jdai.update_region("log.pmat", "log", n, row)
+```
 
 On a 181 x 217 x 181 float32 volume in 32^3 zstd tiles, a slice is read in 0.6 ms, a 32^3 block in
 0.3 ms and a voxel in 0.1 ms, against about 7 ms for any read of the same volume in one payload.

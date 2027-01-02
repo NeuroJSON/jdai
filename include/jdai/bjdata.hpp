@@ -100,6 +100,7 @@ struct WriteOptions {
     /// filled with JSON-Mmap locators (1-based, from the start of the written value) of the value,
     /// each member of a top-level object, and each large payload of a top-level annotated array
     MmapTable* locate = nullptr;
+    std::size_t member_room = 0;            ///< no-op bytes before the end of a top-level object
 };
 
 /** @brief Whether the writer would store this list as a structure-of-arrays with these options */

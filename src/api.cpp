@@ -408,6 +408,183 @@ bool stub_ref(const Value& v, std::uint64_t& k) {
 
 } // namespace
 
+namespace {
+
+/** @brief Bytes of a BJData integer of marker m (0: not an integer marker) */
+std::size_t int_bytes(std::uint8_t m) {
+    switch (m) {
+        case 'i':
+        case 'U':
+        case 'C':
+            return 1;
+
+        case 'I':
+        case 'u':
+        case 'h':
+            return 2;
+
+        case 'l':
+        case 'm':
+        case 'd':
+            return 4;
+
+        case 'L':
+        case 'M':
+        case 'D':
+            return 8;
+
+        default:
+            return 0;
+    }
+}
+
+std::uint64_t le_uint(const std::uint8_t* p, std::size_t n) {
+    std::uint64_t v = 0;
+
+    for (std::size_t k = n; k-- > 0;) {
+        v = (v << 8) | p[k];
+    }
+
+    return v;
+}
+
+/** @brief Past the no-op bytes at p[at..end) (the slack left in tile slots by updates): eight at a
+ *  time, as a slot may hold thousands of them */
+inline std::size_t skip_noops(const std::uint8_t* p, std::size_t at, std::size_t end) {
+    static const std::uint64_t kNs = 0x4E4E4E4E4E4E4E4EULL;
+
+    while (at + 8 <= end) {
+        std::uint64_t w;
+        std::memcpy(&w, p + at, 8);
+
+        if (w != kNs) {
+            break;
+        }
+
+        at += 8;
+    }
+
+    while (at < end && p[at] == 'N') {
+        ++at;
+    }
+
+    return at;
+}
+
+/** @brief Whether m is the marker of an integer that may be a count */
+inline bool count_marker(std::uint8_t m) {
+    return int_bytes(m) && m != 'C' && m != 'h' && m != 'd' && m != 'D';
+}
+
+/** @brief Past the BJData value at p[at], by its markers alone: false (at as it was, or inside the
+ *  value) for what it does not know, such as records, and for damaged data: the parser decides then */
+bool skip_fast(const std::uint8_t* p, std::size_t end, std::size_t& at, int depth = 0) {
+    const auto count = [&](std::uint64_t& k) {
+        if (at >= end || !count_marker(p[at]) || int_bytes(p[at]) >= end - at) {
+            return false;
+        }
+
+        const std::size_t w = int_bytes(p[at]);
+        k = le_uint(p + at + 1, w);
+        at += 1 + w;
+        return k <= end - at;
+    };
+    std::uint64_t k = 0;
+
+    if (at >= end || depth > 64) {
+        return false;
+    }
+
+    const std::uint8_t m = p[at++];
+
+    if (m == 'Z' || m == 'T' || m == 'F') {
+        return true;
+    }
+
+    if (m == 'B' || int_bytes(m)) {
+        at += m == 'B' ? 1 : int_bytes(m);
+        return at <= end;
+    }
+
+    if (m == 'S' || m == 'H') {
+        if (!count(k)) {
+            return false;
+        }
+
+        at += static_cast<std::size_t>(k);
+        return true;
+    }
+
+    if (m != '[' && m != '{') {
+        return false;
+    }
+
+    if (at < end && p[at] == '$') {
+        // a typed array of numbers with a count or dimensions
+        const std::uint8_t t = at + 2 < end ? p[at + 1] : 0;
+        const std::size_t w = t == 'B' ? 1 : int_bytes(t);
+
+        if (m != '[' || !w || p[at + 2] != '#') {
+            return false;
+        }
+
+        at += 3;
+
+        if (at < end && p[at] == '[') {
+            k = 1;
+            ++at;
+
+            for (std::uint64_t d; at < end && p[at] != ']'; k *= d) {
+                if (!count(d) || (d && k > (end - at) / d)) {
+                    return false;           // (nested or typed dimensions too: the parser)
+                }
+            }
+
+            ++at;
+        } else if (!count(k)) {
+            return false;
+        }
+
+        if (at > end || k > (end - at) / w) {
+            return false;
+        }
+
+        at += static_cast<std::size_t>(k) * w;
+        return true;
+    }
+
+    if (at < end && p[at] == '#') {
+        return false;
+    }
+
+    for (;;) {
+        at = skip_noops(p, at, end);
+
+        if (at >= end) {
+            return false;
+        }
+
+        if (p[at] == (m == '[' ? ']' : '}')) {
+            ++at;
+            return true;
+        }
+
+        if (m == '{') {
+            if (!count(k)) {
+                return false;
+            }
+
+            at = skip_noops(p, at + static_cast<std::size_t>(k), end);
+        }
+
+        if (!skip_fast(p, end, at, depth + 1)) {
+            return false;
+        }
+    }
+}
+
+} // namespace
+
 namespace internal {
 
 /** @brief The roots after the document: [start, end) of root k at span[k - 1] (outside the unnamed
@@ -435,7 +612,12 @@ struct Roots {
             }
 
             const std::size_t a = at;
-            parse_one(f, p, n, at, o);
+
+            if (json || !skip_fast(p, n, at)) {
+                at = a;
+                parse_one(f, p, n, at, o);
+            }
+
             span.push_back(std::make_pair(a, at));
         }
     }
@@ -506,6 +688,11 @@ void walk_stubs(Value& v0, const std::string& base, F lookup) {
                 }
 
                 v = r;
+
+                if (v.is_object() || v.is_array()) {
+                    go(v);                  // a value moved as a whole may hold stubs of its own
+                }
+
                 return;
             }
 
@@ -749,13 +936,18 @@ bool keys_by_table(Format f, const std::uint8_t* p, std::size_t n, std::size_t d
  *  (chunks moved by updates) */
 void resolve_moved(Format f, const std::uint8_t* p, std::size_t n, std::size_t docbase, const MmapTable& t,
                    const LoadOptions& o, Value& doc) {
-    if (!doc.is_object()) {
-        return;
-    }
-
     std::size_t docend;
     const bool tail = data_after(f, p, n, docbase, t, docend);
     Roots roots;
+
+    if (!doc.is_object()) {
+        if (tail) {
+            resolve_stubs(f, p, n, docend, roots, o, doc, "$");
+        }
+
+        return;
+    }
+
     Members& m = doc.members_mut();
 
     for (std::size_t k = 0; k < m.size(); ++k) {
@@ -1052,6 +1244,10 @@ void load(const std::string& path, Builder& b, const LoadOptions& o) {
 // ChunkedArray
 // ----------------------------------------------------------------------
 
+namespace {
+const std::size_t kSlot = 64;               ///< bytes of a chunk's slot in the list of an array that grows
+}
+
 struct ChunkedArray::Impl {
     MappedFile m;
     LoadOptions lo;                         ///< chunk elements: views of the mapped file
@@ -1068,6 +1264,8 @@ struct ChunkedArray::Impl {
     int level = 0;
     std::size_t shuffle = 0;
     std::vector<std::uint64_t> cs;          ///< tile shape, in _ArraySize_ coordinates (all dimensions)
+    std::vector<std::uint64_t> cs0;         ///< as stored: it may be larger than the array
+    std::size_t a0 = 0, a1 = 0;             ///< the annotation's bytes
     std::string path;
     std::string zpath;                      ///< the path of _ArrayZipData_ (for its items' records)
     // the table and the roots after the document (records of chunks moved by updates)
@@ -1082,69 +1280,8 @@ std::string text_of_value(const Value* v) {
     return v && v->is_string() ? v->str() : std::string();
 }
 
-/** @brief Bytes of a BJData integer of marker m (0: not an integer marker) */
-std::size_t int_bytes(std::uint8_t m) {
-    switch (m) {
-        case 'i':
-        case 'U':
-        case 'C':
-            return 1;
-
-        case 'I':
-        case 'u':
-        case 'h':
-            return 2;
-
-        case 'l':
-        case 'm':
-        case 'd':
-            return 4;
-
-        case 'L':
-        case 'M':
-        case 'D':
-            return 8;
-
-        default:
-            return 0;
-    }
-}
-
-std::uint64_t le_uint(const std::uint8_t* p, std::size_t n) {
-    std::uint64_t v = 0;
-
-    for (std::size_t k = n; k-- > 0;) {
-        v = (v << 8) | p[k];
-    }
-
-    return v;
-}
-
 /** @brief Past one BJData value at p[at] (no-ops before it skipped): typed 1-D arrays and scalars
  *  by their headers, anything else parsed; false at the list's end */
-/** @brief Past the no-op bytes at p[at..end) (the slack left in tile slots by updates): eight at a
- *  time, as a slot may hold thousands of them */
-inline std::size_t skip_noops(const std::uint8_t* p, std::size_t at, std::size_t end) {
-    static const std::uint64_t kNs = 0x4E4E4E4E4E4E4E4EULL;
-
-    while (at + 8 <= end) {
-        std::uint64_t w;
-        std::memcpy(&w, p + at, 8);
-
-        if (w != kNs) {
-            break;
-        }
-
-        at += 8;
-    }
-
-    while (at < end && p[at] == 'N') {
-        ++at;
-    }
-
-    return at;
-}
-
 bool skip_element(const std::uint8_t* p, std::size_t end, std::size_t& at, std::size_t& start, const LoadOptions& o) {
     at = skip_noops(p, at, end);
 
@@ -1173,9 +1310,21 @@ bool skip_element(const std::uint8_t* p, std::size_t end, std::size_t& at, std::
         return at <= end;
     }
 
-    parse_one(Format::BJData, p, end, at, o);
+    if (!skip_fast(p, end, at)) {
+        at = start;
+        parse_one(Format::BJData, p, end, at, o);
+    }
+
     return true;
 }
+
+} // namespace
+
+namespace {
+
+/** @brief The bytes [a, b) of the value at a path (below); false when it is not there */
+bool value_bytes(Format f, const MappedFile& m, std::size_t docbase, const MmapTable& t, const std::string& path, std::size_t& a, std::size_t& b,
+                 Roots& roots);
 
 } // namespace
 
@@ -1227,16 +1376,10 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
     }
 
     const std::size_t docbase = at;
-    const MmapEntry* em = t.find(mpath);
     const MmapEntry* ez = t.find(zpath);
+    std::size_t a0 = 0, a1 = 0;
 
-    if (!em || em->start == 0) {
-        return false;
-    }
-
-    const std::size_t a0 = docbase + static_cast<std::size_t>(em->start) - 1, a1 = a0 + static_cast<std::size_t>(em->length);
-
-    if (a1 > n || a0 >= a1 || p[a0] != '{') {
+    if (!value_bytes(Format::BJData, d->m, docbase, t, mpath, a0, a1, d->roots) || a1 > n || a0 >= a1 || p[a0] != '{') {
         return false;
     }
 
@@ -1389,6 +1532,12 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
         }
 
         d->end = q - d->z0;
+
+        if (!d->off.empty()) {              // (what follows the last chunk is room for more of them)
+            std::size_t e = d->z0 + static_cast<std::size_t>(d->off.back());
+            skip_element(p, d->z1, e, st, d->lo);
+            d->end = std::min<std::uint64_t>(d->end, std::max<std::uint64_t>(e - d->z0, d->off.back() + kSlot));
+        }
     }
 
     if (!dtype_from_name(text_of_value(jdata_field(d->annot, "_ArrayType_")), d->dt)) {
@@ -1414,6 +1563,10 @@ bool ChunkedArray::attach(const std::shared_ptr<Impl>& d, const std::string& pat
     for (std::size_t k = d->cs.size(); k < d->size.size(); ++k) {
         d->cs.push_back(d->size[k]);
     }
+
+    d->cs0 = d->cs;
+    d->a0 = a0;
+    d->a1 = a1;
 
     for (std::size_t k = 0; k < d->cs.size() && k < d->size.size(); ++k) {
         d->cs[k] = std::max<std::uint64_t>(1, std::min(d->cs[k], d->size[k]));
@@ -1683,7 +1836,8 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
 
         tail += record_prefix(mmap_item(d.zpath, j.c), false);
         tail += j.e;
-        tail.append(std::max<std::size_t>(64, j.e.size() / 16), 'N');   // room to grow in its record
+        // room to grow in its record (not much: whoever opens the file goes over it)
+        tail.append(std::max<std::size_t>(64, std::min<std::size_t>(4096, j.e.size() / 16)), 'N');
         tail.push_back('}');
         stubs.push_back(std::make_pair(t, stub));
     }
@@ -1702,7 +1856,7 @@ bool ChunkedArray::write_tiles(const std::vector<std::uint64_t>& blo, const NDAr
 
         tb = mmapi::table_bytes(nt, false);
 
-        if (tb.size() != d.tsize) {
+        if (!mmapi::fit_table(tb, d.tsize, false)) {
             return false;
         }
     }
@@ -1875,8 +2029,8 @@ bool mmap_extension(const std::string& path) {
 }
 
 /** @brief The table of a document of docsize bytes laid out with locators loc; the whole file's
- *  size (table, separators extra, document) in ReferenceFileBytes */
-std::string table_for(const MmapTable& loc, std::uint64_t docsize, bool json, std::uint64_t extra, std::uint64_t shift) {
+ *  size (table, separators extra, document) in ReferenceFileBytes; room: blanks before its end */
+std::string table_for(const MmapTable& loc, std::uint64_t docsize, bool json, std::uint64_t extra, std::uint64_t shift, std::size_t room) {
     MmapTable t;
     t.meta.push_back(std::make_pair(std::string("MmapVersion"), Value("0.5")));
     t.meta.push_back(std::make_pair(std::string("ReferenceFileBytes"), Value::uinteger(0)));
@@ -1896,24 +2050,26 @@ std::string table_for(const MmapTable& loc, std::uint64_t docsize, bool json, st
     }
 
     // fixed-width numbers: the size does not depend on the value
-    const std::string probe = mmapi::table_bytes(t, json);
-    t.meta[1].second = Value::uinteger(probe.size() + extra + docsize);
-    return mmapi::table_bytes(t, json);
+    const std::size_t size = mmapi::table_bytes(t, json).size() + room;
+    t.meta[1].second = Value::uinteger(size + extra + docsize);
+    std::string b = mmapi::table_bytes(t, json);
+    mmapi::fit_table(b, size, json);
+    return b;
 }
 
 } // namespace
 
-std::string mmapi::table_for_document(const MmapTable& loc, std::uint64_t docsize, std::size_t align) {
+std::string mmapi::table_for_document(const MmapTable& loc, std::uint64_t docsize, std::size_t align, std::size_t room) {
     if (align < 2) {
-        return table_for(loc, docsize, false, 0, 0);
+        return table_for(loc, docsize, false, 0, 0, room);
     }
 
     // the table, then no-op bytes up to a multiple of align, so that the document's aligned
     // payloads stay aligned in the file; the locators count from the end of the table, so they
     // move by the padding (the table's numbers have fixed widths: its size stays the same)
-    const std::size_t n = table_for(loc, docsize, false, 0, 0).size();
+    const std::size_t n = table_for(loc, docsize, false, 0, 0, room).size();
     const std::size_t pad = (align - n % align) % align;
-    std::string t = table_for(loc, docsize, false, pad, pad);
+    std::string t = table_for(loc, docsize, false, pad, pad, room);
 
     if (t.size() != n) {
         throw Error("bjdata: the JSON-Mmap table changed size when padded");
@@ -1930,8 +2086,9 @@ std::string json_with_table(const Value& e, const SaveOptions& o) {
     JsonWriteOptions j = json_options(o);
     MmapTable loc;
     j.locate = &loc;
+    j.member_room = o.member_room;
     const std::string doc = dump_json(e, j);
-    return table_for(loc, doc.size(), true, 2, 1) + "\n" + doc + "\n";
+    return table_for(loc, doc.size(), true, 2, 1, o.member_room) + "\n" + doc + "\n";
 }
 
 } // namespace
@@ -1949,8 +2106,9 @@ std::string save_bytes(const Value& v, const SaveOptions& o) {
             WriteOptions w(o.binary);
             MmapTable loc;
             w.locate = &loc;
+            w.member_room = o.member_room;
             const std::string doc = dump_bjdata(e, w);
-            return mmapi::table_for_document(loc, doc.size(), w.align) + doc;
+            return mmapi::table_for_document(loc, doc.size(), w.align, o.member_room) + doc;
         }
 
         throw Error("JSON-Mmap tables are written for JSON and BJData");
@@ -1999,10 +2157,11 @@ void save(const std::string& path, const Value& v, const SaveOptions& o) {
 
         if (table) {
             w.locate = &loc;
+            w.member_room = o.member_room;
         }
 
         save_bjdata_prefixed(path, encoded(v, o, f), w, [&](std::uint64_t docsize) {
-            return table ? mmapi::table_for_document(loc, docsize, w.align) : std::string();
+            return table ? mmapi::table_for_document(loc, docsize, w.align, o.member_room) : std::string();
         });
         return;
     }
@@ -2012,6 +2171,306 @@ void save(const std::string& path, const Value& v, const SaveOptions& o) {
     so.mmap = table ? SaveOptions::MmapOn : SaveOptions::MmapOff;
     write_file(path, save_bytes(v, so));
 }
+
+// ----------------------------------------------------------------------
+// where a value is in the file
+// ----------------------------------------------------------------------
+
+namespace {
+
+/** @brief A value's bytes in the file, and the bytes around them that an update may write */
+struct Place {
+    std::size_t at = 0, end = 0;            ///< the value
+    std::size_t lo = 0, hi = 0;             ///< with the white space or no-op bytes around it
+    std::size_t slot = 0, slot_hi = 0;      ///< where the document has it: [lo, hi), or for a moved value its stub's
+    bool moved = false;                     ///< the value of a replacement record
+    std::size_t depth = 0;                  ///< steps of the path to it
+};
+
+/** @brief What a walk over a container's children tells besides the child */
+struct Shape {
+    std::size_t last = 0;                   ///< the end of the last child (or past the opening bracket)
+    std::size_t last_at = 0;                ///< the start of the last child (0: none)
+    std::size_t close = 0;                  ///< the closing bracket (0: none, a counted container)
+    std::size_t count = 0;
+};
+
+inline bool blank(std::uint8_t c, bool json) {
+    return json ? (c == ' ' || c == '\n' || c == '\r' || c == '\t') : c == 'N';
+}
+
+inline std::size_t skip_blank(const std::uint8_t* p, std::size_t at, std::size_t end, bool json) {
+    if (!json) {
+        return skip_noops(p, at, end);
+    }
+
+    while (at < end && blank(p[at], true)) {
+        ++at;
+    }
+
+    return at;
+}
+
+/** @brief The documents and records of a file with a table, and the places of values in them by their
+ *  paths. A value is looked for from the closest one the table lists, over the children of the
+ *  containers on the way; stubs are followed, each to the record that names its path. No value is built
+ *  but the small ones */
+struct Finder {
+    Format f;
+    bool json;
+    const std::uint8_t* p;
+    std::size_t n, docbase, docend;
+    const MmapTable& t;
+    LoadOptions lo;
+    Roots own;
+    Roots& roots;                           ///< the records (one scan for all who look at the file)
+
+    Finder(Format f_, const MappedFile& m, std::size_t docbase_, const MmapTable& t_, Roots* r = nullptr)
+        : f(f_), json(f_ == Format::JSON), p(m.data), n(m.size), docbase(docbase_), docend(0), t(t_), roots(r ? * r : own) {
+        data_after(f, p, n, docbase, t, docend);
+        docend = std::min(docend, n);       // (a damaged table may say anything)
+        lo.format = f;
+        lo.decode = false;
+        lo.json.integers = true;            // integers stay integers when written again
+        lo.binary.zero_copy = !json;
+        lo.binary.input_owner = m.owner;
+    }
+
+    std::uint64_t count_roots() {
+        roots.scan(f, p, n, docend, lo);
+        return roots.span.size();
+    }
+
+    std::size_t past(std::size_t at, std::size_t end) const {
+        std::size_t start = at;
+
+        if (!json) {
+            if (!skip_element(p, end, at, start, lo)) {
+                throw Error("bjdata: a value is missing");
+            }
+
+            return at;
+        }
+
+        parse_one(f, p, end, at, lo);
+
+        while (at > start && blank(p[at - 1], true)) {      // (the parser goes on to the next token)
+            --at;
+        }
+
+        return at;
+    }
+
+    /** @brief The child of the container at [at, end) that step names. False when there is none. An
+     *  error for a container whose children have no bytes of their own (typed ones, records) */
+    bool child(std::size_t at, std::size_t end, const MmapStep* step, Place& out, Shape& shape) const {
+        const bool object = p[at] == '{';
+
+        if (!object && p[at] != '[') {
+            throw Error("jdata: not a container");
+        }
+
+        shape = Shape();
+        std::size_t q = at + 1;
+        bool counted = false;
+        std::uint64_t left = 0;
+
+        if (!json && q < end && p[q] == '$') {
+            throw Error("bjdata: the values of a typed container have no place of their own");
+        }
+
+        if (!json && q + 1 < end && p[q] == '#') {
+            const std::size_t w = int_bytes(p[q + 1]);
+
+            if (p[q + 1] == '[' || !w || q + 2 + w > end) {
+                throw Error("bjdata: a count that is no integer");
+            }
+
+            left = le_uint(p + q + 2, w);
+            q += 2 + w;
+            counted = true;
+        }
+
+        shape.last = q;
+        bool found = false;
+
+        for (;; ++shape.count) {
+            if (counted && left-- == 0) {
+                return found;
+            }
+
+            q = skip_blank(p, q, end, json);
+
+            if (q >= end) {
+                throw Error("jdata: a container without its end");
+            }
+
+            if (!counted && p[q] == (object ? '}' : ']')) {
+                shape.close = q;
+                return found;
+            }
+
+            if (json && shape.count) {
+                if (p[q] != ',') {
+                    throw Error("json: expected a comma");
+                }
+
+                q = skip_blank(p, q + 1, end, json);
+            }
+
+            std::string name;
+
+            if (object && json) {
+                name = parse_one(f, p, end, q, lo).str();
+                q = skip_blank(p, q, end, json);
+
+                if (q >= end || p[q] != ':') {
+                    throw Error("json: expected a colon");
+                }
+
+                ++q;
+            } else if (object) {
+                const std::uint8_t m = p[q];
+                const std::size_t w = int_bytes(m);
+
+                if (!w || m == 'C' || m == 'h' || m == 'd' || m == 'D' || q + 1 + w > end || le_uint(p + q + 1, w) > end - q - 1 - w) {
+                    throw Error("bjdata: expected a name");
+                }
+
+                const std::size_t k = static_cast<std::size_t>(le_uint(p + q + 1, w));
+                name.assign(reinterpret_cast<const char*>(p + q + 1 + w), k);
+                q += 1 + w + k;
+            }
+
+            const std::size_t before = q;
+            q = skip_blank(p, q, end, json);
+            const std::size_t a = q;
+            q = past(a, end);
+            shape.last = q;
+            shape.last_at = a;
+
+            // (the last of two members of one name is the one that counts)
+            if (step && (object ? !step->index && step->name == name : step->index && step->i == shape.count)) {
+                found = true;
+                out.at = a;
+                out.end = q;
+                out.lo = out.slot = before;
+                out.hi = out.slot_hi = skip_blank(p, q, end, json);
+                out.moved = false;
+            }
+        }
+    }
+
+    /** @brief A stub's place turned into that of the value it stands for; path: the stub's */
+    void follow(Place& w, const std::string& path) {
+        if (p[w.at] != '{' || w.end - w.at > 128) {
+            return;
+        }
+
+        std::size_t at = w.at;
+        std::uint64_t k;
+
+        if (!stub_ref(parse_one(f, p, w.end, at, lo), k)) {
+            return;
+        }
+
+        count_roots();
+        const std::string pre = record_prefix(path, json);
+
+        if (k == 0 || k > roots.span.size()) {
+            throw Error("jdata: the _DataReplace_ at " + path + " names no record");
+        }
+
+        const std::size_t a = roots.span[static_cast<std::size_t>(k - 1)].first, b = roots.span[static_cast<std::size_t>(k - 1)].second;
+
+        if (b - a < pre.size() + 2 || std::memcmp(p + a, pre.data(), pre.size()) != 0) {
+            throw Error("jdata: the _DataReplace_ at " + path + " names no record replacing it");
+        }
+
+        w.lo = a + pre.size();
+        w.at = skip_blank(p, w.lo, b, json);
+        w.end = past(w.at, b);
+        w.hi = b - 1;
+        w.moved = true;
+
+        if (skip_blank(p, w.end, b, json) != w.hi) {
+            throw Error("jdata: the record replacing " + path + " holds more than a value");
+        }
+    }
+
+    /** @brief The places from the closest value the table lists down to the one at the path of steps.
+     *  False when the path ends before: trail then holds what there is of it */
+    bool find(const std::vector<MmapStep>& steps, std::vector<Place>& trail) {
+        std::vector<std::string> paths(1, "$");
+
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            paths.push_back(steps[k].index ? mmap_item(paths.back(), steps[k].i) : mmap_member(paths.back(), steps[k].name));
+        }
+
+        trail.clear();
+
+        for (std::size_t k = paths.size(); k-- > 0 && trail.empty();) {
+            const MmapEntry* e = t.find(paths[k]);
+
+            // (what the table has of a moved value is its record: the stub tells more)
+            if (!e || e->start == 0 || e->fields < 2 || e->length == 0 || e->start > n || e->length > n || docbase + e->start - 1 + e->length > docend) {
+                continue;
+            }
+
+            Place w;
+            w.at = docbase + static_cast<std::size_t>(e->start) - 1;
+            w.end = w.at + static_cast<std::size_t>(e->length);
+            w.lo = w.slot = w.at - static_cast<std::size_t>(std::min<std::uint64_t>(e->before, e->start - 1));
+            w.hi = w.slot_hi = std::min(docend, skip_blank(p, w.end, docend, json));
+            w.depth = k;
+            trail.push_back(w);
+        }
+
+        if (trail.empty()) {
+            throw Error("jdata: the table does not locate the document");
+        }
+
+        follow(trail.back(), paths[trail.back().depth]);
+
+        for (std::size_t k = trail.back().depth; k < steps.size(); ++k) {
+            Place w;
+            Shape shape;
+            const Place& up = trail.back();
+
+            if ((p[up.at] != '{' && p[up.at] != '[') || !child(up.at, up.end, &steps[k], w, shape)) {
+                return false;
+            }
+
+            w.depth = k + 1;
+            follow(w, paths[k + 1]);
+            trail.push_back(w);
+        }
+
+        return true;
+    }
+};
+
+bool value_bytes(Format f, const MappedFile& m, std::size_t docbase, const MmapTable& t, const std::string& path, std::size_t& a, std::size_t& b,
+                 Roots& roots) {
+    std::vector<MmapStep> steps;
+    std::vector<Place> trail;
+
+    try {
+        Finder in(f, m, docbase, t, &roots);
+
+        if (!mmap_steps(path, steps) || steps.empty() || !in.find(steps, trail)) {
+            return false;
+        }
+    } catch (const Error&) {
+        return false;
+    }
+
+    a = trail.back().at;
+    b = trail.back().end;
+    return true;
+}
+
+} // namespace
 
 // ----------------------------------------------------------------------
 // in-place update through the table
@@ -2121,7 +2580,32 @@ bool update_tiles(const MappedFile& m, const MmapTable& t, std::size_t tstart, s
 
 } // namespace
 
-void update(const std::string& path, const std::string& key, const Value& v, const SaveOptions& o) {
+namespace {
+
+/** @brief The numbers of a one-dimensional array as a list */
+Value number_list(const NDArray& a) {
+    const std::size_t n = static_cast<std::size_t>(a.numel());
+    Value v = Value::array();
+
+    if (dtype_is_integer(a.dtype)) {
+        const bool u = a.dtype == DType::UInt64;
+        std::vector<std::int64_t> w(n);
+        nd::convert(a.bytes(), a.dtype, reinterpret_cast<std::uint8_t*>(w.data()), u ? DType::UInt64 : DType::Int64, n);
+
+        for (std::int64_t x : w) {
+            v.push_back(u ? Value::uinteger(static_cast<std::uint64_t>(x)) : Value::integer(x));
+        }
+    } else {
+        for (std::size_t k = 0; k < n; ++k) {
+            v.push_back(Value(a.get(k)));
+        }
+    }
+
+    return v;
+}
+
+/** @brief update(): the value v, or (BJData) a value's bytes raw, written as they are */
+void update_with(const std::string& path, const std::string& key, const Value& v, const std::string* raw, const SaveOptions& o) {
     // the file mapped, not read: only the table and the places written are touched (all reading is
     // done before the first write)
     MappedFile m = map_file(path);
@@ -2163,103 +2647,23 @@ void update(const std::string& path, const std::string& key, const Value& v, con
         throw Error("update: " + key + " is not a member or a path in the document");
     }
 
-    bool top = steps.size() == 1 && !steps[0].index;   // a member of the root object
-    MmapEntry* e = t.find_mut(kp);
+    kp = "$";
 
-    // an array given for a listed object (the form an array stored in tiles takes): only its
-    // tiles whose chunks changed are rewritten when it is one (the mapping and table read above
-    // shared, not read again); otherwise, or when a chunk does not fit, updated below
-    if (!json && v.is_ndarray() && e && e->start != 0 && docbase + e->start - 1 < n && p[docbase + e->start - 1] == '{' &&
-            update_tiles(m, t, tstart, docbase, path, key, v, o)) {
-        return;
+    for (std::size_t k = 0; k < steps.size(); ++k) {    // (as the table and the records write it)
+        kp = steps[k].index ? mmap_item(kp, steps[k].i) : mmap_member(kp, steps[k].name);
     }
 
-    // the new value, encoded as save() would
-    SaveOptions so(o);
-    so.format = f;
-    so.mmap = SaveOptions::MmapOff;
-    std::string nv;
+    const std::string root_path = "$";
+    const bool stale = fb && fb->is_number() && fb->as_double() != static_cast<double>(n);
 
-    if (!e) {
-        // not listed: the listed value holding it, written again with the change, when it fits
-        MmapEntry* a = nullptr;
-
-        for (std::size_t j = 0; j < t.entries.size(); ++j) {
-            const std::string& q = t.entries[j].path;
-
-            if (q.size() < kp.size() && (kp[q.size()] == '.' || kp[q.size()] == '[') && kp.compare(0, q.size(), q) == 0 &&
-                    q != "$" && (!a || q.size() > a->path.size())) {
-                a = &t.entries[j];
-            }
-        }
-
+    // the whole file again, the value replaced or added, with its table
+    const auto again = [&](std::size_t room) {
         LoadOptions lo;
         lo.format = f;
         lo.decode = false;
-        lo.json.integers = true;   // integers stay integers when written again
-        Value held;
-        std::vector<MmapStep> rest;
-
-        if (a && !(fb && fb->is_number() && fb->as_double() != static_cast<double>(n)) &&
-                located_value(f, p, n, docbase, *a, lo, held) && mmap_steps("$" + kp.substr(a->path.size()), rest)) {
-            Value* x = &held;
-
-            for (std::size_t k = 0; x && k < rest.size(); ++k) {
-                if (rest[k].index) {
-                    x = x->is_array() && rest[k].i < x->size() ? &x->array_items_mut()[static_cast<std::size_t>(rest[k].i)] : nullptr;
-                } else {
-                    x = x->is_object() && (k + 1 == rest.size() || x->find(rest[k].name)) ? &(*x)[rest[k].name] : nullptr;
-                }
-            }
-
-            if (x) {
-                *x = encoded(v, so, f);
-                SaveOptions sa(so);
-                sa.encode = false;
-                const std::string av = save_bytes(held, sa);
-                const std::uint64_t ab = std::min(a->before, a->start - 1);
-
-                if (av.size() <= ab + a->length + a->after) {
-                    e = a;                  // written in place of the value holding it
-                    kp = a->path;
-                    top = false;
-                    nv = av;
-                }
-            }
-        }
-    }
-
-    // the new bytes: BJData as pieces (an array's memory written from where it is, not copied)
-    std::vector<Piece> pieces;
-    std::shared_ptr<void> hold;
-    std::size_t nvsize = nv.size();
-
-    if (nv.empty() && f == Format::BJData) {
-        nvsize = bjdata_pieces(encoded(v, so, f), so.binary, pieces, hold);
-    } else {
-        if (nv.empty()) {
-            nv = save_bytes(v, so);
-        }
-
-        nvsize = nv.size();
-        pieces.push_back(Piece(reinterpret_cast<const std::uint8_t*>(nv.data()), nv.size()));
-    }
-
-    const char pad = json ? ' ' : 'N';
-    const bool stale = fb && fb->is_number() && fb->as_double() != static_cast<double>(n);
-    const bool located = e && e->fields >= 2 && e->start > 0;
-    const std::uint64_t before = located ? std::min(e->before, e->start - 1) : 0;
-    const std::uint64_t region_at = located ? docbase + e->start - 1 - before : 0, region = located ? before + e->length + e->after : 0;
-    const std::size_t refsize = stub_bytes(999999, json).size();   // room a stub may need
-
-    if (stale || !located || (nvsize > region && (!top || refsize > region))) {
-        // not in place: the whole file again (with the member added or replaced), with its table
+        lo.json.integers = true;            // integers stay integers when written again
         m = MappedFile();
         p = nullptr;
-        LoadOptions lo;
-        lo.format = f;
-        lo.decode = false;
-        lo.json.integers = true;   // integers stay integers when written again
         Value doc = load(path, lo);
 
         // the rest as it is stored (encode off); the new value encoded as save() would
@@ -2269,6 +2673,10 @@ void update(const std::string& path, const std::string& key, const Value& v, con
             const bool last = k + 1 == steps.size();
 
             if (steps[k].index) {
+                if (x->is_ndarray() && x->nd().dims.size() == 1 && !x->nd().complex) {
+                    *x = number_list(x->nd());      // (a list of numbers, stored as a typed array)
+                }
+
                 if (!x->is_array() || steps[k].i >= x->size()) {
                     throw Error("update: " + key + " is not in the document of " + path);
                 }
@@ -2283,83 +2691,873 @@ void update(const std::string& path, const std::string& key, const Value& v, con
             }
         }
 
-        *x = encoded(v, so, f);
+        if (raw) {
+            std::size_t at = 0;
+            *x = parse_one(f, reinterpret_cast<const std::uint8_t*>(raw->data()), raw->size(), at, lo);
+        } else {
+            *x = encoded(v, o, f);
+        }
+
         SaveOptions sw(o);
         sw.format = f;
         sw.mmap = SaveOptions::MmapOn;
         sw.encode = false;
         sw.json = json_options(o);
+        sw.member_room = std::max(o.member_room, room);
         save(path, doc, sw);
+    };
+
+    Finder in(f, m, docbase, t);
+    std::vector<Place> trail;
+    bool found = false;
+
+    if (!stale) {
+        try {
+            found = in.find(steps, trail);
+        } catch (const Error&) {
+            trail.clear();                  // not to be reached byte by byte
+        }
+    }
+
+    if (trail.empty()) {
+        again(0);
         return;
     }
 
-    File out(path);
+    // an array given for an object (the form an array stored in tiles takes): only its tiles whose
+    // chunks changed are rewritten when it is one (the mapping and table read above shared, not read
+    // again); otherwise, or when a chunk does not fit, updated below
+    if (!json && !raw && found && v.is_ndarray() && p[trail.back().at] == '{' && update_tiles(m, t, tstart, docbase, path, kp, v, o)) {
+        return;
+    }
+
+    // the new value, encoded as save() would: BJData as pieces (an array's memory written from where it
+    // is, not copied)
+    SaveOptions so(o);
+    so.format = f;
+    so.mmap = SaveOptions::MmapOff;
+    std::string nv;
+    std::vector<Piece> pieces;
+    std::shared_ptr<void> hold;
+    std::size_t nvsize;
+
+    if (raw) {
+        nvsize = raw->size();
+        pieces.push_back(Piece(reinterpret_cast<const std::uint8_t*>(raw->data()), nvsize));
+    } else if (json) {
+        nv = save_bytes(v, so);
+        nvsize = nv.size();
+        pieces.push_back(Piece(reinterpret_cast<const std::uint8_t*>(nv.data()), nv.size()));
+    } else {
+        nvsize = bjdata_pieces(encoded(v, so, f), so.binary, pieces, hold);
+    }
+
+    const char pad = json ? ' ' : 'N';
+    const std::size_t refsize = stub_bytes(999999, json).size();   // room a stub may need
+    std::vector<std::string> paths(1, root_path);
+
+    for (std::size_t k = 0; k < steps.size(); ++k) {
+        paths.push_back(steps[k].index ? mmap_item(paths.back(), steps[k].i) : mmap_member(paths.back(), steps[k].name));
+    }
+
+    const std::string sep = json ? "\n" : "";
     std::uint64_t filesize = n;
 
-    if (nvsize <= region) {
-        out.write_at(region_at, pieces, static_cast<std::size_t>(region - nvsize), pad);
-        e->start = region_at - docbase + 1;
-        e->before = 0;
-        e->length = nvsize;
-        e->after = region - nvsize;
-    } else {
-        // appended as a replacement record, the k-th root after the document; its old place holds
-        // the stub {"_DataReplace_": "$k"} (JData): the record first, then the stub, then the table
-        std::size_t docend;
-        data_after(f, p, n, docbase, t, docend);
-        LoadOptions lo;
-        lo.format = f;
-        lo.decode = false;
-        lo.json.integers = true;   // integers stay integers when written again
-        lo.binary.zero_copy = !json;
-        lo.binary.input_owner = m.owner;
-        Roots roots;
-        roots.scan(f, p, n, docend, lo);
-        const std::uint64_t k = roots.span.size() + 1;
-        const std::string ref = stub_bytes(k, json);
+    // the table's entries after the value of a path went to at (0: a value it does not list yet, added)
+    const auto relocate = [&](const std::string & q, std::size_t at, std::size_t length, std::size_t after) {
+        for (std::size_t k = 0; k < t.entries.size(); ++k) {
+            MmapEntry& x = t.entries[k];
 
-        if (ref.size() > region) {
-            throw Error("update: no room for the stub of the moved value");
+            if (x.path == q) {
+                x.start = at - docbase + 1;
+                x.length = length;
+                x.before = 0;
+                x.after = after;
+                x.fields = 4;
+            } else if (x.path.size() > q.size() && (x.path[q.size()] == '.' || x.path[q.size()] == '[') && x.path.compare(0, q.size(), q) == 0) {
+                x.start = x.length = x.before = x.after = 0;    // inside the old value: nothing now
+            }
+        }
+    };
+    const auto table = [&](File & out) {
+        for (std::size_t k = 0; k < t.meta.size(); ++k) {
+            if (t.meta[k].first == "ReferenceFileBytes") {
+                t.meta[k].second = Value::uinteger(filesize);
+            }
         }
 
-        const std::string sep = json ? "\n" : "";
-        const std::string pre = record_prefix(kp, json);
-        out.write_at(n, sep + pre);
-        out.write_at(n + sep.size() + pre.size(), pieces);
-        out.write_at(n + sep.size() + pre.size() + nvsize, std::string("}"));
+        std::string tb = mmapi::table_bytes(t, json);
+
+        if (!mmapi::fit_table(tb, tsize, json)) {
+            throw Error("update: the table cannot be rewritten in place (its numbers are not of fixed width)");
+        }
+
         std::fflush(out.f);
-        out.write_at(region_at, ref + std::string(static_cast<std::size_t>(region - ref.size()), pad));
-        e->start = n + sep.size() + pre.size() - docbase + 1;
-        e->before = 0;
-        e->length = nvsize;
-        e->after = 0;
-        filesize = n + sep.size() + pre.size() + nvsize + 1;
+        out.write_at(tstart, tb);
+    };
+    {
+        // (known before anything is written: the table fits)
+        std::string tb = mmapi::table_bytes(t, json);
+
+        if (!mmapi::fit_table(tb, tsize, json)) {
+            again(0);
+            return;
+        }
+    }
+    // a value to where it stood when it fits, else to a record after the document, with a stub in its
+    // place: the record first, then the stub, then the table. False when not even the stub fits
+    const auto place = [&](const Place & w, const std::vector<Piece>& ps, std::size_t size) {
+        const std::string& q = paths[w.depth];
+
+        if (size <= w.hi - w.lo) {
+            File out(path);
+            out.write_at(w.lo, ps, w.hi - w.lo - size, pad);
+            relocate(q, w.lo, size, w.hi - w.lo - size);
+            table(out);
+            return true;
+        }
+
+        if (w.depth == 0 || refsize > w.slot_hi - w.slot) {
+            return false;
+        }
+
+        const std::string ref = stub_bytes(in.count_roots() + 1, json), pre = record_prefix(q, json);
+
+        if (ref.size() > w.slot_hi - w.slot) {
+            return false;
+        }
+
+        File out(path);
+        const std::size_t at = n + sep.size() + pre.size();
+        out.write_at(n, sep + pre);
+        out.write_at(at, ps);
+        out.write_at(at + size, std::string("}"));
+        std::fflush(out.f);
+        out.write_at(w.slot, ref + std::string(w.slot_hi - w.slot - ref.size(), pad));
+        relocate(q, at, size, 0);
+        filesize = at + size + 1;
+        table(out);
+        return true;
+    };
+    // the closest object or list around [a, b) that can move, with these bytes changed to s
+    const auto lift = [&](std::size_t from, std::size_t a, std::size_t b, std::string s, bool costly) {
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            if (steps[k].name.compare(0, 6, "_Array") == 0) {
+                return false;               // (an annotation has offsets and sizes of its parts)
+            }
+        }
+
+        for (std::size_t k = from + 1; k-- > 0 && trail[k].depth > 0;) {
+            const Place& w = trail[k];
+
+            if (a < w.at || b > w.end || (!costly && (w.end - w.at) > n / 2)) {
+                return false;
+            }
+
+            s = std::string(reinterpret_cast<const char*>(p + w.at), a - w.at) + s + std::string(reinterpret_cast<const char*>(p + b), w.end - b);
+            a = w.slot;
+            b = w.slot_hi;
+
+            if (place(w, std::vector<Piece>(1, Piece(reinterpret_cast<const std::uint8_t*>(s.data()), s.size())), s.size())) {
+                return true;
+            }
+        }
+
+        return false;
+    };
+    const auto text = [&]() {
+        std::string s;
+
+        for (std::size_t k = 0; k < pieces.size(); ++k) {
+            s.append(reinterpret_cast<const char*>(pieces[k].data), pieces[k].size);
+        }
+
+        return s;
+    };
+
+    if (found) {
+        const Place w = trail.back();
+
+        if (!place(w, pieces, nvsize) && !(trail.size() > 1 && lift(trail.size() - 2, w.slot, w.slot_hi, text(), false))) {
+            again(0);
+        }
+
+        return;
     }
 
-    e->fields = 4;
+    // not there: a new member of an object, in the room before its closing bracket
+    const Place up = trail.back();
+    Shape shape;
 
-    // the locators inside the old value point at nothing now
-    for (std::size_t k = 0; k < t.entries.size(); ++k) {
-        const std::string& q = t.entries[k].path;
+    if (up.depth + 1 != steps.size() || steps.back().index || p[up.at] != '{') {
+        throw Error("update: " + key + " is not in the document of " + path);
+    }
 
-        if (q.size() > kp.size() && (q[kp.size()] == '.' || q[kp.size()] == '[') && q.compare(0, kp.size(), kp) == 0) {
-            t.entries[k].start = t.entries[k].length = t.entries[k].before = t.entries[k].after = 0;
+    Place none;
+    in.child(up.at, up.end, nullptr, none, shape);
+
+    if (!shape.close) {
+        again(0);                           // a counted object
+        return;
+    }
+
+    std::string name;
+
+    if (json) {
+        name = (shape.count ? "," : "") + dump_json(Value(steps.back().name)) + ":";
+    } else {
+        // (the name as the writer has it: a count and the bytes)
+        const std::uint64_t k = steps.back().name.size();
+        name.push_back(k < 256 ? 'U' : 'l');
+
+        for (int b = 0; b < (k < 256 ? 1 : 4); ++b) {
+            name.push_back(static_cast<char>((k >> (8 * b)) & 0xFF));
+        }
+
+        name += steps.back().name;
+    }
+
+    // the member before keeps bytes enough for a stub, so that it can move later
+    std::size_t at = shape.last;
+
+    if (shape.last_at && at < shape.last_at + refsize && shape.last_at + refsize + name.size() + refsize <= shape.close) {
+        at = shape.last_at + refsize;
+    }
+
+    const std::size_t room = shape.close - at, whole = name.size() + nvsize;
+    const bool inside = whole <= room && nvsize <= std::max<std::size_t>(256, room / 8);
+
+    if (inside || name.size() + refsize <= room) {
+        // the room is no longer the padding of the values before it
+        for (std::size_t k = 0; k < t.entries.size(); ++k) {
+            MmapEntry& x = t.entries[k];
+            const std::size_t e = docbase + static_cast<std::size_t>(x.start - 1 + x.length);
+
+            if (x.start && e <= at && e + x.after > at) {
+                x.after = at - e;
+            }
+        }
+
+        const std::string ref = inside ? std::string() : stub_bytes(in.count_roots() + 1, json), pre = record_prefix(kp, json);
+        MmapEntry x;
+        x.path = kp;
+        x.fields = 4;
+        x.length = nvsize;
+        File out(path);
+
+        if (inside) {
+            x.start = at + name.size() - docbase + 1;
+            out.write_at(at, name);
+            out.write_at(at + name.size(), pieces);
+        } else {
+            const std::size_t to = n + sep.size() + pre.size();
+            x.start = to - docbase + 1;
+            out.write_at(n, sep + pre);
+            out.write_at(to, pieces);
+            out.write_at(to + nvsize, std::string("}"));
+            std::fflush(out.f);
+            out.write_at(at, name + ref);
+            filesize = to + nvsize + 1;
+        }
+
+        if (steps.size() == 1) {            // (listed as save() does, where the table has room)
+            t.entries.push_back(x);
+            std::string tb = mmapi::table_bytes(t, json);
+
+            if (!mmapi::fit_table(tb, tsize, json)) {
+                t.entries.pop_back();
+            }
+        }
+
+        table(out);
+        return;
+    }
+
+    // no room: an object below the root moves, with room for as many members again; the root's comes
+    // with the whole file written again
+    const std::size_t more = std::max<std::size_t>(std::max<std::size_t>(o.member_room, 1024), 64 * shape.count);
+
+    if (up.depth == 0 || !lift(trail.size() - 1, shape.last, shape.close, name + text() + std::string(more, pad), true)) {
+        again(std::max<std::size_t>(more, 4096));
+    }
+}
+
+} // namespace
+
+void update(const std::string& path, const std::string& key, const Value& v, const SaveOptions& o) {
+    update_with(path, key, v, nullptr, o);
+}
+
+// ----------------------------------------------------------------------
+// parts of arrays, and arrays that grow
+// ----------------------------------------------------------------------
+
+namespace {
+
+/** @brief An array in memory and a box of it, as rows of contiguous bytes: row(offset in the array,
+ *  offset in the box, bytes), in the array's memory order; the box is in the same order */
+template <class F>
+void box_rows(const NDArray& a, std::vector<std::uint64_t> lo, std::vector<std::uint64_t> ext, F row) {
+    std::vector<std::uint64_t> dims = a.dims;
+
+    if (a.order == Order::ColMajor) {
+        std::reverse(dims.begin(), dims.end());
+        std::reverse(lo.begin(), lo.end());
+        std::reverse(ext.begin(), ext.end());
+    }
+
+    const std::size_t nd = dims.size();
+    std::size_t run = a.elem_size(), k0 = nd;       // dimensions k0.. are one run of memory
+
+    while (k0 > 0) {
+        --k0;
+        run *= static_cast<std::size_t>(ext[k0]);
+
+        if (ext[k0] != dims[k0]) {
+            break;
         }
     }
 
-    for (std::size_t k = 0; k < t.meta.size(); ++k) {
-        if (t.meta[k].first == "ReferenceFileBytes") {
-            t.meta[k].second = Value::uinteger(filesize);
+    if (run == 0 || std::find(ext.begin(), ext.end(), std::uint64_t(0)) != ext.end()) {
+        return;
+    }
+
+    std::vector<std::uint64_t> at(nd, 0);
+    std::uint64_t in = 0;
+
+    for (;;) {
+        std::uint64_t off = 0;
+
+        for (std::size_t k = 0; k < nd; ++k) {
+            off = off * dims[k] + lo[k] + at[k];
+        }
+
+        row(static_cast<std::size_t>(off) * a.elem_size(), static_cast<std::size_t>(in), run);
+        in += run;
+        std::size_t k = k0;
+
+        while (k > 0 && ++at[k - 1] == ext[k - 1]) {
+            at[--k] = 0;
+        }
+
+        if (k == 0) {
+            return;
+        }
+    }
+}
+
+void check_box(const std::vector<std::uint64_t>& size, const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& ext) {
+    bool ok = lo.size() == size.size() && ext.size() == size.size();
+
+    for (std::size_t k = 0; ok && k < size.size(); ++k) {
+        ok = lo[k] <= size[k] && ext[k] <= size[k] - lo[k];
+    }
+
+    if (!ok) {
+        throw Error("jdai: the region is outside the array");
+    }
+}
+
+/** @brief The box of a from lo, as an array of its own in the same order */
+NDArray take_box(const NDArray& a, const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& ext) {
+    NDArray b = NDArray::make(a.dtype, ext, a.order, a.complex);
+    box_rows(a, lo, ext, [&](std::size_t from, std::size_t to, std::size_t k) {
+        std::memcpy(b.mutable_bytes() + to, a.bytes() + from, k);
+    });
+    return b;
+}
+
+/** @brief b in the element type and order of a, for its memory to be copied into a's */
+NDArray fitted(const NDArray& b, const NDArray& a) {
+    if (b.complex != a.complex) {
+        throw Error("jdai: real and complex values do not mix in one array");
+    }
+
+    NDArray r = nd::cast(b, a.dtype);
+    const Order want = a.order;
+
+    if (r.order != want && !r.order_free()) {
+        r = r.to_order(want);
+    }
+
+    r.order = want;
+    return r;
+}
+
+/** @brief An array of a file whose elements lie in it as they are: a view of them. False for any
+ *  other value (compressed, in text, complex in planes) */
+struct PlainArray {
+    MappedFile m;
+    NDArray a;
+    std::size_t at = 0;                     ///< the elements' place in the file
+
+    bool open(const std::string& path, const std::string& key) {
+        m = map_file(path);
+        Format f = format_of_path(path);
+
+        if (f == Format::Auto) {
+            f = format_of_bytes(m.data, m.size);
+        }
+
+        MmapTable t;
+        std::size_t docbase = 0, x = 0, y = 0;
+        Roots roots;
+
+        if (f != Format::BJData || !mmapi::inline_table(m.data, m.size, false, t, docbase)) {
+            return false;
+        }
+
+        const Value* fb = t.meta_value("ReferenceFileBytes");
+
+        if ((fb && fb->is_number() && fb->as_double() != static_cast<double>(m.size)) || !value_bytes(f, m, docbase, t, key_path(key), x, y, roots)) {
+            return false;
+        }
+
+        LoadOptions lo;
+        lo.binary.zero_copy = true;
+        lo.binary.input_owner = m.owner;
+        std::size_t q = x;
+        const Value v = parse_one(f, m.data, y, q, lo);
+
+        if (v.is_object() && (!jdata_field(v, "_ArrayData_") || !jdata_field(v, "_ArrayData_")->is_ndarray())) {
+            return false;
+        }
+
+        const Value d = jdata_decode(v, lo.jdata);
+
+        if (!d.is_ndarray()) {
+            return false;
+        }
+
+        a = d.nd();
+        const std::uintptr_t b = reinterpret_cast<std::uintptr_t>(a.bytes()), from = reinterpret_cast<std::uintptr_t>(m.data + x);
+
+        if (a.numel() == 0 || b < from || b - from > y - x || a.nbytes() > y - x - (b - from)) {
+            return false;                   // decoded into memory of its own
+        }
+
+        at = x + static_cast<std::size_t>(b - from);
+        return true;
+    }
+
+    void write(const std::string& path, const std::vector<std::uint64_t>& lo, const NDArray& values) {
+        const NDArray b = fitted(values, a);
+        File out(path);
+        std::string span;                   // rows close to each other are written at once, with what is between
+        std::size_t start = 0;
+        box_rows(a, lo, b.dims, [&](std::size_t to, std::size_t from, std::size_t k) {
+            const char* const old = reinterpret_cast<const char*>(a.bytes());
+
+            if (!span.empty() && (to - start - span.size() > 4096 || span.size() > (std::size_t(1) << 20))) {
+                out.write_at(at + start, span);
+                span.clear();
+            }
+
+            if (span.empty()) {
+                start = to;
+            }
+
+            span.append(old + start + span.size(), to - start - span.size());
+            span.append(reinterpret_cast<const char*>(b.bytes()) + from, k);
+        });
+
+        if (!span.empty()) {
+            out.write_at(at + start, span);
+        }
+
+        if (std::fflush(out.f) != 0) {
+            throw Error("cannot write the update");
+        }
+    }
+};
+
+/** @brief The whole array at key; false when it is no array. lay: its layout when it has one */
+bool whole_array(const std::string& path, const std::string& key, NDArray& a) {
+    LoadOptions lo;
+    lo.keys.assign(1, key);
+    const Value v = load(path, lo);
+    const Value* x = v.find(key);
+
+    if (!x) {
+        throw Error("jdai: " + key + " is not in the document of " + path);
+    }
+
+    if (!x->is_ndarray()) {
+        return false;
+    }
+
+    a = x->nd();
+    return true;
+}
+
+/** @brief The options that store an array again as it is stored now */
+SaveOptions same_layout(const ChunkedArray* ca, const SaveOptions& o) {
+    SaveOptions so(o);
+
+    if (ca) {
+        ca->layout(so.jdata);
+        so.jdata.compress_min = 0;
+        so.binary.chunk_slack = so.jdata.chunk_index ? 16 : 0;
+    }
+
+    so.jdata.keep_order = true;
+    return so;
+}
+
+} // namespace
+
+Value load_region(const std::string& path, const std::string& key, const std::vector<std::uint64_t>& lo, const std::vector<std::uint64_t>& hi,
+                  const LoadOptions& o) {
+    std::vector<std::uint64_t> ext(hi.size());
+
+    for (std::size_t k = 0; k < hi.size() && k < lo.size(); ++k) {
+        if (hi[k] < lo[k]) {
+            throw Error("jdai: the region is outside the array");
+        }
+
+        ext[k] = hi[k] - lo[k];
+    }
+
+    ChunkedArray ca;
+
+    if (ca.open(path, key, o)) {
+        check_box(ca.size(), lo, ext);
+        return ca.read(lo, hi);
+    }
+
+    PlainArray pa;
+
+    if (!pa.open(path, key) && !whole_array(path, key, pa.a)) {
+        throw Error("jdai: " + key + " is not an array");
+    }
+
+    check_box(pa.a.dims, lo, ext);
+    return Value(take_box(pa.a, lo, ext));
+}
+
+bool update_region(const std::string& path, const std::string& key, const std::vector<std::uint64_t>& lo, const NDArray& values, const SaveOptions& o) {
+    ChunkedArray ca;
+    NDArray a;
+
+    if (ca.open(path, key)) {
+        check_box(ca.size(), lo, values.dims);
+
+        if (values.numel() == 0) {
+            return true;
+        }
+
+        std::vector<std::uint64_t> hi(lo), blo, bhi;
+
+        for (std::size_t k = 0; k < lo.size(); ++k) {
+            hi[k] += values.dims[k];
+        }
+
+        ca.tile_box(lo, hi, blo, bhi);
+        NDArray box;
+
+        if (blo == lo && bhi == hi) {
+            box = values;                   // whole tiles: nothing to read
+            NDArray like;
+            like.dtype = ca.dtype();
+            like.complex = values.complex;
+            like.order = values.order;
+            box = fitted(box, like);
+        } else {
+            const Value old = ca.read(blo, bhi);
+            box = take_box(old.nd(), std::vector<std::uint64_t>(lo.size(), 0), old.nd().dims);
+            std::vector<std::uint64_t> in(lo);
+
+            for (std::size_t k = 0; k < lo.size(); ++k) {
+                in[k] -= blo[k];
+            }
+
+            const NDArray b = fitted(values, box);
+            box_rows(box, in, b.dims, [&](std::size_t to, std::size_t from, std::size_t k) {
+                std::memcpy(box.mutable_bytes() + to, b.bytes() + from, k);
+            });
+        }
+
+        if (ca.write_tiles(blo, box, o.jdata)) {
+            return true;
+        }
+    } else {
+        PlainArray pa;
+
+        if (pa.open(path, key)) {
+            check_box(pa.a.dims, lo, values.dims);
+            pa.write(path, lo, values);
+            return true;
         }
     }
 
-    const std::string tb = mmapi::table_bytes(t, json);
-
-    if (tb.size() != tsize) {
-        throw Error("update: the table cannot be rewritten in place (its numbers are not of fixed width)");
+    // the whole array, stored again as it was
+    if (!whole_array(path, key, a)) {
+        throw Error("jdai: " + key + " is not an array");
     }
 
-    out.write_at(tstart, tb);
+    check_box(a.dims, lo, values.dims);
+    NDArray n = take_box(a, std::vector<std::uint64_t>(a.dims.size(), 0), a.dims);
+    const NDArray b = fitted(values, n);
+    box_rows(n, lo, b.dims, [&](std::size_t to, std::size_t from, std::size_t k) {
+        std::memcpy(n.mutable_bytes() + to, b.bytes() + from, k);
+    });
+    ChunkedArray again;
+    update(path, key, Value(n), same_layout(again.open(path, key) ? &again : nullptr, o));
+    return false;
+}
+
+DType ChunkedArray::dtype() const {
+    return d_ ? d_->dt : DType::Double;
+}
+
+bool ChunkedArray::resize(const std::vector<std::uint64_t>& size, const SaveOptions& o) {
+    if (!d_) {
+        throw Error("jdai: the chunked array is not open");
+    }
+
+    const Impl& d = *d_;
+    const std::size_t nd = d.size.size();
+
+    if (size.size() != nd) {
+        throw Error("jdai: an array keeps its number of dimensions");
+    }
+
+    // only along the slowest dimension of the memory: the other tiles keep their numbers
+    const std::size_t s = d.colmajor ? nd - 1 : 0;
+    bool same = true;
+
+    for (std::size_t k = 0; k < nd; ++k) {
+        if (size[k] == 0 || d.size[k] == 0 || (k != s && size[k] != d.size[k])) {
+            return false;
+        }
+
+        same = same && size[k] == d.size[k];
+    }
+
+    if (same) {
+        return true;
+    }
+
+    if (d.big || d.method.empty() || d.method.find(',') != std::string::npos) {
+        return false;
+    }
+
+    // (one layer of tiles: their shape may be larger than the array, and the chunks are the same)
+    std::uint64_t edge = d.cs0[s];
+
+    if (d.size[s] <= edge && o.jdata.chunks.size() > s && o.jdata.chunks[s] >= d.size[s]) {
+        edge = o.jdata.chunks[s];
+    }
+
+    const std::uint64_t n0 = (d.size[s] + edge - 1) / edge, n1 = (size[s] + edge - 1) / edge, layer = d.off.size() / n0;
+
+    if (layer * n0 != d.off.size()) {
+        return false;
+    }
+
+    // the layer of tiles that was or becomes the shorter last one: its elements, for its new extent
+    const std::uint64_t cut = std::min(d.size[s], size[s]) / edge * edge, end0 = std::min(d.size[s], cut + edge), end1 = std::min(size[s], cut + edge);
+    NDArray part;
+    std::vector<std::uint64_t> lo(nd, 0);
+    lo[s] = cut;
+
+    if (cut < std::min(d.size[s], size[s]) && end0 != end1) {
+        std::vector<std::uint64_t> hi(d.size), ext(size);
+        hi[s] = std::min(end0, end1);
+        ext[s] = end1 - cut;
+        const Value old = read(lo, hi);
+        part = NDArray::make(d.dt, ext, d.colmajor ? Order::ColMajor : Order::RowMajor, d.cpx);
+        std::memset(part.mutable_bytes(), 0, part.nbytes());
+        const NDArray b = fitted(old.nd(), part);
+        box_rows(part, std::vector<std::uint64_t>(nd, 0), b.dims, [&](std::size_t to, std::size_t from, std::size_t k) {
+            std::memcpy(part.mutable_bytes() + to, b.bytes() + from, k);
+        });
+    }
+
+    // the annotation's numbers, in a fixed width
+    const auto row = [](const std::vector<std::uint64_t>& v) {
+        NDArray a = NDArray::make(DType::Int64, std::vector<std::uint64_t>(1, v.size()));
+
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            a.mutable_data<std::int64_t>()[k] = static_cast<std::int64_t>(v[k]);
+        }
+
+        return Value(a);
+    };
+    std::vector<std::uint64_t> shape = d.cs0, zip(2, d.cpx ? 2 : 1);
+    shape[s] = edge;
+    zip[1] = 1;
+
+    for (std::size_t k = 0; k < nd; ++k) {
+        if (zip[1] > (std::uint64_t(1) << 60) / size[k]) {
+            throw Error("jdai: the array is too large");
+        }
+
+        zip[1] *= size[k];
+    }
+
+    const std::string bsize = dump_bjdata(row(size)), bzip = dump_bjdata(row(zip));
+    const std::uint64_t t0 = d.off.size(), t1 = layer * n1;
+    const std::uint8_t* const p = d.m.data;
+    const std::string path = d.path, key = d.zpath.substr(0, d.zpath.size() - std::strlen("._ArrayZipData_"));
+    bool done = false;
+
+    // where the list ends: past the last chunk that stays, its slot at least kSlot bytes
+    const auto slot_end = [&](std::uint64_t c) {
+        std::size_t e = d.z0 + static_cast<std::size_t>(d.off[static_cast<std::size_t>(c)]), st = e;
+        skip_element(p, d.z1, e, st, d.lo);
+        return e;
+    };
+
+    if (!d.indexed && !jdata_field(d.annot, "_ArrayChunkIndex_") && shape == d.cs0) {
+        Finder in(Format::BJData, d.m, d.tstart + d.tsize, d.table, &d_->roots);
+        std::vector<MmapStep> steps;
+        std::vector<Place> at1, at2;
+        mmap_steps(key + "._ArraySize_", steps);
+        const bool f1 = in.find(steps, at1);
+        mmap_steps(key + "._ArrayZipSize_", steps);
+        const bool f2 = in.find(steps, at2);
+        const std::size_t close = d.z1 - 1;
+        const std::uint64_t keep = std::min(t0, t1);
+        const std::size_t last = d.z0 + static_cast<std::size_t>(d.off[static_cast<std::size_t>(keep - 1)]);
+        const std::size_t from = t1 > t0 ? std::max(slot_end(keep - 1), std::min(close, last + kSlot)) : slot_end(keep - 1);
+        bool roomy = part.dims.empty() || close - last >= kSlot;    // the slots to be written again hold a stub
+
+        for (std::uint64_t c = part.dims.empty() ? keep : keep - layer; roomy && c + 1 < keep; ++c) {
+            roomy = d.off[static_cast<std::size_t>(c + 1)] - d.off[static_cast<std::size_t>(c)] >= kSlot;
+        }
+
+        if (roomy && f1 && f2 && at1.back().end - at1.back().at == bsize.size() && at2.back().end - at2.back().at == bzip.size() &&
+                (t1 <= t0 || (close >= from && (close - from) / kSlot >= t1 - t0))) {
+            // in place: the new chunks, null until they are written, in the room of the list
+            std::string b;
+
+            if (t1 > t0) {
+                b.assign(static_cast<std::size_t>(t1 - t0) * kSlot, 'N');
+
+                for (std::size_t k = 0; k < b.size(); k += kSlot) {
+                    b[k] = 'Z';
+                }
+            } else {
+                b.assign(close - from, 'N');
+            }
+
+            File out(path);
+            out.write_at(from, b);
+            out.write_at(at1.back().at, bsize);
+            out.write_at(at2.back().at, bzip);
+            done = std::fflush(out.f) == 0;
+
+            if (!done) {
+                throw Error("cannot write the update");
+            }
+        }
+    }
+
+    if (!done) {
+        // the annotation again, without an index, its chunks as they are, and room for as many more
+        Members m;
+
+        for (const auto& x : d.annot.members()) {
+            if (x.first == "_ArraySize_") {
+                m.push_back(std::make_pair(x.first, row(size)));
+            } else if (x.first == "_ArrayZipSize_") {
+                m.push_back(std::make_pair(x.first, row(zip)));
+            } else if (x.first == "_ArrayChunks_") {
+                m.push_back(std::make_pair(x.first, row(shape)));
+            } else if (x.first != "_ArrayChunkIndex_" && x.first != "_ArrayZipData_") {
+                m.push_back(x);
+            }
+        }
+
+        WriteOptions w;
+        w.typed_objects = false;
+        std::string b = dump_bjdata(Value::object(std::move(m)), w);
+        b.pop_back();
+        b += std::string("U\x0e") + "_ArrayZipData_[";
+
+        for (std::uint64_t c = 0; c < t1; ++c) {
+            const std::size_t at = b.size();
+
+            if (c < t0) {
+                const std::size_t a = skip_noops(p, d.z0 + static_cast<std::size_t>(d.off[static_cast<std::size_t>(c)]), d.z1);
+                b.append(reinterpret_cast<const char*>(p + a), slot_end(c) - a);
+            } else {
+                b.push_back('Z');
+            }
+
+            if (b.size() - at < kSlot) {
+                b.append(kSlot - (b.size() - at), 'N');
+            }
+        }
+
+        b.append(static_cast<std::size_t>(std::max<std::uint64_t>(64, t1)) * kSlot, 'N');
+        b += "]}";
+        d_.reset();
+        update_with(path, key, Value(), &b, o);
+    }
+
+    d_.reset();
+
+    if (part.numel() && !part.dims.empty() && part.buf.data) {
+        if (!open(path, key) || !write_tiles(lo, part, o.jdata)) {
+            throw Error("jdai: the last chunks of the resized array cannot be written");
+        }
+    }
+
+    return true;
+}
+
+bool resize(const std::string& path, const std::string& key, const std::vector<std::uint64_t>& size, const SaveOptions& o) {
+    ChunkedArray ca;
+    const bool tiled = ca.open(path, key);
+
+    if (tiled && ca.resize(size, o)) {
+        return true;
+    }
+
+    NDArray a;
+
+    if (!whole_array(path, key, a)) {
+        throw Error("jdai: " + key + " is not an array");
+    }
+
+    if (a.dims.size() != size.size()) {
+        throw Error("jdai: an array keeps its number of dimensions");
+    }
+
+    if (a.dims == size) {
+        return true;
+    }
+
+    NDArray n = NDArray::make(a.dtype, size, a.order, a.complex);
+    std::memset(n.mutable_bytes(), 0, n.nbytes());
+    std::vector<std::uint64_t> ext(size);
+
+    for (std::size_t k = 0; k < ext.size(); ++k) {
+        ext[k] = std::min(ext[k], a.dims[k]);
+    }
+
+    const std::vector<std::uint64_t> zero(size.size(), 0);
+    const NDArray b = take_box(a, zero, ext);
+    box_rows(n, zero, ext, [&](std::size_t to, std::size_t from, std::size_t k) {
+        std::memcpy(n.mutable_bytes() + to, b.bytes() + from, k);
+    });
+    SaveOptions so = same_layout(tiled ? &ca : nullptr, o);
+
+    if (!tiled && !so.jdata.chunks.empty()) {
+        so.jdata.compress_min = 0;          // (an array that is to grow in tiles starts with them)
+    } else if (tiled) {
+        so.jdata.chunks = ca.tile_shape();
+    }
+
+    update(path, key, Value(n), so);
+    return false;
+}
+
+const std::vector<std::uint64_t>& ChunkedArray::tile_shape() const {
+    static const std::vector<std::uint64_t> none;
+    return d_ ? d_->cs0 : none;
 }
 
 // ----------------------------------------------------------------------

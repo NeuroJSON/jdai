@@ -1549,20 +1549,23 @@ struct BjWriter {
             chunk_index(v, m[z].second);
         } else if (indexed && name == "_ArrayZipData_") {
             chunk_list(v);
+        } else if (name == "_ArrayZipData_" && v.is_array()) {
+            array(v, true);                 // constant chunks are numbers, but the list is one of chunks
         } else {
             any(v);
         }
     }
 
-    void array(const Value& v) {
+    /** @brief A list; plain: its items one by one, never as records or a typed array */
+    void array(const Value& v, bool plain = false) {
         const std::vector<Value>& items = v.array_items();
         DType t;
 
-        if (o.soa != WriteOptions::SoAOff && !big && items.size() > 1 && (!o.soa_records_only || v.records()) && soa(v)) {
+        if (!plain && o.soa != WriteOptions::SoAOff && !big && items.size() > 1 && (!o.soa_records_only || v.records()) && soa(v)) {
             return;
         }
 
-        if (o.typed_list_min && items.size() >= o.typed_list_min && uniform(items, t) &&
+        if (!plain && o.typed_list_min && items.size() >= o.typed_list_min && uniform(items, t) &&
                 !(big && t == DType::UInt64)) {
             const char m = marker_of(t);
             put('[');
@@ -1662,6 +1665,11 @@ struct BjWriter {
         }
 
         --level;
+
+        for (std::size_t k = 0; k < o.member_room && level == 0; ++k) {
+            put('N');
+        }
+
         put('}');
     }
 

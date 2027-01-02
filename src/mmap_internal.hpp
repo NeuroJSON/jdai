@@ -41,7 +41,10 @@ bool fast_table(const std::uint8_t* p, std::size_t n, bool json, std::size_t& at
 
 /** @brief The table bytes before a BJData document of docsize bytes with these locators (as save()
  *  writes it: "$" first, ReferenceFileBytes the file's size) */
-std::string table_for_document(const MmapTable& loc, std::uint64_t docsize, std::size_t align = 0);
+std::string table_for_document(const MmapTable& loc, std::uint64_t docsize, std::size_t align = 0, std::size_t room = 0);
+
+/** @brief A table's bytes brought to size with blanks before its end; false when they are more */
+bool fit_table(std::string& b, std::size_t size, bool json);
 
 /** @brief A table among the members of an object (the embedded form), up to depth levels down */
 bool embedded_table(const Value& v, int depth, MmapTable& t);

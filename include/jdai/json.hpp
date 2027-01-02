@@ -74,6 +74,7 @@ struct JsonWriteOptions {
     /// filled with JSON-Mmap locators as WriteOptions::locate (bjdata.hpp) describes; before and after
     /// count the white space around each value
     MmapTable* locate = nullptr;
+    std::size_t member_room = 0;            ///< spaces before the end of a top-level object
 };
 
 std::string dump_json(const Value& v, const JsonWriteOptions& o = JsonWriteOptions());

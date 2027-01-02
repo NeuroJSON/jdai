@@ -1556,12 +1556,65 @@ py::object py_update_region_once(py::object path, const std::string& key, py::ob
         tiled = ca.open(p, key, o);
     }
 
-    if (!tiled) {
-        throw py::value_error(key + " is not an array stored in N-D tiles (save it with chunks=[...]); use jdai.update");
-    }
-
     std::vector<std::uint64_t> lo, hi, blo, bhi;
     std::vector<int> drop;
+
+    if (!tiled) {
+        // uncompressed elements are written where they lie in the file; any other array whole
+        o.keys.assign(1, key);
+        o.binary.zero_copy = true;          // (looked at for its shape and type: nothing copied)
+        Value v;
+        {
+            py::gil_scoped_release nogil;
+            v = jdai::load(p, o);
+            v = jdata_decode(v, o.jdata);
+        }
+        const Value* m = v.is_object() ? v.find(key) : nullptr;
+
+        if (!m) {
+            throw py::key_error(key);
+        }
+
+        if (!m->is_ndarray()) {
+            throw py::value_error(key + " is not an array");
+        }
+
+        if (!region_bounds(idx, m->nd().dims, lo, hi, drop)) {
+            throw py::index_error("update_region takes ints and step-1 slices");
+        }
+
+        py::tuple shape(lo.size());
+
+        for (std::size_t k = 0; k < lo.size(); ++k) {
+            if (hi[k] <= lo[k]) {
+                return py::bool_(true);
+            }
+
+            shape[k] = py::int_(hi[k] - lo[k]);
+        }
+
+        // (broadcast as v[region] = values does, the axes that ints drop put back)
+        const py::object np = py::module_::import("numpy");
+        py::object box = np.attr("empty")(shape, py::arg("dtype") = ToPython()(*m).attr("dtype"));
+        py::tuple sub(lo.size());
+
+        for (std::size_t k = 0, di = 0; k < lo.size(); ++k) {
+            const bool one = di < drop.size() && drop[di] == static_cast<int>(k);
+            sub[k] = one ? py::object(py::int_(0)) : py::object(py::slice(0, static_cast<py::ssize_t>(hi[k] - lo[k]), 1));
+            di += one;
+        }
+
+        box.attr("__setitem__")(sub, values);
+        FromPython conv;
+        const Value nb = conv(box);
+        v = Value();
+        bool inplace;
+        {
+            py::gil_scoped_release nogil;
+            inplace = jdai::update_region(p, key, lo, nb.nd());
+        }
+        return py::bool_(inplace);
+    }
 
     if (!region_bounds(idx, ca.size(), lo, hi, drop)) {
         throw py::index_error("update_region takes ints and step-1 slices");
@@ -1671,6 +1724,7 @@ py::object py_load_region(py::object path, const std::string& key, py::object re
     if (tiled) {
         size = ca.size();
     } else {
+        o.binary.zero_copy = true;          // (uncompressed elements stay in the file until they are asked for)
         {
             py::gil_scoped_release nogil;
             v = jdai::load(p, o);
@@ -1727,7 +1781,7 @@ py::object py_load_region(py::object path, const std::string& key, py::object re
 
             whole = jdata_decode(*m, o.jdata);
         }
-        return ToPython()(whole).attr("__getitem__")(idx);
+        return ToPython()(whole).attr("__getitem__")(idx).attr("copy")();     // (not a view of the file)
     }
 
     py::object a = ToPython()(r);
@@ -3040,6 +3094,27 @@ void py_save(py::object obj, py::object path, const std::string& format, bool en
     }
 }
 
+/** @brief Change an array's size in the file; whether that was done in place */
+bool py_resize(py::object path, const std::string& key, py::tuple dims, py::object compression, py::object shuffle,
+               py::object chunks, double repack_share) {
+    const std::string p = path_text(path);
+    std::vector<std::uint64_t> shape;
+
+    for (py::handle d : dims) {
+        shape.push_back(d.cast<std::uint64_t>());
+    }
+
+    SaveOptions o = save_options("auto", true, compression, 0, 0, false, shuffle, chunks, py::none(), 0,
+                                 "jdata", py::none(), 0.5, false);
+    bool r;
+    {
+        py::gil_scoped_release nogil;
+        r = jdai::resize(p, key, shape, o);
+    }
+    repack_over(p, repack_share);
+    return r;
+}
+
 void py_update(py::object path, const std::string& key, py::object obj, const std::string& format, bool encode, JDAI_SAVE_ARGS,
                double repack_share) {
     const std::string p = path_text(path);
@@ -3150,15 +3225,24 @@ PYBIND11_MODULE(jdai, m) {
     m.def("load_region", &py_load_region,
           "One region of an array member, numpy-style: jdai.load_region(path, 'img', (slice(None), 90, slice(10, 20))).\n"
           "Reads the member through the file's JSON-Mmap table and, for an array stored in N-D tiles (chunks=[...]),\n"
-          "decompresses only the tiles the region meets; other arrays are decoded whole and indexed.",
+          "decompresses only the tiles the region meets. Of an uncompressed array, only the region is read from\n"
+          "the file; other arrays are decoded whole and indexed.",
           py::arg("path"), py::arg("key"), py::arg("region"), py::arg("order") = "keep");
     m.def("update_region", &py_update_region,
-          "Write values into a region of an array member stored in N-D tiles, numpy-style:\n"
+          "Write values into a region of an array, numpy-style; key: a member, or the path of one (\"$.a.b\"):\n"
           "jdai.update_region(path, 'img', (slice(None), 90), new_slice). Only the tiles the region meets are\n"
           "decoded, changed, recompressed and written back, each into its slot (its old chunk and the slack after\n"
-          "it). When a chunk no longer fits, the member is rewritten whole with the same layout. constants: store\n"
+          "it) or after the document. An uncompressed array is written where it lies. Any other array is written\n"
+          "again whole, and False returned. constants: store\n"
           "a tile of one value as that number. Returns True when the update was done in place.",
           py::arg("path"), py::arg("key"), py::arg("region"), py::arg("values"), py::arg("constants") = false, py::arg("repack") = 0.0);
+    m.def("resize", &py_resize,
+          "Change the shape of an array in the file: jdai.resize(path, 'x', (200, 50)); new elements are zero. An\n"
+          "array in N-D tiles that changes along its first dimension (the last one when column-major) is resized\n"
+          "in place, and room is left for later calls; fill it with update_region. Any other array is written again\n"
+          "whole, with compression, shuffle and chunks if it has none. Returns True when it was done in place.",
+          py::arg("path"), py::arg("key"), py::arg("shape"), py::arg("compression") = py::none(), py::arg("shuffle") = true,
+          py::arg("chunks") = py::none(), py::arg("repack") = 0.0);
     m.def("repack", &py_repack,
           "Rewrite a file with a JSON-Mmap table compactly (as h5repack): values and chunks moved by updates put back\n"
           "in place, what updates left behind dropped, chunk lists written again with fresh slack (1/slack of each\n"

@@ -412,6 +412,15 @@ std::string table_bytes(const MmapTable& t, bool json) {
     return out;
 }
 
+bool fit_table(std::string& b, std::size_t size, bool json) {
+    if (b.size() > size) {
+        return false;
+    }
+
+    b.insert(b.size() - 1, size - b.size(), json ? ' ' : 'N');
+    return true;
+}
+
 namespace {
 
 /** @brief The reader of fast_table: every step false on anything unexpected */

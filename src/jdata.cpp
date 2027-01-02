@@ -972,6 +972,25 @@ struct Decoder {
         return final ? o.allocator : nullptr;
     }
 
+    /** @brief _ArrayZipData_ of an array in chunks: a typed array of numbers instead of a list has constant
+     *  chunks (as jdai up to 0.3.1 wrote an array of nothing else, without an index); hold: that list */
+    const Value* chunk_items(const Value& a, const Value* zd, Value& hold) const {
+        const Value* ch = zd && zd->is_ndarray() && !zd->nd().complex && zd->nd().dims.size() == 1 ? jdata_field(a, "_ArrayChunks_") : nullptr;
+
+        // (of flat chunks, bytes may be one payload)
+        if (!ch || (zd->nd().dtype == DType::UInt8 && uint_list(ch, "_ArrayChunks_").size() < 2)) {
+            return zd;
+        }
+
+        hold = Value::array();
+
+        for (std::uint64_t k = 0; k < zd->nd().numel(); ++k) {
+            hold.push_back(Value(zd->nd().get(k)));
+        }
+
+        return &hold;
+    }
+
     /** @brief The pre-processed array's bytes (row-major), from _ArrayZipData_ (one payload or chunks) */
     void inflated(const Value& a, const Value& zd, const std::string& method, std::uint8_t* dst, std::size_t total, std::size_t es,
                   const std::vector<std::uint64_t>& zipsize, const std::vector<std::uint64_t>* dense = nullptr, bool colmajor = false,
@@ -1093,7 +1112,8 @@ struct Decoder {
     bool region(const Value& a, const std::vector<std::uint64_t>& lo0, const std::vector<std::uint64_t>& hi0, Value& out,
                 const std::function<Value(std::uint64_t)>& fetch) const {
         const Value* ch = jdata_field(a, "_ArrayChunks_");
-        const Value* zd = jdata_field(a, "_ArrayZipData_");
+        Value hold;
+        const Value* zd = chunk_items(a, jdata_field(a, "_ArrayZipData_"), hold);
 
         if (!ch || (!fetch && (!zd || !zd->is_array())) || jdata_field(a, "_ArrayIsSparse_") || jdata_field(a, "_ArrayShape_")) {
             return false;
@@ -1201,7 +1221,8 @@ struct Decoder {
         const Value* ty = jdata_field(a, "_ArrayType_");
         const Value* sz = jdata_field(a, "_ArraySize_");
         const Value* data = jdata_field(a, "_ArrayData_");
-        const Value* zd = jdata_field(a, "_ArrayZipData_");
+        Value hold;
+        const Value* zd = chunk_items(a, jdata_field(a, "_ArrayZipData_"), hold);
 
         if ((!ty && !sz) || (!data && !zd)) {
             return false;

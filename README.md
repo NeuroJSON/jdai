@@ -205,6 +205,8 @@ jdai.load("scan.pmat", keys="$.meta.subject")     # a JSON-Mmap path
 jdai.load_region("scan.pmat", "image", (90,))     # one slice: only the tiles it meets are decoded
 jdai.update("scan.pmat", "n", 8)                  # in place
 jdai.update_region("scan.pmat", "image", (slice(0, 32), slice(0, 32), slice(0, 32)), block)
+jdai.update("scan.pmat", "$.meta.age", 41)        # a new member, at any depth
+jdai.resize("scan.pmat", "image", (400, 217, 181)) # more slices, in place; fill them with update_region
 jdai.load("raw.pmat", view=True)                  # uncompressed arrays as zero-copy views of the file
 
 jdai.save({"x": x}, "raw.bjd", align=64)           # every array at a multiple of 64 bytes in the file
@@ -589,8 +591,8 @@ neurojson::jdata part = neurojson::jdata::load("scan.pmat", lo);
 ```
 
 A few rules behind these choices: `chunks` applies only to compressed arrays (without
-`compression` it is ignored); `update_region` needs N-D tiles (`chunks` with a shape or
-`"auto"`); and `jdai.update` writes a member with the options it is given, not those it was
+`compression` it is ignored); `update_region` works in place on N-D tiles (`chunks` with a shape or
+`"auto"`) and on uncompressed arrays; and `jdai.update` writes a member with the options it is given, not those it was
 saved with (tiled arrays keep their tiles), so pass the same `compression`, `shuffle` and
 `chunks` again.
 

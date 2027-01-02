@@ -1150,10 +1150,62 @@ def test_update_region_in_place(tmp_path):
             ref[0, 0, 0] += 1
             jdai.update(f, "img", ref, compression="zstd", shuffle=-1, compress_min=0, chunks=ch)
             same(ref, jdai.load(f)["img"])
+    f = str(tmp_path / "plain.pmat")
+    jdai.save({"img": np.zeros((4, 4, 4))}, f)
+    assert jdai.update_region(f, "img", (0,), 1)
+    same(np.concatenate([np.ones((1, 4, 4)), np.zeros((3, 4, 4))]), jdai.load(f)["img"])
+
+
+def test_plain_regions_and_resize(tmp_path):
+    """Parts of arrays that are not in tiles, arrays below the top level, and arrays that grow"""
+    f = str(tmp_path / "p.pmat")
+    rng = np.random.default_rng(4)
+    kinds = {
+        "raw": {},
+        "one": dict(compression="zlib", compress_min=0, chunks=False),
+        "tiles": dict(compression="zstd", compress_min=0, chunks=[4, 5], shuffle=True),
+    }
+    for kind, opts in kinds.items():
+        for order in "CF":
+            a = np.array(rng.integers(0, 99, (12, 10)), dtype="f4", order=order)
+            jdai.save({"g": {"x": a, "s": "text"}, "n": 1}, f, **opts)
+            size = os.path.getsize(f)
+            for r, v in [
+                (np.s_[3], 7),
+                (np.s_[:, 2], np.arange(12)),
+                (np.s_[2:5, 1:9], rng.random((3, 8))),
+                (np.s_[-1, -1], 5),
+                (np.s_[4:4], 1),
+            ]:
+                done = jdai.update_region(f, "$.g.x", r, v)
+                a[r] = v
+                assert done or kind == "one"
+                same(np.asarray(a[r]), np.asarray(jdai.load_region(f, "$.g.x", r)))
+            same(a[::3, 1], jdai.load_region(f, "$.g.x", np.s_[::3, 1]))
+            assert kind != "raw" or os.path.getsize(f) == size
+            for n in (13, 30, 31, 7):
+                done = jdai.resize(f, "$.g.x", (n, 10))
+                assert done == (kind == "tiles" and order == "C")
+                b = np.zeros((n, 10), "f4")
+                b[: len(a)] = a[:n]
+                a = b
+                same(a, jdai.load(f)["g"]["x"])
+            assert jdai.load(f)["g"]["s"] == "text" and jdai.load(f)["n"] == 1
+    # an array that starts small and is to grow in tiles of 8 rows
+    jdai.save({"log": np.zeros((1, 3))}, f)
+    for k in range(40):
+        jdai.resize(f, "log", (k + 1, 3), compression="zlib", chunks=[8, 3])
+        jdai.update_region(f, "log", k, k)
+    same(np.repeat(np.arange(40.0), 3).reshape(40, 3), jdai.load(f)["log"])
+    assert jdai.resize(f, "log", (41, 3))
+    with pytest.raises(KeyError):
+        jdai.update_region(f, "nothing", 0, 0)
     with pytest.raises(ValueError):
-        f = str(tmp_path / "plain.pmat")
-        jdai.save({"img": np.zeros((4, 4, 4))}, f)
-        jdai.update_region(f, "img", (0,), 1)
+        jdai.save({"a": "text"}, f)
+        jdai.update_region(f, "a", 0, 0)
+    with pytest.raises(Exception, match="dimensions"):
+        jdai.save({"a": np.zeros((3, 3))}, f)
+        jdai.resize(f, "a", (3,))
 
 
 def test_repack(tmp_path):
@@ -1623,7 +1675,7 @@ def test_numpy_scalars_big_ints_and_region_updates(tmp_path):
     ]
     assert jdai.loads(jdai.dumps(ints)) == ints
     # region updates: a stepped slice is refused, an empty region writes nothing, an array
-    # that is not stored in tiles is refused (jdai.update rewrites it)
+    # that is not stored in tiles is written where it lies
     p = tmp_path / "u.pmat"  # (a JSON-Mmap table: regions are updated in place)
     a = np.arange(100, dtype=np.float32).reshape(10, 10)
     jdai.save({"a": a}, str(p), compression="zlib", compress_min=0, chunks=[5, 5])
@@ -1635,8 +1687,11 @@ def test_numpy_scalars_big_ints_and_region_updates(tmp_path):
     assert np.array_equal(jdai.load(str(p))["a"], a)
     q = tmp_path / "plain.pmat"
     jdai.save({"a": a}, str(q))
-    with pytest.raises(ValueError, match="not an array stored in N-D tiles"):
-        jdai.update_region(str(q), "a", (slice(1, 3), slice(2, 4)), np.full((2, 2), -1, np.float32))
+    assert jdai.update_region(
+        str(q), "a", (slice(1, 3), slice(2, 4)), np.full((2, 2), -1, np.float32)
+    )
+    a[1:3, 2:4] = -1
+    assert np.array_equal(jdai.load(str(q))["a"], a)
 
 
 @pytest.mark.parametrize("codec", ["lz4", "zlib", "zstd", "base64"])

@@ -1221,6 +1221,10 @@ struct JsonWriter {
                     newline(level);
                 }
 
+                if (level == 0) {
+                    out.append(o.member_room, ' ');
+                }
+
                 out.push_back('}');
                 return;
             }

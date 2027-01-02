@@ -11,6 +11,21 @@ The newest release comes first; the [README](README.md) introduces jdai.
   both files. Files with hard links, access control lists or user attributes, and those in folders that
   take no new files, are still written in place, from a copy in memory. A program killed during a save
   can leave a `<name>.tmp-<number>-<number>` file.
+- **Changes in place at any depth** — `update` takes the path of any value (`"$.a.b[2]"`) and moves nested
+  values as it moves top-level ones. Before, a nested value that grew had the whole file written again.
+  New members go into room before the end of their object; `SaveOptions::member_room` reserves it, and
+  `update` makes some when there is none.
+- **Parts of uncompressed arrays** — `update_region` writes, and `load_region` reads, only the region;
+  both, and `ChunkedArray`, take paths at any depth. `update_region` no longer refuses arrays that are not
+  in tiles. New in C++: `load_region` and `update_region`.
+- **Arrays that grow** — `resize` (C++ and Python) changes an array's shape. Along the slowest dimension of an
+  array in tiles this is done in place: 2000 blocks of 0.8 MB are appended in 8 ms each on average.
+- **A value moved twice broke the file for other readers** — when a value outgrew its place a second time,
+  its first replacement record was overwritten with a stub, which the JData specification does not allow. jdai
+  read such files through their table; readers without one, and `jdata_replace`, did not. Saving the
+  file again, or `repack`, repairs it.
+- **Arrays of constant tiles** — an array whose tiles were all of one value, saved with constant chunks but no
+  chunk index, could not be read back. Files written so are now read.
 - **Faster compression** — shuffled arrays compress about 1.5 to 3 times faster in memory with lz4 (8 threads),
   and up to 1.6 times faster with zstd and zlib on regular data: the bytes are shuffled 16 elements at a time
   (SSE2 on x86-64, NEON on 64-bit ARM), and the chunks of an array share their working buffers. The bytes
